@@ -486,6 +486,38 @@ namespace DotaAssistant
             }
         }
 
+        /// <summary>Надёжная синхронная загрузка файла с прогрессом и повторами (вызывается из фонового потока).</summary>
+        private static void DownloadFileWithRetry(string url, string dest, Action<int> percent)
+        {
+            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11; } catch { }
+            Exception last = null;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    try { if (File.Exists(dest)) File.Delete(dest); } catch { }
+                    using (WebClientEx wc = new WebClientEx())
+                    {
+                        wc.TimeoutMs = 30 * 60 * 1000;
+                        wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant/" + AppInfo.Version;
+                        wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e)
+                        {
+                            if (percent != null) { try { percent(e.ProgressPercentage); } catch { } }
+                        };
+                        wc.DownloadFile(url, dest);
+                    }
+                    if (File.Exists(dest) && new FileInfo(dest).Length > 1024) return;
+                    last = new Exception("Файл не скачан");
+                }
+                catch (Exception ex)
+                {
+                    last = ex;
+                }
+                if (attempt < 2) { try { Thread.Sleep(1500 * (attempt + 1)); } catch { } }
+            }
+            throw new Exception(last != null ? last.Message : "Не удалось скачать файл");
+        }
+
         /// <summary>Скачивает и распаковывает полный голосовой пак (Piper + русская модель Ирина) в tools\piper (~37 МБ).</summary>
         public static bool DownloadVoicePack(Action<string> log, Action<int> progress, out string error)
         {
@@ -497,14 +529,7 @@ namespace DotaAssistant
             {
                 L("Скачиваю голосовой пак (~37 МБ, бесплатно, с GitHub)...");
                 P(0);
-                using (OllamaWebClient wc = new OllamaWebClient())
-                {
-                    wc.TimeoutMs = 30 * 60 * 1000;
-                    wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant";
-                    wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e) { P(e.ProgressPercentage * 85 / 100); };
-                    wc.DownloadFileAsync(new Uri(VoicePackUrl), tmpZip);
-                    while (wc.IsBusy) Thread.Sleep(120);
-                }
+                DownloadFileWithRetry(VoicePackUrl, tmpZip, delegate(int pr) { P(pr * 85 / 100); });
             }
             catch (Exception ex)
             {
@@ -587,14 +612,7 @@ namespace DotaAssistant
             {
                 L("Скачиваю голос «" + PiperDisplayName(pid) + "» (~13 МБ, бесплатно, с GitHub)...");
                 P(basePct);
-                using (OllamaWebClient wc = new OllamaWebClient())
-                {
-                    wc.TimeoutMs = 30 * 60 * 1000;
-                    wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant";
-                    wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e) { P(basePct + e.ProgressPercentage * (90 - basePct) / 100); };
-                    wc.DownloadFileAsync(new Uri(url), tmpZip);
-                    while (wc.IsBusy) Thread.Sleep(120);
-                }
+                DownloadFileWithRetry(url, tmpZip, delegate(int pr) { P(basePct + pr * (90 - basePct) / 100); });
             }
             catch (Exception ex)
             {
