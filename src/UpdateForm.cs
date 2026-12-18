@@ -380,6 +380,9 @@ namespace DotaAssistant
                 catch { }
                 return;
             }
+            // Важно: снимаем флаг загрузки, иначе OnFormClosing отменит закрытие окна
+            // при Application.Exit(), программа не завершится и установщик не сможет заменить exe.
+            _downloading = false;
             bar.Style = ProgressBarStyle.Continuous;
             bar.Value = 100;
             lblStatus.ForeColor = Color.FromArgb(30, 120, 55);
@@ -394,7 +397,7 @@ namespace DotaAssistant
             {
                 t.Stop();
                 t.Dispose();
-                Application.Exit();
+                try { Application.Exit(); } catch { try { Environment.Exit(0); } catch { } }
             };
             t.Start();
         }

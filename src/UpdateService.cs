@@ -13,7 +13,7 @@ namespace DotaAssistant
     /// <summary>Версия и ссылки программы (используются для проверки обновлений на GitHub).</summary>
     public static class AppInfo
     {
-        public const string Version = "1.8.0";
+        public const string Version = "1.8.1";
         public const string Repo = "tinesflori/dota-2-assistant";
         public const string GitHubUrl = "https://github.com/" + Repo;
         public const string ReleasesPageUrl = "https://github.com/" + Repo + "/releases/latest";
@@ -258,6 +258,7 @@ namespace DotaAssistant
             string partPath = finalPath + ".part";
             string tag = latest != null ? (latest.Tag ?? "") : "";
             string tagPath = finalPath + ".tag";
+            string partTagPath = partPath + ".tag";
             string url = (latest != null && latest.SetupAsset != null && !string.IsNullOrEmpty(latest.SetupAsset.Url)) ? latest.SetupAsset.Url : DefaultDownloadUrl;
             long expected = (latest != null && latest.SetupAsset != null) ? latest.SetupAsset.Size : 0;
             string lastErr = "";
@@ -282,11 +283,21 @@ namespace DotaAssistant
                 {
                     try { if (File.Exists(tagPath)) File.Delete(tagPath); } catch { }
                 }
+                // Частично скачанный файл можно продолжать (докачивать) только если он от того же тега релиза;
+                // иначе старый .part от прошлой версии испортит новый установщик.
                 if (File.Exists(partPath))
                 {
+                    string partTag = "";
+                    try { if (File.Exists(partTagPath)) partTag = File.ReadAllText(partTagPath).Trim(); } catch { }
+                    bool samePartTag = tag.Length == 0 || partTag == tag;
                     long pl = new FileInfo(partPath).Length;
-                    if ((expected > 0 && pl >= expected) || (expected <= 0 && pl > 1)) { try { File.Delete(partPath); } catch { } }
+                    if (!samePartTag || (expected > 0 && pl > expected)) { try { File.Delete(partPath); } catch { } }
                 }
+                else
+                {
+                    try { if (File.Exists(partTagPath)) File.Delete(partTagPath); } catch { }
+                }
+                try { if (tag.Length > 0) File.WriteAllText(partTagPath, tag, System.Text.Encoding.UTF8); } catch { }
                 try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11; } catch { }
                 bool complete = false;
                 for (int attempt = 0; attempt < 4 && !complete; attempt++)
@@ -360,6 +371,7 @@ namespace DotaAssistant
                 {
                     File.Copy(partPath, finalPath, true);
                 }
+                try { if (File.Exists(partTagPath)) File.Delete(partTagPath); } catch { }
                 try { if (tag.Length > 0) File.WriteAllText(tagPath, tag, System.Text.Encoding.UTF8); } catch { }
                 long finalLen = new FileInfo(finalPath).Length;
                 if (progress != null) { try { progress(finalLen, expected > 0 ? expected : finalLen); } catch { } }
