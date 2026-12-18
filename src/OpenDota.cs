@@ -958,13 +958,263 @@ namespace DotaAssistant
                 return result;
             }
             bool support = pos == 4 || pos == 5;
-            AddPhaseRole(result, pop.Start, "start", "Старт", 0, 6, pos);
+            // Стартовый закуп: набор предметов на стартовые 600 зол. по статистике OpenDota (start_game_items)
+            // под роль игрока — вместо случайных/всегда одних и тех же сапогов.
+            AddStartBuy(result, pop.Start, pos);
             AddPhaseRole(result, pop.Early, "early", "Ранняя игра", 1, support ? 5 : 6, pos);
             AddPhaseRole(result, pop.Mid, "mid", "Середина", 2, support ? 6 : 8, pos);
             AddPhaseRole(result, pop.Late, "late", "Поздняя игра", 3, support ? 5 : 6, pos);
             if (support) EnsureSupportExtras(result, pos);
             DeduplicateBootLines(result);
             return result;
+        }
+
+        /// <summary>Стартовый бюджет Dota 2 (золото на старте матча).</summary>
+        public const int StartBudget = 600;
+        /// <summary>Сколько секунд от начала матча оверлей предлагает стартовый закуп (потом — обычная сборка).</summary>
+        public const int StartPhaseSeconds = 180;
+
+        private class StartUnit
+        {
+            public int ItemId;
+            public ItemInfo Info;
+            public int Cost;
+            public double Value;
+            public int CopyIndex;
+        }
+
+        /// <summary>Разрешённые предметы стартового закупа и максимальное количество копий (≈ в одних руках на старте).</summary>
+        private static int StartMaxQty(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return 0;
+            switch (key)
+            {
+                case "branches": return 2;
+                case "ward_sentry": return 2;
+                case "tango": case "clarity": case "flask": case "enchanted_mango": case "faerie_fire": case "blood_grenade":
+                case "ward_observer": case "ward_dispenser": case "smoke_of_deceit": case "dust":
+                case "circlet": case "slippers": case "gauntlets": case "mantle": case "sobi_mask": case "ring_of_protection":
+                case "stout_shield": case "quelling_blade": case "orb_of_venom": case "magic_stick": case "magic_wand":
+                case "wind_lace": case "blight_stone": case "gloves": case "blades_of_attack": case "crown": case "fluffy_hat":
+                case "infused_raindrop":
+                    return 1;
+                default: return 0; // сапоги и дорогие предметы на старте не берём — они в ранней/средней фазе
+            }
+        }
+
+        private static double StartRoleWeight(string key, int pos)
+        {
+            bool support = pos == 4 || pos == 5;
+            bool core = pos == 1 || pos == 2;
+            switch (key)
+            {
+                case "ward_observer": case "ward_sentry": case "ward_dispenser": case "smoke_of_deceit": case "dust":
+                    if (support) return 2.4;
+                    if (pos == 3) return (key == "ward_sentry" || key == "dust") ? 0.5 : 0.0;
+                    return 0.0; // корам/мидерам бесплатные обзоры и смоки на старте не навязываем
+                case "tango": return support ? 1.25 : 1.2;
+                case "flask": return support ? 1.2 : 1.1;
+                case "clarity": return support ? 1.1 : 0.8;
+                case "blood_grenade": return support ? 1.3 : 0.9;
+                case "enchanted_mango": return support ? 1.0 : 0.9;
+                case "faerie_fire": return core ? 1.15 : 0.9;
+                case "quelling_blade": return core ? 1.3 : (pos == 3 ? 1.1 : 0.5);
+                case "branches": return core ? 1.25 : 1.0;
+                case "circlet": case "slippers": case "gauntlets": case "mantle": return core ? 1.15 : (pos == 3 ? 1.1 : 0.9);
+                case "sobi_mask": case "ring_of_protection": case "stout_shield": case "fluffy_hat": case "infused_raindrop":
+                    return support ? 1.1 : 1.15;
+                case "orb_of_venom": return core ? 1.15 : 0.8;
+                case "magic_stick": case "magic_wand": return 1.1;
+                case "wind_lace": return support ? 1.2 : 0.85;
+                case "blight_stone": return core ? 1.0 : 0.7;
+                case "gloves": case "blades_of_attack": case "crown": return core ? 1.0 : 0.7;
+                default: return 0.8;
+            }
+        }
+
+        private static int StartDisplayOrder(string key)
+        {
+            switch (key)
+            {
+                case "tango": return 0;
+                case "flask": return 1;
+                case "blood_grenade": return 2;
+                case "clarity": return 3;
+                case "enchanted_mango": return 4;
+                case "faerie_fire": return 5;
+                case "ward_observer": return 6;
+                case "ward_sentry": return 7;
+                case "ward_dispenser": return 8;
+                case "smoke_of_deceit": return 9;
+                case "dust": return 10;
+                case "branches": return 11;
+                case "circlet": case "slippers": case "gauntlets": case "mantle": return 12;
+                case "sobi_mask": case "ring_of_protection": case "stout_shield": case "fluffy_hat": case "infused_raindrop": return 13;
+                case "quelling_blade": return 14;
+                case "orb_of_venom": return 15;
+                case "magic_stick": case "magic_wand": return 16;
+                case "wind_lace": return 17;
+                case "blight_stone": return 18;
+                default: return 19;
+            }
+        }
+
+        private static void AddStartBuyItem(List<BuildItem> result, ItemInfo info, int qty, string frequency)
+        {
+            if (info == null) return;
+            BuildItem b = new BuildItem();
+            b.ItemId = info.Id;
+            b.Key = info.Key ?? "";
+            b.Name = info.Name;
+            b.Cost = info.Cost;
+            b.Count = Math.Max(1, qty);
+            b.PhaseId = "start";
+            b.Phase = "Старт";
+            b.PhaseOrder = 0;
+            b.TargetMin = 0;
+            b.TargetLabel = "старт (0:00)";
+            b.Frequency = frequency ?? "старт-бай";
+            result.Add(b);
+        }
+
+        /// <summary>
+        /// Стартовый закуп под роль: из популярных стартовых предметов героя (OpenDota start_game_items)
+        /// рюкзачным выбором (бюджет 600 зол.) набирается набор с максимальной популярностью.
+        /// Сапоги и дорогие предметы на старте не предлагаются; расходники/варды/статы — по роли.
+        /// </summary>
+        private static void AddStartBuy(List<BuildItem> result, Dictionary<int, int> counts, int pos)
+        {
+            List<StartUnit> units = new List<StartUnit>();
+            if (counts != null)
+            {
+                foreach (KeyValuePair<int, int> kv in counts)
+                {
+                    ItemInfo info = FindItem(kv.Key);
+                    if (info == null || string.IsNullOrEmpty(info.Key)) continue;
+                    int maxQty = StartMaxQty(info.Key);
+                    if (maxQty <= 0) continue;
+                    int cost = Math.Max(0, info.Cost);
+                    if (cost > StartBudget) continue;
+                    double val = kv.Value * StartRoleWeight(info.Key, pos);
+                    if (val <= 1e-9) continue;
+                    for (int copy = 0; copy < maxQty; copy++)
+                    {
+                        StartUnit su = new StartUnit();
+                        su.ItemId = info.Id;
+                        su.Info = info;
+                        su.Cost = cost;
+                        su.Value = val * (copy == 0 ? 1.0 : 0.65);
+                        su.CopyIndex = copy;
+                        units.Add(su);
+                    }
+                }
+            }
+            List<StartUnit> chosen = new List<StartUnit>();
+            if (units.Count > 0)
+            {
+                int n = units.Count;
+                int B = StartBudget;
+                double[,] dp = new double[n + 1, B + 1];
+                int[,] take = new int[n + 1, B + 1];
+                for (int i = 1; i <= n; i++)
+                {
+                    StartUnit u = units[i - 1];
+                    for (int b = 0; b <= B; b++)
+                    {
+                        double best = dp[i - 1, b];
+                        int tk = 0;
+                        if (u.Cost <= b)
+                        {
+                            double cand = dp[i - 1, b - u.Cost] + u.Value;
+                            if (cand > best + 1e-9) { best = cand; tk = 1; }
+                        }
+                        dp[i, b] = best;
+                        take[i, b] = tk;
+                    }
+                }
+                int rem = B;
+                for (int i = n; i >= 1; i--)
+                {
+                    if (take[i, rem] == 1)
+                    {
+                        StartUnit u = units[i - 1];
+                        chosen.Add(u);
+                        rem -= u.Cost;
+                    }
+                }
+            }
+            if (chosen.Count == 0)
+            {
+                AddDefaultStartBuy(result, pos);
+                return;
+            }
+            Dictionary<int, int> qty = new Dictionary<int, int>();
+            Dictionary<int, StartUnit> meta = new Dictionary<int, StartUnit>();
+            Dictionary<int, double> itemVal = new Dictionary<int, double>();
+            foreach (StartUnit u in chosen)
+            {
+                int q;
+                qty.TryGetValue(u.ItemId, out q);
+                qty[u.ItemId] = q + 1;
+                if (!meta.ContainsKey(u.ItemId)) meta[u.ItemId] = u;
+                double v;
+                itemVal.TryGetValue(u.ItemId, out v);
+                itemVal[u.ItemId] = v + u.Value;
+            }
+            List<StartUnit> ordered = new List<StartUnit>();
+            foreach (KeyValuePair<int, int> kv in qty) ordered.Add(meta[kv.Key]);
+            // Не больше 6 разных предметов на старте — чтобы список был компактным и читаемым.
+            while (ordered.Count > 6)
+            {
+                int drop = 0;
+                for (int i = 1; i < ordered.Count; i++)
+                    if (itemVal[ordered[i].ItemId] < itemVal[ordered[drop].ItemId]) drop = i;
+                ordered.RemoveAt(drop);
+            }
+            ordered.Sort(delegate(StartUnit a, StartUnit b)
+            {
+                int oa = StartDisplayOrder(a.Info.Key ?? "");
+                int ob = StartDisplayOrder(b.Info.Key ?? "");
+                if (oa != ob) return oa.CompareTo(ob);
+                return b.Value.CompareTo(a.Value);
+            });
+            foreach (StartUnit u in ordered)
+            {
+                int q;
+                qty.TryGetValue(u.ItemId, out q);
+                AddStartBuyItem(result, u.Info, q, "старт-бай");
+            }
+        }
+
+        private static void AddDefaultStartBuy(List<BuildItem> result, int pos)
+        {
+            string[] keys;
+            int[] qtys;
+            if (pos == 4 || pos == 5)
+            {
+                keys = new string[] { "tango", "blood_grenade", "ward_observer", "ward_sentry", "branches", "clarity", "wind_lace" };
+                qtys = new int[] { 1, 1, 1, 1, 2, 1, 1 };
+            }
+            else if (pos == 3)
+            {
+                keys = new string[] { "tango", "flask", "quelling_blade", "branches", "circlet", "faerie_fire" };
+                qtys = new int[] { 1, 1, 1, 2, 1, 1 };
+            }
+            else
+            {
+                keys = new string[] { "tango", "flask", "blood_grenade", "branches", "circlet", "faerie_fire" };
+                qtys = new int[] { 1, 1, 1, 2, 1, 1 };
+            }
+            int budget = StartBudget;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                ItemInfo info = FindItemByKey(keys[i]);
+                if (info == null) continue;
+                int cost = Math.Max(0, info.Cost) * qtys[i];
+                if (cost > budget) continue;
+                budget -= cost;
+                AddStartBuyItem(result, info, qtys[i], "базовый старт");
+            }
         }
 
         /// <summary>
@@ -1074,7 +1324,6 @@ namespace DotaAssistant
         {
             string[][] extras = pos == 5
                 ? new string[][] {
-                    new string[] { "start", "ward_observer" },
                     new string[] { "early", "ward_sentry" },
                     new string[] { "early", "smoke_of_deceit" },
                     new string[] { "mid", "aghanims_shard" },

@@ -483,13 +483,13 @@ namespace DotaAssistant
 
             if (includeBuild && st.HeroId == _buildHeroId && _buildItems.Count > 0)
             {
-                HashSet<int> owned = CurrentOwnedSet(st);
+                List<BuildItem> cand = GetMissingBuildCandidates(st);
                 List<string> next = new List<string>();
-                HashSet<int> added = new HashSet<int>();
-                foreach (BuildItem bi in _buildItems)
+                foreach (BuildItem bi in cand)
                 {
-                    if (bi.PhaseOrder == 0 || IsItemOwnedEx(owned, bi.ItemId) || !added.Add(bi.ItemId)) continue;
-                    next.Add(bi.Name + " (" + bi.Cost + " зол., " + bi.Phase + ", цель " + bi.TargetLabel + ")");
+                    int lineCost = Math.Max(0, bi.Cost) * Math.Max(1, bi.Count);
+                    string phaseText = bi.PhaseOrder == 0 ? "старт (0:00)" : bi.Phase + ", цель " + bi.TargetLabel;
+                    next.Add(BuildItemLabel(bi) + " (" + lineCost + " зол., " + phaseText + ")");
                     if (next.Count >= 4) break;
                 }
                 if (next.Count > 0) sb.Append("\r\nСледующие предметы по билду: " + string.Join("; ", next.ToArray()));
@@ -649,28 +649,27 @@ namespace DotaAssistant
                 // предметы по билду
                 if (st.HeroId == _buildHeroId && _buildItems.Count > 0)
                 {
-                    HashSet<int> owned = CurrentOwnedSet(st);
-                    BuildItem next = null;
-                    HashSet<int> seenIds = new HashSet<int>();
-                    foreach (BuildItem bi in _buildItems)
-                    {
-                        if (bi.PhaseOrder == 0 || IsItemOwnedEx(owned, bi.ItemId) || !seenIds.Add(bi.ItemId)) continue;
-                        next = bi;
-                        break;
-                    }
+                    List<BuildItem> cand = GetMissingBuildCandidates(st);
+                    BuildItem next = cand.Count > 0 ? cand[0] : null;
                     if (next != null)
                     {
-                        if (st.Gold >= next.Cost)
+                        string nextLabel = BuildItemLabel(next);
+                        int nextCost = Math.Max(0, next.Cost) * Math.Max(1, next.Count);
+                        if (next.PhaseOrder == 0)
                         {
-                            tips.Add("Золота (" + st.Gold + ") хватает на «" + next.Name + "» (" + next.Cost + " зол.) — купи его при первой возможности (через курьера или после смерти) и возвращайся на линию/в лес.");
+                            tips.Add("Стартовый закуп: купи «" + nextLabel + "» (" + nextCost + " зол.) — на старте это важнее, чем сразу копить на сапоги или крупные предметы.");
+                        }
+                        else if (st.Gold >= nextCost)
+                        {
+                            tips.Add("Золота (" + st.Gold + ") хватает на «" + nextLabel + "» (" + nextCost + " зол.) — купи его при первой возможности (через курьера или после смерти) и возвращайся на линию/в лес.");
                         }
                         else
                         {
-                            int need = next.Cost - st.Gold;
+                            int need = nextCost - st.Gold;
                             double gpm = Math.Max(150.0, st.Gpm);
-                            tips.Add("Следующий предмет по билду — «" + next.Name + "» (" + next.Cost + " зол., цель " + next.TargetLabel + "). Не хватает " + need + " зол. — это примерно " + ((int)Math.Round(need / gpm)) + " мин при твоём GPM " + st.Gpm + ".");
+                            tips.Add("Следующий предмет по билду — «" + nextLabel + "» (" + nextCost + " зол., цель " + next.TargetLabel + "). Не хватает " + need + " зол. — это примерно " + ((int)Math.Round(need / gpm)) + " мин при твоём GPM " + st.Gpm + ".");
                             if (next.TargetMin > 0 && min > next.TargetMin + 2)
-                                tips.Add("Тайминг «" + next.Name + "» уже уходит — не отвлекайся на драки без цели: добери золото на линии/в лесу и купи предмет.");
+                                tips.Add("Тайминг «" + nextLabel + "» уже уходит — не отвлекайся на драки без цели: добери золото на линии/в лесу и купи предмет.");
                         }
                     }
                 }
@@ -706,8 +705,14 @@ namespace DotaAssistant
                     if (st.HeroId == _buildHeroId && _buildItems.Count > 0 && st.LastHits < 10)
                     {
                         List<string> start = new List<string>();
-                        foreach (BuildItem bi in _buildItems) if (bi.PhaseOrder == 0) start.Add(bi.Name);
-                        if (start.Count > 0) tips.Add("Стартовый закуп по билду: " + string.Join(", ", start.ToArray()) + ".");
+                        int startCost = 0;
+                        foreach (BuildItem bi in _buildItems)
+                        {
+                            if (bi.PhaseOrder != 0) continue;
+                            start.Add(BuildItemLabel(bi));
+                            startCost += Math.Max(0, bi.Cost) * Math.Max(1, bi.Count);
+                        }
+                        if (start.Count > 0) tips.Add("Стартовый закуп по билду: " + string.Join(", ", start.ToArray()) + " (≈" + startCost + " зол.).");
                     }
                 }
                 else if (st.ClockTime < 22 * 60)

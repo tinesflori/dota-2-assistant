@@ -13,6 +13,7 @@ namespace DotaAssistant
         // ============================ ТРЕНЕР: СОБЫТИЯ, ТАЙМЕРЫ, АВТОРАЗБОР ПОСЛЕ МАТЧА ============================
 
         private HashSet<string> _announced = new HashSet<string>();
+        private readonly HashSet<int> _seenStartItems = new HashSet<int>(); // стартовые предметы, которые уже были в инвентаре
         private string _lastEventText = "";
         private DateTime _lastEventAt = DateTime.MinValue;
         private bool _wasAlive = true;
@@ -28,6 +29,7 @@ namespace DotaAssistant
         {
             _announced.Clear();
             _manualOwned.Clear();
+            _seenStartItems.Clear();
             _lastEventText = "";
             _lastEventAt = DateTime.MinValue;
             _wasAlive = true;
@@ -44,12 +46,87 @@ namespace DotaAssistant
             ResetMinimapTracking();
         }
 
+        /// <summary>Название предмета для интерфейса: у стартовых предметов с количеством — «Iron Branch ×2».</summary>
+        private static string BuildItemLabel(BuildItem bi)
+        {
+            if (bi == null) return "";
+            if (bi.PhaseOrder == 0 && bi.Count > 1) return bi.Name + " ×" + bi.Count;
+            return bi.Name;
+        }
+
+        /// <summary>
+        /// Текст для оверлея, когда сейчас идёт стартовый закуп: весь старт-бай героя + что осталось купить.
+        /// Возвращает false, если следующая цель — не стартовый предмет.
+        /// </summary>
+        private bool TryBuildStartBuyOverlay(List<BuildItem> upcoming, out string nextText, out string compText, out string itemName, out string iconKey)
+        {
+            nextText = ""; compText = ""; itemName = ""; iconKey = "";
+            BuildItem nextItem = upcoming != null && upcoming.Count > 0 ? upcoming[0] : null;
+            if (nextItem == null || nextItem.PhaseOrder != 0) return false;
+            List<BuildItem> startAll = new List<BuildItem>();
+            List<BuildItem> startMissing = new List<BuildItem>();
+            foreach (BuildItem bi in _buildItems) if (bi != null && bi.PhaseOrder == 0) startAll.Add(bi);
+            foreach (BuildItem bi in upcoming) if (bi != null && bi.PhaseOrder == 0) startMissing.Add(bi);
+            int totalCost = 0;
+            List<string> allNames = new List<string>();
+            foreach (BuildItem bi in startAll)
+            {
+                totalCost += Math.Max(0, bi.Cost) * Math.Max(1, bi.Count);
+                allNames.Add(BuildItemLabel(bi));
+            }
+            int missCost = 0;
+            List<string> missNames = new List<string>();
+            List<string> missParts = new List<string>();
+            foreach (BuildItem bi in startMissing)
+            {
+                int lineCost = Math.Max(0, bi.Cost) * Math.Max(1, bi.Count);
+                missCost += lineCost;
+                missNames.Add(BuildItemLabel(bi));
+                missParts.Add(BuildItemLabel(bi) + " (" + lineCost + ")");
+            }
+            nextText = "🎒 Старт-бай: " + string.Join(", ", allNames.ToArray()) + " (" + totalCost + " зол.)";
+            if (missNames.Count > 0)
+            {
+                if (startMissing.Count >= startAll.Count)
+                    nextText += "\r\nКупить: всё по списку";
+                else
+                    nextText += "\r\nКупить: " + string.Join(", ", missNames.ToArray()) + " (" + missCost + " зол.)";
+            }
+            compText = "Стартовый закуп по билду · докупить: " + string.Join(" · ", missParts.ToArray()) + " — " + missCost + " зол.";
+            itemName = BuildItemLabel(nextItem);
+            iconKey = nextItem.Key ?? "";
+            return true;
+        }
+
         /// <summary>Все недостающие предметы по билду в порядке приоритета (первый — следующая цель, далее — «Далее: …»).</summary>
         private List<BuildItem> GetMissingBuildCandidates(GsiState st)
         {
             List<BuildItem> cand = new List<BuildItem>();
             if (st == null || st.HeroId <= 0 || st.HeroId != _buildHeroId || _buildItems.Count == 0) return cand;
             HashSet<int> owned = CurrentOwnedSet(st);
+            // Стартовый закуп (фаза 0) — в начале матча (первые ~3 минуты), пока предметы старта не куплены
+            // (или пока не куплен первый предмет ранней игры). Расходники после использования считаются «бывшими в деле».
+            bool hasStart = false;
+            foreach (BuildItem bi in _buildItems) if (bi.PhaseOrder == 0) { hasStart = true; break; }
+            if (hasStart && st.ClockTime >= 0 && st.ClockTime < OpenDota.StartPhaseSeconds)
+            {
+                List<BuildItem> startMissing = new List<BuildItem>();
+                HashSet<int> startIds = new HashSet<int>();
+                bool earlyOwned = false;
+                foreach (BuildItem bi in _buildItems)
+                {
+                    if (bi.PhaseOrder == 0)
+                    {
+                        bool have = IsItemOwnedEx(owned, bi.ItemId) || _manualOwned.Contains(bi.ItemId);
+                        if (have) _seenStartItems.Add(bi.ItemId);
+                        if (have || _seenStartItems.Contains(bi.ItemId)) continue;
+                        if (!startIds.Add(bi.ItemId)) continue;
+                        startMissing.Add(bi);
+                    }
+                    else if (bi.PhaseOrder == 1 && IsItemOwnedEx(owned, bi.ItemId)) earlyOwned = true;
+                }
+                if (startMissing.Count > 0 && !earlyOwned) return startMissing;
+            }
             int curOrder = st.ClockTime < 8 * 60 ? 1 : (st.ClockTime < 22 * 60 ? 2 : 3);
             Dictionary<BuildItem, int> order = new Dictionary<BuildItem, int>();
             int idx = 0;
@@ -133,7 +210,7 @@ namespace DotaAssistant
 
             // Хватает золота на следующий предмет или на его компонент
             BuildItem nextItem = FindNextBuildItem(st);
-            if (nextItem != null && nextItem.Cost > 0)
+            if (nextItem != null && nextItem.Cost > 0 && nextItem.PhaseOrder > 0)
             {
                 if (st.Gold >= nextItem.Cost)
                 {

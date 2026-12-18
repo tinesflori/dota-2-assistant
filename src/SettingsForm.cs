@@ -263,6 +263,7 @@ namespace DotaAssistant
             t.RowCount++;
 
             Controls.Add(t);
+            UiTheme.ApplyForm(this);
             AcceptButton = btnOk;
             CancelButton = btnCancel;
         }

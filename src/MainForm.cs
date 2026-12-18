@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -382,11 +383,11 @@ namespace DotaAssistant
             strip.Items.Add(lblFoot);
             strip.Items.Add(lblDotaState);
 
-            // --- вкладки ---
-            tabs = new TabControl();
+            // --- вкладки (современные скруглённые «пилюли») ---
+            tabs = new ModernTabControl();
             tabs.Dock = DockStyle.Fill;
-            tabs.Font = new Font("Segoe UI", 9.5f);
-            tabs.Padding = new Point(14, 5);
+            tabs.Font = new Font("Segoe UI", 9.25f, FontStyle.Bold);
+            tabs.Padding = new Point(0, 0);
 
             _tabScreen = BuildScreenTab();
             _tabBuild = BuildBuildTab();
@@ -402,6 +403,45 @@ namespace DotaAssistant
             Controls.Add(tabs);
             Controls.Add(pnlTop);
             Controls.Add(strip);
+
+            // --- современная тема: мягкий фон, белые карточки, индиго-акценты, скруглённые кнопки ---
+            UiTheme.ApplyForm(this);
+
+            // --- «шапка»: тёмный градиент с акцентной линией и скруглённые кнопки ---
+            pnlTop.Tag = "ui-header";
+            pnlTop.BackColor = UiTheme.Header1;
+            pnlTop.Paint += delegate(object s, PaintEventArgs e)
+            {
+                try
+                {
+                    int w = Math.Max(1, pnlTop.Width), h = Math.Max(1, pnlTop.Height);
+                    using (LinearGradientBrush bg = new LinearGradientBrush(new Rectangle(0, 0, w, h), UiTheme.Header1, UiTheme.Header2, 18f))
+                        e.Graphics.FillRectangle(bg, pnlTop.ClientRectangle);
+                    int lh = 4;
+                    using (LinearGradientBrush line = new LinearGradientBrush(new Rectangle(0, h - lh, w, lh), UiTheme.Accent, Color.FromArgb(56, 189, 248), 0f))
+                        e.Graphics.FillRectangle(line, 0, h - lh, w, lh);
+                }
+                catch { }
+            };
+            lblStatus.ForeColor = Color.White;
+            lblStatus.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
+            lblStatus.Location = new Point(18, 8);
+            lblSub.ForeColor = UiTheme.HeaderMuted;
+            lblSub.Font = new Font("Segoe UI", 9.25f);
+            lblSub.Location = new Point(20, 41);
+            topButtons.Padding = new Padding(0, 19, 12, 0);
+            topButtons.Width = 700;
+            btnSettings.BackColor = Color.FromArgb(43, 54, 88);
+            btnCheck.BackColor = UiTheme.Info;
+            btnToggle.BackColor = UiTheme.Success;
+            btnUpdate.BackColor = Color.FromArgb(43, 54, 88);
+            foreach (Button hb in new Button[] { btnSettings, btnCheck, btnToggle, btnUpdate })
+            {
+                hb.ForeColor = Color.White;
+                hb.FlatStyle = FlatStyle.Flat;
+                hb.FlatAppearance.BorderSize = 0;
+                UiTheme.RoundControl(hb, 9);
+            }
         }
 
         private static Button MakeTopButton(string text, int width, Color back)
@@ -2396,41 +2436,23 @@ namespace DotaAssistant
             int curOrder = st.ClockTime < 8 * 60 ? 1 : (st.ClockTime < 22 * 60 ? 2 : 3);
             sb.AppendLine("Сейчас: " + FmtClock(st.ClockTime) + " (" + curPhase + ") · золото " + st.Gold + " · GPM " + st.Gpm);
 
-            List<BuildItem> candidates = new List<BuildItem>();
-            HashSet<int> candidateIds = new HashSet<int>();
-            Dictionary<BuildItem, int> candOrder = new Dictionary<BuildItem, int>();
-            int candIdx = 0;
-            foreach (BuildItem bi in _buildItems)
-            {
-                int my = candIdx++;
-                if (bi.PhaseOrder == 0) continue;
-                if (IsItemOwnedEx(owned, bi.ItemId)) continue;
-                if (!candidateIds.Add(bi.ItemId)) continue; // один предмет может встречаться в нескольких фазах — не дублируем
-                candidates.Add(bi);
-                candOrder[bi] = my;
-            }
-            candidates.Sort(delegate(BuildItem a, BuildItem b)
-            {
-                int pa = a.PhaseOrder <= curOrder ? 0 : 1;
-                int pb = b.PhaseOrder <= curOrder ? 0 : 1;
-                if (pa != pb) return pa.CompareTo(pb);
-                if (a.PhaseOrder != b.PhaseOrder) return a.PhaseOrder.CompareTo(b.PhaseOrder);
-                return candOrder[a].CompareTo(candOrder[b]);
-            });
+            // Недостающие предметы: в начале матча это стартовый закуп (с количеством), затем — обычная сборка.
+            List<BuildItem> candidates = GetMissingBuildCandidates(st);
 
             sb.AppendLine();
-            sb.AppendLine("Что купить дальше:");
+            sb.AppendLine(candidates.Count > 0 && candidates[0].PhaseOrder == 0 ? "Стартовый закуп — что купить:" : "Что купить дальше:");
             int shown = 0;
             double gpm = Math.Max(150.0, st.Gpm);
             foreach (BuildItem bi in candidates)
             {
-                if (shown >= 3) break;
-                int need = Math.Max(0, bi.Cost - st.Gold);
+                if (shown >= (candidates[0].PhaseOrder == 0 ? 6 : 3)) break;
+                int lineCost = Math.Max(0, bi.Cost) * Math.Max(1, bi.Count);
+                int need = Math.Max(0, lineCost - st.Gold);
                 string eta;
                 if (need == 0) eta = "золота хватает — можно покупать";
-                else eta = string.Format(CultureInfo.InvariantCulture, "не хватает {0} зол. (≈ {1:0} мин при твоём GPM)", need, need / gpm);
-                string late = (bi.TargetMin > 0 && st.ClockTime / 60.0 > bi.TargetMin + 2) ? " · цель " + bi.TargetLabel + " уже прошла" : " · цель " + bi.TargetLabel;
-                sb.AppendLine("• " + bi.Name + " (" + bi.Cost + " зол., " + bi.Phase + late + ") — " + eta);
+                else eta = string.Format(CultureInfo.InvariantCulture, "не хватает {0} зол. (≈ {1:0} мин при твоём GPM)", need, need / Math.Max(150.0, st.Gpm));
+                string phaseText = bi.PhaseOrder == 0 ? "старт (0:00)" : bi.Phase + (bi.TargetMin > 0 && st.ClockTime / 60.0 > bi.TargetMin + 2 ? " · цель " + bi.TargetLabel + " уже прошла" : " · цель " + bi.TargetLabel);
+                sb.AppendLine("• " + BuildItemLabel(bi) + " (" + lineCost + " зол., " + phaseText + ") — " + eta);
                 shown++;
             }
             if (shown == 0) sb.AppendLine("• Все ключевые предметы из билда уже куплены — добирай по ситуации (саппорт-предметы, сейвы, сентинели).");
@@ -2473,8 +2495,8 @@ namespace DotaAssistant
             foreach (BuildItem bi in _buildItems)
             {
                 ListViewItem li = new ListViewItem(bi.Phase);
-                li.SubItems.Add(bi.Name);
-                li.SubItems.Add(bi.Cost > 0 ? bi.Cost.ToString() : "—");
+                li.SubItems.Add(BuildItemLabel(bi));
+                li.SubItems.Add(bi.Cost > 0 ? (bi.PhaseOrder == 0 && bi.Count > 1 ? (bi.Cost * bi.Count).ToString() : bi.Cost.ToString()) : "—");
                 li.SubItems.Add(bi.TargetLabel);
                 li.SubItems.Add(bi.Frequency);
                 li.SubItems.Add("—");
@@ -3241,36 +3263,47 @@ namespace DotaAssistant
                     List<BuildItem> upcoming = GetMissingBuildCandidates(st);
                     BuildItem nextItem = upcoming.Count > 0 ? upcoming[0] : null;
 
-                    if (nextItem != null)
+                    if (nextItem != null && nextItem.PhaseOrder == 0 && TryBuildStartBuyOverlay(upcoming, out next, out componentsText, out nextItemName, out nextIconKey))
                     {
-                        int need = Math.Max(0, nextItem.Cost - st.Gold);
-                        if (need == 0) next = "Цель: " + nextItem.Name + " (" + nextItem.Cost + " зол.) — хватает, покупай!  ·  ориентир " + nextItem.TargetLabel;
-                        else next = string.Format(CultureInfo.InvariantCulture, "Цель: {0} ({1} зол.) — не хватает {2} ≈ {3:0} мин  ·  ориентир {4}",
-                            nextItem.Name, nextItem.Cost, need, need / Math.Max(150.0, st.Gpm), nextItem.TargetLabel);
-                        if (upcoming.Count > 1)
+                        // Стартовый закуп (начало матча): весь набор на старт + что осталось докупить.
+                        if (!string.IsNullOrEmpty(nextIconKey)) ItemImages.EnsureAsync(nextIconKey, OnItemIconReady);
+                        foreach (BuildItem bi in upcoming)
+                            if (bi != null && bi.PhaseOrder == 0 && !string.IsNullOrEmpty(bi.Key)) ItemImages.EnsureAsync(bi.Key, OnItemIconReady);
+                    }
+                    else
+                    {
+                        if (nextItem != null)
                         {
-                            string later = "";
-                            for (int k = 1; k < upcoming.Count && k <= 2; k++)
+                            int need = Math.Max(0, nextItem.Cost - st.Gold);
+                            string nextLabel = BuildItemLabel(nextItem);
+                            if (need == 0) next = "Цель: " + nextLabel + " (" + nextItem.Cost + " зол.) — хватает, покупай!  ·  ориентир " + nextItem.TargetLabel;
+                            else next = string.Format(CultureInfo.InvariantCulture, "Цель: {0} ({1} зол.) — не хватает {2} ≈ {3:0} мин  ·  ориентир {4}",
+                                nextLabel, nextItem.Cost, need, need / Math.Max(150.0, st.Gpm), nextItem.TargetLabel);
+                            if (upcoming.Count > 1)
                             {
-                                if (later.Length > 0) later += " → ";
-                                later += upcoming[k].Name;
+                                string later = "";
+                                for (int k = 1; k < upcoming.Count && k <= 2; k++)
+                                {
+                                    if (later.Length > 0) later += " → ";
+                                    later += BuildItemLabel(upcoming[k]);
+                                }
+                                if (later.Length > 0) next += "\r\nДалее: " + later;
                             }
-                            if (later.Length > 0) next += "\r\nДалее: " + later;
                         }
-                    }
-                    else if (st.HeroId == _buildHeroId && _buildItems.Count > 0)
-                    {
-                        next = "Все ключевые предметы билда собраны — добирай по ситуации";
-                    }
-                    if (nextItem != null)
-                    {
-                        nextItemName = nextItem.Name;
-                        nextIconKey = nextItem.Key;
-                        ItemImages.EnsureAsync(nextItem.Key, OnItemIconReady);
-                        List<ItemInfo> missLeaves;
-                        componentsText = BuildComponentsText(st, nextItem, out missLeaves);
-                        foreach (ItemInfo ci in missLeaves)
-                            if (ci != null && !string.IsNullOrEmpty(ci.Key)) ItemImages.EnsureAsync(ci.Key, OnItemIconReady);
+                        else if (st.HeroId == _buildHeroId && _buildItems.Count > 0)
+                        {
+                            next = "Все ключевые предметы билда собраны — добирай по ситуации";
+                        }
+                        if (nextItem != null)
+                        {
+                            nextItemName = BuildItemLabel(nextItem);
+                            nextIconKey = nextItem.Key;
+                            ItemImages.EnsureAsync(nextItem.Key, OnItemIconReady);
+                            List<ItemInfo> missLeaves;
+                            componentsText = BuildComponentsText(st, nextItem, out missLeaves);
+                            foreach (ItemInfo ci in missLeaves)
+                                if (ci != null && !string.IsNullOrEmpty(ci.Key)) ItemImages.EnsureAsync(ci.Key, OnItemIconReady);
+                        }
                     }
 
                     List<string> t = new List<string>();
