@@ -35,6 +35,7 @@ namespace DotaAssistant
         public int OverlayTop { get; set; }
         public bool OverlayShowBar { get; set; }
         public bool EnemyCooldownPanelEnabled { get; set; }
+        public bool EnemyAiScanEnabled { get; set; }
         public int EnemyCooldownScale { get; set; }
         public int EnemyCooldownOpacity { get; set; }
         public bool EnemyCooldownUseCustomPos { get; set; }
@@ -78,6 +79,7 @@ namespace DotaAssistant
             OverlayTop = 0;
             OverlayShowBar = true;
             EnemyCooldownPanelEnabled = true;
+            EnemyAiScanEnabled = false;
             EnemyCooldownScale = 100;
             EnemyCooldownOpacity = 86;
             EnemyCooldownUseCustomPos = false;

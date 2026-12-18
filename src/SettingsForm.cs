@@ -28,6 +28,7 @@ namespace DotaAssistant
         private CheckBox chkOverlayScrBlock;
         private CheckBox chkOverlayBar;
         private CheckBox chkCooldownPanel;
+        private CheckBox chkEnemyAiScan;
         private CheckBox chkVoice;
         private Label lblVoiceStatus;
         private AppSettings _settings;
@@ -128,8 +129,10 @@ namespace DotaAssistant
             t.RowCount++;
             chkOverlayBar = AddCheck(t, "Панель кнопок под оверлеем во время матча (✅ Я купил, ↔ Двигать, − / + масштаб)", s.OverlayShowBar);
             chkOverlayBar.Font = new Font("Segoe UI", 8.5f);
-            chkCooldownPanel = AddCheck(t, "Отдельное окно «КД врагов» поверх игры — не зависит от оверлея (двигать — Ctrl+Shift+E)", s.EnemyCooldownPanelEnabled);
+            chkCooldownPanel = AddCheck(t, "Отдельное окно «КД врагов» поверх игры — не зависит от оверлея, двигать за заголовок", s.EnemyCooldownPanelEnabled);
             chkCooldownPanel.Font = new Font("Segoe UI", 8.5f);
+            chkEnemyAiScan = AddCheck(t, "Автоопределение вражеских кастов ИИ по экрану (медленно, может ошибаться; выкл)", s.EnemyAiScanEnabled);
+            chkEnemyAiScan.Font = new Font("Segoe UI", 8.5f);
             t.Controls.Add(MakeLabel("Положение оверлея на экране:"), 0, t.RowCount);
             cboOverlayPos = new ComboBox();
             cboOverlayPos.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -143,7 +146,7 @@ namespace DotaAssistant
             ovHint.AutoSize = true;
             ovHint.MaximumSize = new Size(580, 0);
             ovHint.ForeColor = Color.DimGray;
-            ovHint.Text = "Оверлей: Ctrl+Shift+O или кнопка «Оверлей». Ctrl+Shift+E — двигать оверлей и окно «КД врагов» мышью (работает и при выключенном оверлее), кнопка «✅ Я купил» внутри оверлея. Ctrl+Shift+A — ИИ, Ctrl+Shift+Q — взгляд на экран. Для игры поверх — «окно без рамки».";
+            ovHint.Text = "Ctrl+Shift+O — оверлей. Ctrl+Shift+E — двигать оверлей; окно «КД врагов» двигай за заголовок, клик по строке — каст врага. Ctrl+Shift+A — ИИ, Ctrl+Shift+Q — взгляд на экран.";
             t.Controls.Add(ovHint, 0, t.RowCount);
             t.SetColumnSpan(ovHint, 2);
             t.RowCount++;
@@ -391,6 +394,7 @@ namespace DotaAssistant
             s.OverlayShowScreenAi = chkOverlayScrBlock.Checked;
             s.OverlayShowBar = chkOverlayBar.Checked;
             s.EnemyCooldownPanelEnabled = chkCooldownPanel.Checked;
+            s.EnemyAiScanEnabled = chkEnemyAiScan.Checked;
         }
 
         private static int PosToIndex(string pos)

@@ -83,6 +83,24 @@ namespace DotaAssistant
             return null;
         }
 
+        private static Dictionary<string, EnemyVisionAbility> _byHero = null;
+
+        /// <summary>Основная вижн-способность героя (одна на героя, например Slardar → Amplify Damage).</summary>
+        public static EnemyVisionAbility PrimaryForHero(string heroName)
+        {
+            if (string.IsNullOrWhiteSpace(heroName)) return null;
+            if (_byHero == null)
+            {
+                Dictionary<string, EnemyVisionAbility> d = new Dictionary<string, EnemyVisionAbility>(StringComparer.OrdinalIgnoreCase);
+                foreach (EnemyVisionAbility a in Items)
+                    if (!string.IsNullOrEmpty(a.OwnerHero) && !d.ContainsKey(a.OwnerHero)) d[a.OwnerHero] = a;
+                _byHero = d;
+            }
+            EnemyVisionAbility res;
+            if (_byHero.TryGetValue(heroName.Trim(), out res)) return res;
+            return null;
+        }
+
         /// <summary>Ищет способность обзора/вижена по тексту (название, внутреннее имя GSI, алиас).</summary>
         public static bool TryMatch(string text, out EnemyVisionAbility info)
         {
@@ -251,7 +269,7 @@ namespace DotaAssistant
         /// <summary>Запускает фоновое сканирование экрана локальным ИИ (не чаще раза в ~12 сек), если идёт матч Dota 2.</summary>
         private void EnemyScanTick(GsiState st)
         {
-            if (_settings == null || !_settings.EnemyCooldownPanelEnabled) return;
+            if (_settings == null || !_settings.EnemyCooldownPanelEnabled || !_settings.EnemyAiScanEnabled) return;
             if (_enemyScanBusy) return;
             if (_busy || _screenAiBusy) return;
             if (!SteamLocator.IsDotaRunning()) return;
@@ -363,43 +381,101 @@ namespace DotaAssistant
             List<CooldownForm.CooldownRow> rows = new List<CooldownForm.CooldownRow>();
             DateTime now = DateTime.UtcNow;
             List<string> expired = new List<string>();
-            List<EnemyCooldownEntry> active = new List<EnemyCooldownEntry>();
+            List<KeyValuePair<string, EnemyCooldownEntry>> active = new List<KeyValuePair<string, EnemyCooldownEntry>>();
             foreach (KeyValuePair<string, EnemyCooldownEntry> kv in _enemyCooldownEntries)
             {
                 EnemyCooldownEntry e = kv.Value;
                 double rem = e.Cooldown - (now - e.CastAtUtc).TotalSeconds;
                 if (rem <= 0.05) { expired.Add(kv.Key); continue; }
-                active.Add(e);
+                active.Add(kv);
             }
             foreach (string k in expired) _enemyCooldownEntries.Remove(k);
-            active.Sort(delegate(EnemyCooldownEntry a, EnemyCooldownEntry b)
+            active.Sort(delegate(KeyValuePair<string, EnemyCooldownEntry> a, KeyValuePair<string, EnemyCooldownEntry> b)
             {
-                double ra = a.Cooldown - (now - a.CastAtUtc).TotalSeconds;
-                double rb = b.Cooldown - (now - b.CastAtUtc).TotalSeconds;
+                double ra = a.Value.Cooldown - (now - a.Value.CastAtUtc).TotalSeconds;
+                double rb = b.Value.Cooldown - (now - b.Value.CastAtUtc).TotalSeconds;
                 return ra.CompareTo(rb);
             });
-            for (int i = 0; i < active.Count && i < 6; i++)
+            HashSet<string> shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < active.Count && i < 7; i++)
             {
-                EnemyCooldownEntry e = active[i];
+                EnemyCooldownEntry e = active[i].Value;
                 CooldownForm.CooldownRow r = new CooldownForm.CooldownRow();
+                r.Key = active[i].Key;
                 r.Name = e.Hero + " — " + e.Ability;
                 r.Remaining = Math.Max(0.05, e.Cooldown - (now - e.CastAtUtc).TotalSeconds);
                 r.Total = e.Cooldown;
                 r.Ultimate = e.Ultimate;
                 r.Approx = true;
                 rows.Add(r);
+                shown.Add(active[i].Key);
+            }
+            // Готовые вижн-способности врагов из драфта: видны сразу, клик по строке = враг применил (без задержки и без ИИ).
+            if (_enemyHeroIds != null && _enemyHeroIds.Count > 0)
+            {
+                HashSet<string> seenHeroes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (int id in _enemyHeroIds)
+                {
+                    if (id <= 0) continue;
+                    string hero = OpenDota.HeroDisplayName(id);
+                    if (string.IsNullOrEmpty(hero) || hero.StartsWith("Герой #")) continue;
+                    if (!seenHeroes.Add(hero)) continue;
+                    EnemyVisionAbility ab = EnemyVisionCatalog.PrimaryForHero(hero);
+                    if (ab == null) continue;
+                    string key = hero + "|" + ab.Display;
+                    if (shown.Contains(key)) continue;
+                    if (rows.Count >= 8) break;
+                    CooldownForm.CooldownRow r = new CooldownForm.CooldownRow();
+                    r.Key = key;
+                    r.Name = hero + " — " + ab.Display;
+                    r.Remaining = 0;
+                    r.Total = ab.Cooldown;
+                    r.Ultimate = ab.Cooldown >= 45;
+                    r.Approx = true;
+                    rows.Add(r);
+                    shown.Add(key);
+                }
             }
             return rows;
         }
 
+        /// <summary>Нажатие по строке окна «КД врагов»: мгновенно запускает кулдаун выбранной вражеской способности.</summary>
+        private void OnCooldownRowClicked(string key)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(key)) return;
+                int p = key.IndexOf('|');
+                if (p <= 0 || p >= key.Length - 1) return;
+                string hero = key.Substring(0, p).Trim();
+                string ability = key.Substring(p + 1).Trim();
+                EnemyVisionAbility info = EnemyVisionCatalog.FindByDisplay(ability);
+                if (info == null) info = EnemyVisionCatalog.PrimaryForHero(hero);
+                if (info == null) return;
+                EnemyCooldownEntry e = new EnemyCooldownEntry();
+                e.Hero = hero;
+                e.Ability = info.Display;
+                e.Cooldown = Math.Max(2, info.Cooldown);
+                e.CastAtUtc = DateTime.UtcNow;
+                e.Ultimate = e.Cooldown >= 45;
+                _enemyCooldownEntries[hero + "|" + info.Display] = e;
+                _enemyScanError = "";
+                PushCoachEvent("Враг " + hero + " применил " + info.Display + " — КД примерно " + e.Cooldown + " сек.");
+                UpdateCooldownPanel(LiveState());
+            }
+            catch { }
+        }
+
         private string GetEnemyCooldownTip()
         {
-            List<CooldownForm.CooldownRow> rows = GetEnemyCooldownRows();
+            List<CooldownForm.CooldownRow> rows = new List<CooldownForm.CooldownRow>();
+            foreach (CooldownForm.CooldownRow r in GetEnemyCooldownRows())
+                if (r.Remaining > 0.05) rows.Add(r);
             if (rows.Count == 0) return "";
             List<string> parts = new List<string>();
             for (int i = 0; i < rows.Count && i < 2; i++)
                 parts.Add(rows[i].Name + " — ≈" + ((int)Math.Ceiling(rows[i].Remaining)) + " сек");
-            return "КД врагов (по экрану): " + string.Join("; ", parts.ToArray()) + ".";
+            return "КД врагов: " + string.Join("; ", parts.ToArray()) + ".";
         }
 
         private string GetEnemyPanelEmptyText(GsiState st)
@@ -408,10 +484,24 @@ namespace DotaAssistant
             bool inMatch = st != null && st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0 && !st.IsMenuState;
             if (!dota) return "Dota 2 не запущена";
             if (!inMatch) return "Ожидание матча Dota 2";
-            if (!AiClient.IsConfigured(_settings)) return "Нужен бесплатный ИИ (Ollama)";
-            if (_enemyScanBusy) return "Сканирую экран…";
-            if (!string.IsNullOrEmpty(_enemyScanError)) return "ИИ: " + AiClient.Truncate(_enemyScanError, 24);
-            return "КД врагов нет";
+            bool hasEnemyVision = false;
+            if (_enemyHeroIds != null)
+            {
+                foreach (int id in _enemyHeroIds)
+                {
+                    if (id <= 0) continue;
+                    string hero = OpenDota.HeroDisplayName(id);
+                    if (EnemyVisionCatalog.PrimaryForHero(hero) != null) { hasEnemyVision = true; break; }
+                }
+            }
+            if (!hasEnemyVision) return "Ожидание драфта врагов";
+            if (_settings.EnemyAiScanEnabled)
+            {
+                if (!AiClient.IsConfigured(_settings)) return "Нужен ИИ (Ollama) или ручной клик";
+                if (_enemyScanBusy) return "Сканирую экран…";
+                if (!string.IsNullOrEmpty(_enemyScanError)) return "ИИ: " + AiClient.Truncate(_enemyScanError, 24);
+            }
+            return "Нажми на строку при касте врага";
         }
     }
 }

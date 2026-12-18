@@ -33,6 +33,7 @@ namespace DotaAssistant
 
         public class CooldownRow
         {
+            public string Key = "";
             public string Name = "";
             public double Remaining;
             public double Total;
@@ -47,9 +48,15 @@ namespace DotaAssistant
         private float _scale = 1f;
         private int _opacityPercent = 86;
         private bool _interactive = false;
+        private int _pressedRow = -1;
+        private bool _dragging = false;
+        private bool _dragMoved = false;
+        private Point _dragCursor;
+        private Point _dragLoc;
 
         public bool IsInteractive { get { return _interactive; } }
         public event Action MovedByUser;
+        public event Action<string> RowClicked;
 
         public CooldownForm()
         {
@@ -65,15 +72,14 @@ namespace DotaAssistant
             Opacity = 0.86;
         }
 
-        protected override bool ShowWithoutActivation { get { return !_interactive; } }
+        protected override bool ShowWithoutActivation { get { return true; } }
 
         protected override CreateParams CreateParams
         {
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= WS_EX_TOOLWINDOW;
-                if (!_interactive) cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+                cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
                 return cp;
             }
         }
@@ -90,48 +96,103 @@ namespace DotaAssistant
             {
                 if (!IsHandleCreated) return;
                 int ex = GetWindowLong(Handle, GWL_EXSTYLE);
-                if (_interactive)
-                {
-                    ex &= ~WS_EX_NOACTIVATE;
-                    ex &= ~WS_EX_TRANSPARENT;
-                }
-                else
-                {
-                    ex |= WS_EX_NOACTIVATE;
-                    ex |= WS_EX_TRANSPARENT;
-                }
+                // Окно всегда кликабельно (строки и перетаскивание за заголовок), но не забирает фокус
+                // и не пропускает клики: WS_EX_NOACTIVATE, без WS_EX_TRANSPARENT.
+                ex |= WS_EX_NOACTIVATE;
+                ex &= ~WS_EX_TRANSPARENT;
                 SetWindowLong(Handle, GWL_EXSTYLE, ex);
                 SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             }
             catch { }
         }
 
-        /// <summary>Режим настройки (Ctrl+Shift+E): окно становится кликабельным и перетаскивается мышью.</summary>
+        /// <summary>Совместимость со старым режимом настройки (окно уже всегда кликабельно и двигается за заголовок).</summary>
         public void SetInteractive(bool on)
         {
-            if (_interactive == on) return;
             _interactive = on;
-            ApplyExStyle();
             Invalidate();
-            if (on) { try { Activate(); } catch { } }
         }
 
         protected override void WndProc(ref Message m)
         {
-            if (_interactive)
+            if (m.Msg == 0x0021 /* WM_MOUSEACTIVATE */)
             {
-                if (m.Msg == 0x0084 /* WM_NCHITTEST */)
-                {
-                    base.WndProc(ref m);
-                    if (m.Result.ToInt32() == 1 /* HTCLIENT */) m.Result = (IntPtr)2 /* HTCAPTION */;
-                    return;
-                }
-                if (m.Msg == 0x0232 /* WM_EXITSIZEMOVE */)
-                {
-                    if (MovedByUser != null) { try { MovedByUser(); } catch { } }
-                }
+                m.Result = (IntPtr)3 /* MA_NOACTIVATE */;
+                return;
             }
             base.WndProc(ref m);
+        }
+
+        private int RowIndexAt(int y)
+        {
+            if (_rows.Count == 0) return -1;
+            float top = 22f * _scale;
+            float rh = 26f * _scale;
+            if (y < top) return -1;
+            int idx = (int)((y - top) / rh);
+            if (idx < 0 || idx >= _rows.Count) return -1;
+            return idx;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            if (e.Y <= (int)Math.Round(22f * _scale))
+            {
+                _dragging = true;
+                _dragMoved = false;
+                _dragCursor = Cursor.Position;
+                _dragLoc = Location;
+                try { Capture = true; } catch { }
+                return;
+            }
+            int idx = RowIndexAt(e.Y);
+            if (idx >= 0 && idx < _rows.Count && !string.IsNullOrEmpty(_rows[idx].Key))
+            {
+                _pressedRow = idx;
+                try { Capture = true; } catch { }
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_dragging)
+            {
+                Point cur = Cursor.Position;
+                int dx = cur.X - _dragCursor.X;
+                int dy = cur.Y - _dragCursor.Y;
+                if (dx != 0 || dy != 0)
+                {
+                    Location = new Point(_dragLoc.X + dx, _dragLoc.Y + dy);
+                    _dragMoved = true;
+                }
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (_dragging)
+            {
+                _dragging = false;
+                try { Capture = false; } catch { }
+                if (_dragMoved && MovedByUser != null) { try { MovedByUser(); } catch { } }
+                return;
+            }
+            if (_pressedRow >= 0)
+            {
+                int pr = _pressedRow;
+                _pressedRow = -1;
+                try { Capture = false; } catch { }
+                int idx = RowIndexAt(e.Y);
+                if (idx == pr && pr < _rows.Count)
+                {
+                    string key = _rows[pr].Key;
+                    if (!string.IsNullOrEmpty(key) && RowClicked != null) { try { RowClicked(key); } catch { } }
+                }
+            }
         }
 
         /// <summary>Масштаб и прозрачность (берутся из настроек оверлея).</summary>
@@ -193,7 +254,8 @@ namespace DotaAssistant
                 int rowCount = _rows.Count > 0 ? _rows.Count : 1;
                 int baseW = _rows.Count > 0 ? 246 : 210;
                 int w = (int)Math.Round(baseW * _scale);
-                int h = (int)Math.Round((22f + rowCount * 26f + 8f) * _scale);
+                float baseH = _rows.Count > 0 ? (22f + rowCount * 26f + 15f + 6f) : (22f + 26f + 6f);
+                int h = (int)Math.Round(baseH * _scale);
                 if (w < 110) w = 110;
                 if (h < 28) h = 28;
                 if (Width != w || Height != h) Size = new Size(w, h);
@@ -240,6 +302,19 @@ namespace DotaAssistant
                 return;
             }
 
+            // подсказка внизу окна
+            using (Font ff = new Font("Segoe UI", Math.Max(6.2f, 7.2f * s), FontStyle.Regular))
+            using (SolidBrush fb = new SolidBrush(Color.FromArgb(125, 136, 164)))
+            {
+                StringFormat fmt = new StringFormat();
+                fmt.Alignment = StringAlignment.Center;
+                fmt.LineAlignment = StringAlignment.Center;
+                fmt.FormatFlags = StringFormatFlags.NoWrap;
+                fmt.Trimming = StringTrimming.EllipsisCharacter;
+                g.DrawString("Клик по строке = враг применил способность", ff, fb, new RectangleF(pad - 2, H - 16f * s, W - pad * 2 + 4, 13f * s), fmt);
+                fmt.Dispose();
+            }
+
             using (Font nf = new Font("Segoe UI", Math.Max(7.5f, 9.2f * s), FontStyle.Bold))
             using (Font tf = new Font("Segoe UI", Math.Max(7.5f, 9.2f * s), FontStyle.Bold))
             using (SolidBrush nameBrush = new SolidBrush(Color.FromArgb(238, 242, 250)))
@@ -248,7 +323,7 @@ namespace DotaAssistant
             using (SolidBrush readyBrush = new SolidBrush(Color.FromArgb(120, 220, 150)))
             using (SolidBrush barBg = new SolidBrush(Color.FromArgb(38, 46, 66)))
             using (SolidBrush barBlue = new SolidBrush(Color.FromArgb(225, 95, 80)))
-            using (SolidBrush barGreen = new SolidBrush(Color.FromArgb(90, 200, 130)))
+            using (SolidBrush barGreen = new SolidBrush(Color.FromArgb(70, 140, 105)))
             using (SolidBrush barGold = new SolidBrush(Color.FromArgb(235, 165, 60)))
             {
                 float rowH = 26f * s;
@@ -257,7 +332,7 @@ namespace DotaAssistant
                     CooldownRow r = _rows[i];
                     float ry = rowsTop + i * rowH;
                     bool chargeRow = r.MaxCharges > 0 && r.Charges < r.MaxCharges;
-                    float rightW = (chargeRow ? 84f : 44f) * s;
+                    float rightW = (chargeRow ? 84f : 62f) * s;
                     float nameW = Math.Max(20f, W - pad * 2 - rightW - 4f * s);
                     StringFormat nfmt = new StringFormat();
                     nfmt.FormatFlags = StringFormatFlags.NoWrap;
@@ -297,13 +372,19 @@ namespace DotaAssistant
                     {
                         frac = (float)Math.Max(0.0, Math.Min(1.0, (double)r.Charges / Math.Max(1, r.MaxCharges)));
                     }
+                    else if (r.Total > 0.05)
+                    {
+                        // готовая способность: тонкая зелёная полоска
+                        frac = 1f;
+                    }
                     float barY = ry + 19f * s;
                     float barH = Math.Max(2f, 3f * s);
                     float barW = W - pad * 2;
                     g.FillRectangle(barBg, pad, barY, barW, barH);
                     if (frac > 0.005f)
                     {
-                        SolidBrush fb = r.Ultimate ? barGold : (frac < 0.25f ? barGreen : barBlue);
+                        bool readyRow = r.Remaining <= 0.05;
+                        SolidBrush fb = readyRow ? barGreen : (r.Ultimate ? barGold : (frac < 0.25f ? barGreen : barBlue));
                         g.FillRectangle(fb, pad, barY, Math.Max(1f, barW * frac), barH);
                     }
                 }

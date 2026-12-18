@@ -2873,10 +2873,10 @@ namespace DotaAssistant
                 if (on)
                 {
                     _overlay.KeepOnTop();
-                    SetFoot("Настройка: перетаскивай мышью оверлей и окно «КД врагов», кнопка «✅ Я купил» активна. Ctrl+Shift+E или «✓ Готово» — выйти");
+                    SetFoot("Настройка: перетаскивай мышью оверлей, кнопка «✅ Я купил» активна. Окно «КД врагов» двигается за заголовок всегда. Ctrl+Shift+E или «✓ Готово» — выйти");
                     if (_tray != null && _settings.TrayNotifications)
                     {
-                        try { _tray.ShowBalloonTip(5000, "Настройка оверлея", "Перетаскивай оверлей и отдельное окно «КД врагов» мышью. Кнопка «✅ Я купил» отмечает следующий предмет. Размер, прозрачность и блоки — в настройках программы.", ToolTipIcon.Info); } catch { }
+                        try { _tray.ShowBalloonTip(5000, "Настройка оверлея", "Перетаскивай оверлей мышью. Окно «КД врагов» двигается за заголовок в любой момент, клик по строке отмечает каст врага. Кнопка «✅ Я купил» отмечает следующий предмет.", ToolTipIcon.Info); } catch { }
                     }
                 }
                 else
@@ -2887,20 +2887,10 @@ namespace DotaAssistant
                 }
                 return;
             }
-            // Старый оверлей выключен — Ctrl+Shift+E двигает только отдельное окно «КД врагов».
-            bool cooldownInteractive = _cooldownForm != null && _cooldownForm.IsInteractive;
+            // Старый оверлей выключен. Окно «КД врагов» всегда можно двигать за заголовок и нажимать строки.
             if (_cooldownForm == null) UpdateCooldownPanel(LiveState());
-            bool onCd = !cooldownInteractive;
-            SetCooldownPanelInteractive(onCd);
-            if (onCd)
-            {
-                if (_cooldownForm != null) _cooldownForm.KeepOnTop();
-                SetFoot("Настройка окна «КД врагов»: перетаскивай его мышью. Ctrl+Shift+E — выйти");
-            }
-            else
-            {
-                SetFoot("Окно «КД врагов» снова прозрачно для кликов · Ctrl+Shift+E — настройка");
-            }
+            if (_cooldownForm != null) _cooldownForm.KeepOnTop();
+            SetFoot("Окно «КД врагов»: двигай за заголовок мышью, клик по строке — враг применил способность (оверлей выключен)");
         }
 
         private void SaveOverlayCustomPosition()

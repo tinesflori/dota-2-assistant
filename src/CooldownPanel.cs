@@ -29,6 +29,7 @@ namespace DotaAssistant
                 {
                     _cooldownForm = new CooldownForm();
                     _cooldownForm.MovedByUser += delegate { SaveCooldownPanelCustomPosition(); };
+                    _cooldownForm.RowClicked += delegate(string key) { OnCooldownRowClicked(key); };
                 }
                 List<CooldownForm.CooldownRow> rows = GetEnemyCooldownRows();
                 _cooldownForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
