@@ -25,6 +25,11 @@ namespace DotaAssistant
         private DateTime _minimapScanLast = DateTime.MinValue;
         private int _minimapEpoch = 0;
         private readonly Dictionary<int, EnemyLastSeen> _enemyLastSeen = new Dictionary<int, EnemyLastSeen>();
+        // Враги, найденные прямо на мини-карте (по красной стрелке), когда список врагов ещё неизвестен
+        // (например, демо-режим или матч без GSI-драфта / ручного выбора).
+        private readonly HashSet<int> _minimapAutoEnemies = new HashSet<int>();
+        private DateTime _minimapDiscoveryLastUtc = DateTime.MinValue;
+        private int _minimapNoGainDiscovers = 0;
         private ToolStripMenuItem _trayMinimapItem = null;
         private Dictionary<string, int> _heroIdByName = null;
 
@@ -88,6 +93,9 @@ namespace DotaAssistant
         private void ResetMinimapTracking()
         {
             _enemyLastSeen.Clear();
+            _minimapAutoEnemies.Clear();
+            _minimapDiscoveryLastUtc = DateTime.MinValue;
+            _minimapNoGainDiscovers = 0;
             _minimapScanBusy = false;
             _minimapEpoch++;
             try { UpdateMinimapMarkers(); } catch { }
@@ -154,8 +162,23 @@ namespace DotaAssistant
             UpdateMinimapMarkers();
             if (_minimapScanBusy) return;
             if ((DateTime.Now - _minimapScanLast).TotalMilliseconds < 650) return;
-            List<int> ids = EnemyIdsForMinimap(st);
-            if (ids.Count == 0) return;
+
+            List<int> known = EnemyIdsForMinimap(st);
+            List<int> scanIds = new List<int>(known);
+            foreach (int id in _minimapAutoEnemies)
+                if (id > 0 && !scanIds.Contains(id)) scanIds.Add(id);
+
+            // Если враги ещё не определены (демо-режим, матч без драфта/ручного выбора) —
+            // ищем на мини-карте ЛЮБЫХ героев и берём только тех, у кого красная стрелка врага.
+            // После первых находок сканируем уже только найденных врагов (быстро), изредка перепроверяя всех.
+            bool discovery = false;
+            if (known.Count == 0 && _minimapAutoEnemies.Count < 5)
+            {
+                double since = (DateTime.UtcNow - _minimapDiscoveryLastUtc).TotalSeconds;
+                double interval = _minimapNoGainDiscovers <= 1 ? 0.0 : Math.Min(12.0, 3.0 + (_minimapNoGainDiscovers - 2) * 3.0);
+                if (since >= interval) discovery = true;
+            }
+            if (!discovery && scanIds.Count == 0) return;
             if (!MinimapAssets.IsReady)
             {
                 MinimapAssets.EnsureAllAsync();
@@ -163,9 +186,13 @@ namespace DotaAssistant
             }
             _minimapScanBusy = true;
             _minimapScanLast = DateTime.Now;
+            if (discovery) _minimapDiscoveryLastUtc = DateTime.UtcNow;
             int epoch = ++_minimapEpoch;
             Rectangle rect = MinimapRect();
-            List<int> idsCopy = new List<int>(ids);
+            List<int> scannedIds = new List<int>(scanIds);
+            List<int> trackedIds = new List<int>(scanIds);
+            int ownHero = st.HeroId;
+            bool disc = discovery;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Dictionary<int, MinimapDetection> dets = null;
@@ -175,7 +202,22 @@ namespace DotaAssistant
                     {
                         using (Graphics g = Graphics.FromImage(region))
                             g.CopyFromScreen(rect.Left, rect.Top, 0, 0, rect.Size, CopyPixelOperation.SourceCopy);
-                        dets = MinimapVision.Detect(region, idsCopy, rect.Width / 256f);
+                        float scale = rect.Width / 256f;
+                        if (disc)
+                        {
+                            List<int> exclude = new List<int>();
+                            if (ownHero > 0) exclude.Add(ownHero);
+                            Dictionary<int, MinimapDetection> all = MinimapVision.DetectAllHeroes(region, scale, exclude);
+                            Dictionary<int, MinimapDetection> conf = new Dictionary<int, MinimapDetection>();
+                            foreach (KeyValuePair<int, MinimapDetection> kv in all)
+                                if (kv.Value != null && kv.Value.Score >= MinimapVision.MinScore) conf[kv.Key] = kv.Value;
+                            MinimapVision.AnalyzeArrows(region, conf.Values);
+                            dets = conf;
+                        }
+                        else
+                        {
+                            dets = MinimapVision.Detect(region, scannedIds, scale);
+                        }
                     }
                 }
                 catch { dets = null; }
@@ -183,42 +225,73 @@ namespace DotaAssistant
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        if (!IsDisposed) OnMinimapDetected(epoch, dets, idsCopy, rect);
+                        if (!IsDisposed) OnMinimapDetected(epoch, dets, trackedIds, rect, disc, ownHero);
                     });
                 }
                 catch { _minimapScanBusy = false; }
             });
         }
 
-        private void OnMinimapDetected(int epoch, Dictionary<int, MinimapDetection> dets, List<int> scannedIds, Rectangle rect)
+        private void OnMinimapDetected(int epoch, Dictionary<int, MinimapDetection> dets, List<int> trackedIds, Rectangle rect, bool discovery, int ownHero)
         {
             _minimapScanBusy = false;
             if (epoch != _minimapEpoch) return;
             if (rect.Width <= 0 || rect.Height <= 0) return;
             DateTime now = DateTime.UtcNow;
-            HashSet<int> scanned = new HashSet<int>();
-            if (scannedIds != null) foreach (int id in scannedIds) scanned.Add(id);
-            List<int> remove = new List<int>();
-            foreach (int id in _enemyLastSeen.Keys) if (!scanned.Contains(id)) remove.Add(id);
-            foreach (int id in remove) _enemyLastSeen.Remove(id);
-            if (dets != null)
+
+            Dictionary<int, MinimapDetection> enemyDets = new Dictionary<int, MinimapDetection>();
+            if (discovery)
+            {
+                int added = 0;
+                if (dets != null)
+                {
+                    foreach (KeyValuePair<int, MinimapDetection> kv in dets)
+                    {
+                        MinimapDetection d = kv.Value;
+                        if (d == null || d.Score < MinimapVision.MinScore) continue;
+                        if (!d.EnemyArrow) continue;
+                        if (kv.Key == ownHero) continue;
+                        enemyDets[kv.Key] = d;
+                        if (!_minimapAutoEnemies.Contains(kv.Key) && _minimapAutoEnemies.Count < 5)
+                        {
+                            _minimapAutoEnemies.Add(kv.Key);
+                            added++;
+                        }
+                    }
+                }
+                if (added > 0) _minimapNoGainDiscovers = 0; else _minimapNoGainDiscovers++;
+            }
+            else if (dets != null)
             {
                 foreach (KeyValuePair<int, MinimapDetection> kv in dets)
                 {
                     MinimapDetection d = kv.Value;
                     if (d == null || d.Score < MinimapVision.MinScore) continue;
-                    EnemyLastSeen e;
-                    if (!_enemyLastSeen.TryGetValue(kv.Key, out e))
-                    {
-                        e = new EnemyLastSeen();
-                        e.HeroId = kv.Key;
-                        _enemyLastSeen[kv.Key] = e;
-                    }
-                    e.NormX = Math.Max(0f, Math.Min(1f, d.CenterX / rect.Width));
-                    e.NormY = Math.Max(0f, Math.Min(1f, d.CenterY / rect.Height));
-                    e.LastSeenUtc = now;
-                    e.Score = d.Score;
+                    enemyDets[kv.Key] = d;
                 }
+            }
+
+            HashSet<int> tracked = new HashSet<int>();
+            if (trackedIds != null) foreach (int id in trackedIds) tracked.Add(id);
+            foreach (int id in _minimapAutoEnemies) tracked.Add(id);
+            List<int> remove = new List<int>();
+            foreach (int id in _enemyLastSeen.Keys) if (!tracked.Contains(id)) remove.Add(id);
+            foreach (int id in remove) _enemyLastSeen.Remove(id);
+
+            foreach (KeyValuePair<int, MinimapDetection> kv in enemyDets)
+            {
+                MinimapDetection d = kv.Value;
+                EnemyLastSeen e;
+                if (!_enemyLastSeen.TryGetValue(kv.Key, out e))
+                {
+                    e = new EnemyLastSeen();
+                    e.HeroId = kv.Key;
+                    _enemyLastSeen[kv.Key] = e;
+                }
+                e.NormX = Math.Max(0f, Math.Min(1f, d.CenterX / rect.Width));
+                e.NormY = Math.Max(0f, Math.Min(1f, d.CenterY / rect.Height));
+                e.LastSeenUtc = now;
+                e.Score = d.Score;
             }
             UpdateMinimapMarkers();
         }

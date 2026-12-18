@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace DotaAssistant
 {
@@ -13,6 +14,10 @@ namespace DotaAssistant
         public float CenterY;
         public double Score;
         public int IconSize;
+        // Результат анализа цветной стрелки вокруг иконки (красная — враг, зелёная — союзник/свой герой).
+        public bool EnemyArrow;
+        public int RedComponent;
+        public int GreenComponent;
     }
 
     /// <summary>
@@ -137,7 +142,55 @@ namespace DotaAssistant
             return dot / Math.Sqrt(var);
         }
 
-        /// <summary>Все лучшие совпадения (без порога) — для отладки/тестов.</summary>
+        private static MinimapDetection DetectOne(int id, int W, int H, byte[] R, byte[] G, byte[] B, float scale)
+        {
+            MinimapDetection best = new MinimapDetection();
+            best.HeroId = id;
+            best.Score = -2;
+            foreach (int baseSize in BaseScales)
+            {
+                int size = Math.Max(8, (int)Math.Round(baseSize * scale));
+                IconRef r = GetRef(id, size, W);
+                if (r == null) continue;
+                int maxX = W - size, maxY = H - size;
+                if (maxX < 0 || maxY < 0) continue;
+                double bestCoarse = -2;
+                int bx = 0, by = 0;
+                for (int y = 0; y <= maxY; y += CoarseStep)
+                {
+                    int rowBase = y * W;
+                    for (int x = 0; x <= maxX; x += CoarseStep)
+                    {
+                        double s = ScoreAt(R, G, B, rowBase + x, r);
+                        if (s > bestCoarse) { bestCoarse = s; bx = x; by = y; }
+                    }
+                }
+                double bestFine = bestCoarse;
+                int fx = bx, fy = by;
+                int x0 = Math.Max(0, bx - CoarseStep - 1), x1 = Math.Min(maxX, bx + CoarseStep + 1);
+                int y0 = Math.Max(0, by - CoarseStep - 1), y1 = Math.Min(maxY, by + CoarseStep + 1);
+                for (int y = y0; y <= y1; y++)
+                {
+                    int rowBase = y * W;
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        if (x == bx && y == by) continue;
+                        double s = ScoreAt(R, G, B, rowBase + x, r);
+                        if (s > bestFine) { bestFine = s; fx = x; fy = y; }
+                    }
+                }
+                if (bestFine > best.Score)
+                {
+                    best.Score = bestFine;
+                    best.CenterX = fx + size * 0.5f;
+                    best.CenterY = fy + size * 0.5f;
+                    best.IconSize = size;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>Все лучшие совпадения (без порога). Поиск идёт параллельно по героям — на 12 ядрах все 119 героев за ~0.7 с.</summary>
         public static Dictionary<int, MinimapDetection> DetectAll(Bitmap minimap, List<int> heroIds, float scale)
         {
             Dictionary<int, MinimapDetection> res = new Dictionary<int, MinimapDetection>();
@@ -146,55 +199,118 @@ namespace DotaAssistant
             if (!MinimapAssets.IsReady) return res;
             int W, H; byte[] R, G, B;
             LoadRgb(minimap, out W, out H, out R, out G, out B);
+            // Прогреваем кэш шаблонов последовательно (чтобы не трогать Bitmap листа из нескольких потоков).
             foreach (int id in heroIds)
             {
                 if (id <= 0) continue;
-                MinimapDetection best = new MinimapDetection();
-                best.HeroId = id;
-                best.Score = -2;
-                foreach (int baseSize in BaseScales)
+                foreach (int baseSize in BaseScales) GetRef(id, Math.Max(8, (int)Math.Round(baseSize * scale)), W);
+            }
+            MinimapDetection[] results = new MinimapDetection[heroIds.Count];
+            try
+            {
+                Parallel.For(0, heroIds.Count, delegate(int i)
                 {
-                    int size = Math.Max(8, (int)Math.Round(baseSize * scale));
-                    IconRef r = GetRef(id, size, W);
-                    if (r == null) continue;
-                    int maxX = W - size, maxY = H - size;
-                    if (maxX < 0 || maxY < 0) continue;
-                    double bestCoarse = -2;
-                    int bx = 0, by = 0;
-                    for (int y = 0; y <= maxY; y += CoarseStep)
+                    int id = heroIds[i];
+                    if (id <= 0) return;
+                    results[i] = DetectOne(id, W, H, R, G, B, scale);
+                });
+            }
+            catch
+            {
+                for (int i = 0; i < heroIds.Count; i++)
+                    if (results[i] == null && heroIds[i] > 0) results[i] = DetectOne(heroIds[i], W, H, R, G, B, scale);
+            }
+            for (int i = 0; i < heroIds.Count; i++)
+                if (results[i] != null) res[heroIds[i]] = results[i];
+            return res;
+        }
+
+        /// <summary>Сканирует мини-карту по всем известным в спрайт-листе героям (для случая, когда враги ещё не определены).</summary>
+        public static Dictionary<int, MinimapDetection> DetectAllHeroes(Bitmap minimap, float scale, List<int> excludeIds)
+        {
+            List<int> ids = MinimapAssets.GetHeroIds();
+            if (excludeIds != null && excludeIds.Count > 0)
+                foreach (int ex in excludeIds) ids.Remove(ex);
+            return DetectAll(minimap, ids, scale);
+        }
+
+        private static int MaxComponent(byte[] mask, int w, int h, int[] qx, int[] qy)
+        {
+            int best = 0;
+            for (int sy = 0; sy < h; sy++)
+            {
+                for (int sx = 0; sx < w; sx++)
+                {
+                    int si = sy * w + sx;
+                    if (mask[si] == 0) continue;
+                    int head = 0, tail = 0;
+                    qx[tail] = sx; qy[tail] = sy; tail++;
+                    mask[si] = 2;
+                    int cnt = 0;
+                    while (head < tail)
                     {
-                        int rowBase = y * W;
-                        for (int x = 0; x <= maxX; x += CoarseStep)
+                        int px = qx[head], py = qy[head]; head++; cnt++;
+                        for (int dy = -1; dy <= 1; dy++)
                         {
-                            double s = ScoreAt(R, G, B, rowBase + x, r);
-                            if (s > bestCoarse) { bestCoarse = s; bx = x; by = y; }
+                            int ny = py + dy;
+                            if (ny < 0 || ny >= h) continue;
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int nx = px + dx;
+                                if (nx < 0 || nx >= w) continue;
+                                int ni = ny * w + nx;
+                                if (mask[ni] != 1) continue;
+                                mask[ni] = 2;
+                                qx[tail] = nx; qy[tail] = ny; tail++;
+                            }
                         }
                     }
-                    double bestFine = bestCoarse;
-                    int fx = bx, fy = by;
-                    int x0 = Math.Max(0, bx - CoarseStep - 1), x1 = Math.Min(maxX, bx + CoarseStep + 1);
-                    int y0 = Math.Max(0, by - CoarseStep - 1), y1 = Math.Min(maxY, by + CoarseStep + 1);
-                    for (int y = y0; y <= y1; y++)
+                    if (cnt > best) best = cnt;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Анализирует цвет «стрелки» вокруг найденных иконок: у врагов на мини-карте красная стрелка,
+        /// у союзников и своего героя — зелёная. Заполняет EnemyArrow / RedComponent / GreenComponent.
+        /// </summary>
+        public static void AnalyzeArrows(Bitmap minimap, IEnumerable<MinimapDetection> detections)
+        {
+            if (minimap == null || detections == null) return;
+            List<MinimapDetection> list = new List<MinimapDetection>();
+            foreach (MinimapDetection d in detections) if (d != null) list.Add(d);
+            if (list.Count == 0) return;
+            int W, H; byte[] R, G, B;
+            LoadRgb(minimap, out W, out H, out R, out G, out B);
+            foreach (MinimapDetection d in list)
+            {
+                // Стрелка врага выступает за иконку; для маленьких иконок (28px) отступаем чуть больше,
+                // чтобы не отсечь её пиксели (масштабируется вместе с областью мини-карты).
+                int half = Math.Max(d.IconSize / 2, (int)Math.Round(W * 17f / 256f));
+                int cx = (int)Math.Round(d.CenterX), cy = (int)Math.Round(d.CenterY);
+                int x0 = Math.Max(0, cx - half - 12), x1 = Math.Min(W - 1, cx + half + 12);
+                int y0 = Math.Max(0, cy - half - 12), y1 = Math.Min(H - 1, cy + half + 12);
+                int w = x1 - x0 + 1, h = y1 - y0 + 1;
+                if (w <= 0 || h <= 0) continue;
+                byte[] red = new byte[w * h], green = new byte[w * h];
+                for (int y = y0; y <= y1; y++)
+                {
+                    for (int x = x0; x <= x1; x++)
                     {
-                        int rowBase = y * W;
-                        for (int x = x0; x <= x1; x++)
-                        {
-                            if (x == bx && y == by) continue;
-                            double s = ScoreAt(R, G, B, rowBase + x, r);
-                            if (s > bestFine) { bestFine = s; fx = x; fy = y; }
-                        }
-                    }
-                    if (bestFine > best.Score)
-                    {
-                        best.Score = bestFine;
-                        best.CenterX = fx + size * 0.5f;
-                        best.CenterY = fy + size * 0.5f;
-                        best.IconSize = size;
+                        if (x >= cx - half && x <= cx + half && y >= cy - half && y <= cy + half) continue;
+                        int p = y * W + x;
+                        int r = R[p], g = G[p], b = B[p];
+                        int i = (y - y0) * w + (x - x0);
+                        if (r > 140 && r > g * 1.55 && r > b * 1.55 && r - g > 55) red[i] = 1;
+                        if (g > 130 && g > r * 1.3 && g > b * 1.2 && g - r > 35) green[i] = 1;
                     }
                 }
-                res[id] = best;
+                int[] qx = new int[w * h], qy = new int[w * h];
+                d.RedComponent = MaxComponent(red, w, h, qx, qy);
+                d.GreenComponent = MaxComponent(green, w, h, qx, qy);
+                d.EnemyArrow = d.RedComponent >= 14 && d.RedComponent >= d.GreenComponent * 1.2;
             }
-            return res;
         }
 
         public static Dictionary<int, MinimapDetection> Detect(Bitmap minimap, List<int> heroIds, float scale)

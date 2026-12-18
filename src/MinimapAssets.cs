@@ -134,6 +134,16 @@ namespace DotaAssistant
             return TryGetIconRect(heroId, out x, out y);
         }
 
+        /// <summary>Все id героев, для которых в спрайт-листе есть иконка мини-карты (отсортировано).</summary>
+        public static List<int> GetHeroIds()
+        {
+            EnsureLoaded();
+            List<int> ids = new List<int>();
+            if (_map != null) ids.AddRange(_map.Keys);
+            ids.Sort();
+            return ids;
+        }
+
         public static Bitmap SheetBitmap { get { EnsureLoaded(); return _sheet; } }
 
         public static Bitmap GetIconBitmap(int heroId)
