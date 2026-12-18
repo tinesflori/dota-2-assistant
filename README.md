@@ -13,7 +13,7 @@
 
 ## 📦 Установка: скачал один файл — всё работает
 
-**Для друзей и новых ПК:** скачай один файл **`DotaAssistant_Setup.exe`** (~57 МБ) со страницы релизов: [github.com/tinesflori/dota-2-assistant/releases/latest](https://github.com/tinesflori/dota-2-assistant/releases/latest) (локально он собирается в `C:\Users\tines\DotaAssistant_Dist\`).
+Скачай **`DotaAssistant_Setup.exe`** (~57 МБ) со страницы релизов: [github.com/tinesflori/dota-2-assistant/releases/latest](https://github.com/tinesflori/dota-2-assistant/releases/latest).
 
 1. Запусти `DotaAssistant_Setup.exe` (Windows SmartScreen может предупредить, что файл без платной цифровой подписи: «Подробнее» → «Выполнить в любом случае»).
 2. Нажми **«Установить»**. Установщик всё сделает сам:
@@ -24,7 +24,7 @@
    - запустит программу.
 3. Если Dota 2 была открыта во время установки — полностью перезапусти игру один раз, чтобы подхватился GSI (герой, предметы, тайминги).
 
-**Портативная версия (эта папка) и первый запуск вручную:**
+**Запуск без установки (портативная версия):**
 1. Запусти `DotaAssistant.exe` (или `run.bat`, или ярлык на рабочем столе).
 2. При первом запуске программа **сама** создаст GSI-конфиг в папке Dota 2 (если его ещё нет) и проверит бесплатный ИИ: если он не установлен, предложит установить его в один клик (или позже кнопкой **«⬇ Установить бесплатный ИИ»** на вкладке «Что делать?»).
 3. Зайди в матч — программа сама определит героя, покажет инвентарь, золото, GPM, билд и подскажет, что покупать дальше.
@@ -175,7 +175,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1          # собрать Dot
 powershell -ExecutionPolicy Bypass -File make_installer.ps1 # собрать DotaAssistant_Setup.exe
 ```
 
-После `build.ps1` программу можно запускать: `run.bat` или `DotaAssistant.exe`. Готовый установщик появится в `..\DotaAssistant_Dist\DotaAssistant_Setup.exe`.
+После `build.ps1` программу можно запускать: `run.bat` или `DotaAssistant.exe`. Готовый установщик появится в папке `DotaAssistant_Dist` рядом с папкой проекта.
 
 Исходники: `src\*.cs` (MainForm, AdviceTab, OverlayForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, AppPaths) и `setup\Setup.cs`.
 
