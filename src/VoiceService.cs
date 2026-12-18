@@ -8,14 +8,14 @@ using System.Speech.Synthesis;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace DotaAssistant
 {
     /// <summary>
     /// Голосовые подсказки (офлайн, бесплатно):
     /// 1) русский голос Windows (SAPI), если он установлен в системе;
-    /// 2) иначе — локальный Piper с русской моделью ru_RU-irina (скачивается голосовым паком ~37 МБ).
+    /// 2) иначе — локальный Piper с русской моделью ru_RU-irina (Bet: голосовой пак ~37 МБ).
+    /// Озвучка идёт в отдельном фоновом потоке через очередь: UI-поток никогда не блокируется.
     /// </summary>
     public static class VoiceService
     {
@@ -23,8 +23,9 @@ namespace DotaAssistant
         private const string PiperModelName = "ru_RU-irina-medium";
 
         private static readonly object _lock = new object();
-        private static readonly object _speakLock = new object();
-        private static readonly object _sapiLock = new object();
+        private static readonly object _queueLock = new object();
+        private static readonly List<string> _queue = new List<string>();
+        private static Thread _worker = null;
         private static bool _initTried = false;
         private static bool _available = false;
         private static bool _usePiper = false;
@@ -76,6 +77,7 @@ namespace DotaAssistant
                 try { if (_sapi != null) _sapi.Dispose(); } catch { }
                 _sapi = null;
             }
+            lock (_queueLock) { _queue.Clear(); }
         }
 
         private static void EnsureInit()
@@ -103,10 +105,6 @@ namespace DotaAssistant
                     }
                     if (!string.IsNullOrEmpty(_sapiVoiceRu))
                     {
-                        _sapi = new SpeechSynthesizer();
-                        _sapi.Rate = 1;
-                        _sapi.Volume = 100;
-                        _sapi.SelectVoice(_sapiVoiceRu);
                         _available = true;
                         return;
                     }
@@ -138,31 +136,76 @@ namespace DotaAssistant
             return r;
         }
 
-        /// <summary>Озвучить фразу (не блокирует интерфейс).</summary>
+        /// <summary>Поставить фразу в очередь озвучки. Не блокирует вызывающий поток.</summary>
         public static void Speak(string text)
         {
-            EnsureInit();
-            if (!_available || string.IsNullOrEmpty(text)) return;
-            string clean = CleanForSpeech(text);
-            if (clean.Length < 2) return;
-            lock (_speakLock)
-            {
-                if (clean == _lastClean && (DateTime.Now - _lastSpokenAt).TotalSeconds < 4) return;
-                _lastClean = clean;
-                _lastSpokenAt = DateTime.Now;
-            }
-            if (_usePiper)
-            {
-                ThreadPool.QueueUserWorkItem(delegate { SpeakPiper(clean); });
-                return;
-            }
             try
             {
-                lock (_sapiLock)
+                EnsureInit();
+                if (!_available || string.IsNullOrEmpty(text)) return;
+                string clean = CleanForSpeech(text);
+                if (clean.Length < 2) return;
+                lock (_queueLock)
                 {
-                    if (_sapi == null) return;
-                    _sapi.SpeakAsyncCancelAll();
-                    _sapi.SpeakAsync(clean);
+                    if (clean == _lastClean && (DateTime.Now - _lastSpokenAt).TotalSeconds < 4) return;
+                    _lastClean = clean;
+                    _lastSpokenAt = DateTime.Now;
+                    // не копим длинную очередь: держим не больше двух последних фраз
+                    while (_queue.Count >= 2) _queue.RemoveAt(0);
+                    _queue.Add(clean);
+                    if (_worker == null || !_worker.IsAlive)
+                    {
+                        _worker = new Thread(SpeechWorkerLoop);
+                        _worker.IsBackground = true;
+                        _worker.Name = "VoiceWorker";
+                        _worker.Start();
+                    }
+                    else Monitor.Pulse(_queueLock);
+                }
+            }
+            catch { }
+        }
+
+        private static void SpeechWorkerLoop()
+        {
+            while (true)
+            {
+                string text = null;
+                lock (_queueLock)
+                {
+                    if (_queue.Count == 0) Monitor.Wait(_queueLock, 30000);
+                    if (_queue.Count > 0)
+                    {
+                        text = _queue[0];
+                        _queue.RemoveAt(0);
+                    }
+                }
+                if (text == null) continue;
+                try
+                {
+                    bool usePiper;
+                    lock (_lock) { usePiper = _usePiper; }
+                    if (usePiper) SpeakPiper(text);
+                    else SpeakSapi(text);
+                }
+                catch { }
+            }
+        }
+
+        private static void SpeakSapi(string clean)
+        {
+            try
+            {
+                lock (_lock)
+                {
+                    if (_sapi == null && !string.IsNullOrEmpty(_sapiVoiceRu))
+                    {
+                        _sapi = new SpeechSynthesizer();
+                        _sapi.Rate = 1;
+                        _sapi.Volume = 100;
+                        _sapi.SelectVoice(_sapiVoiceRu);
+                    }
+                    if (_sapi != null) _sapi.Speak(clean);
                 }
             }
             catch { }
@@ -170,49 +213,51 @@ namespace DotaAssistant
 
         private static void SpeakPiper(string clean)
         {
-            lock (_speakLock)
+            string wav = Path.Combine(Path.GetTempPath(), "da_voice_" + Guid.NewGuid().ToString("N") + ".wav");
+            try
             {
-                string wav = Path.Combine(Path.GetTempPath(), "da_voice_" + Guid.NewGuid().ToString("N") + ".wav");
-                try
+                string piperDir = PiperDir;
+                string exe = Path.Combine(piperDir, "piper.exe");
+                string model = Path.Combine(piperDir, "voices", PiperModelName + ".onnx");
+                ProcessStartInfo psi = new ProcessStartInfo(exe, "-m \"" + model + "\" -f \"" + wav + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WorkingDirectory = piperDir;
+                psi.RedirectStandardInput = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                using (Process p = Process.Start(psi))
                 {
-                    string piperDir = PiperDir;
-                    string exe = Path.Combine(piperDir, "piper.exe");
-                    string model = Path.Combine(piperDir, "voices", PiperModelName + ".onnx");
-                    ProcessStartInfo psi = new ProcessStartInfo(exe, "-m \"" + model + "\" -f \"" + wav + "\"");
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    psi.WorkingDirectory = piperDir;
-                    psi.RedirectStandardInput = true;
-                    psi.RedirectStandardOutput = true;
-                    psi.RedirectStandardError = true;
-                    using (Process p = Process.Start(psi))
+                    byte[] bytes = new UTF8Encoding(false).GetBytes(clean + "\n");
+                    p.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
+                    p.StandardInput.BaseStream.Flush();
+                    p.StandardInput.Close();
+                    var errTask = p.StandardError.ReadToEndAsync();
+                    var outTask = p.StandardOutput.ReadToEndAsync();
+                    if (!p.WaitForExit(15000))
                     {
-                        byte[] bytes = new UTF8Encoding(false).GetBytes(clean + "\n");
-                        p.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
-                        p.StandardInput.BaseStream.Flush();
-                        p.StandardInput.Close();
-                        Task<string> errTask = p.StandardError.ReadToEndAsync();
-                        Task<string> outTask = p.StandardOutput.ReadToEndAsync();
-                        if (!p.WaitForExit(20000))
-                        {
-                            try { p.Kill(); } catch { }
-                            return;
-                        }
-                        p.WaitForExit();
+                        try { p.Kill(); } catch { }
+                        return;
                     }
-                    if (File.Exists(wav) && new FileInfo(wav).Length > 1000)
+                    p.WaitForExit();
+                }
+                if (File.Exists(wav) && new FileInfo(wav).Length > 1000)
+                {
+                    long bytes = new FileInfo(wav).Length;
+                    // примерно 16 кГц/22 кГц моно 16 бит: длительность ≈ байты / 44100, ограничиваем 12 сек
+                    int ms = (int)Math.Min(12000, Math.Max(300, bytes / 44100.0 * 1000.0));
+                    using (System.Media.SoundPlayer player = new System.Media.SoundPlayer(wav))
                     {
-                        using (System.Media.SoundPlayer player = new System.Media.SoundPlayer(wav))
-                        {
-                            player.PlaySync();
-                        }
+                        player.Play();
+                        Thread.Sleep(ms);
+                        try { player.Stop(); } catch { }
                     }
                 }
-                catch { }
-                finally
-                {
-                    try { File.Delete(wav); } catch { }
-                }
+            }
+            catch { }
+            finally
+            {
+                try { File.Delete(wav); } catch { }
             }
         }
 

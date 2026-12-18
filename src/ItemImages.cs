@@ -62,54 +62,60 @@ namespace DotaAssistant
             return "https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/items/" + (key ?? "") + ".png";
         }
 
-        /// <summary>Скачивает иконку в фоне, если её ещё нет в кэше. onReady вызывается по завершении (из фонового потока).</summary>
+        /// <summary>
+        /// Скачивает иконку в фоне, если её ещё нет в кэше.
+        /// onReady вызывается ТОЛЬКО когда иконка реально скачана (один раз, из фонового потока);
+        /// если иконка уже в кэше — ничего не вызывает (читайте её через GetCached).
+        /// </summary>
         public static void EnsureAsync(string key, Action<string> onReady)
         {
             if (string.IsNullOrEmpty(key)) return;
             try { Directory.CreateDirectory(CacheDir); } catch { }
             string path = PathFor(key);
-            if (File.Exists(path) && new FileInfo(path).Length > 200)
-            {
-                if (onReady != null) { try { onReady(key); } catch { } }
-                return;
-            }
+            if (File.Exists(path) && new FileInfo(path).Length > 200) return;
             lock (_lock)
             {
-                if (_failed.Contains(key) || !_downloading.Add(key)) return;
+                if (_failed.Contains(key) || _downloading.Contains(key)) return;
+                _downloading.Add(key);
             }
             ItemInfo info = null;
             try { info = OpenDota.FindItemByKey(key); } catch { }
             string url = IconUrl(key, info);
             ThreadPool.QueueUserWorkItem(delegate
             {
-                try
+                try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+                bool downloaded = false;
+                // до 3 попыток: Steam CDN иногда сбрасывает TLS-соединение
+                for (int attempt = 0; attempt < 3 && !downloaded; attempt++)
                 {
-                    using (OllamaWebClient wc = new OllamaWebClient())
+                    try
                     {
-                        wc.TimeoutMs = 15000;
-                        wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant";
-                        byte[] data = wc.DownloadData(url);
-                        if (data != null && data.Length > 200)
+                        using (OllamaWebClient wc = new OllamaWebClient())
                         {
-                            string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                            File.WriteAllBytes(tmp, data);
-                            try
+                            wc.TimeoutMs = 15000;
+                            wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant";
+                            byte[] data = wc.DownloadData(url);
+                            if (data != null && data.Length > 200)
                             {
-                                if (File.Exists(path)) File.Delete(path);
-                                File.Move(tmp, path);
-                            }
-                            catch
-                            {
-                                try { File.Copy(tmp, path, true); File.Delete(tmp); } catch { }
+                                string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                                File.WriteAllBytes(tmp, data);
+                                try
+                                {
+                                    if (File.Exists(path)) File.Delete(path);
+                                    File.Move(tmp, path);
+                                }
+                                catch
+                                {
+                                    try { File.Copy(tmp, path, true); File.Delete(tmp); } catch { }
+                                }
+                                downloaded = true;
                             }
                         }
                     }
+                    catch { }
+                    if (!downloaded) Thread.Sleep(attempt == 0 ? 1200 : 2500);
                 }
-                catch { }
-                finally
-                {
-                    lock (_lock) { _downloading.Remove(key); }
-                }
+                lock (_lock) { _downloading.Remove(key); }
                 bool ok = false;
                 try { ok = File.Exists(path) && new FileInfo(path).Length > 200; } catch { }
                 if (!ok)
