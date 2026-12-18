@@ -633,7 +633,7 @@ namespace DotaAssistantSetup
             sb.AppendLine("        \"map\"           \"1\"");
             sb.AppendLine("        \"player\"        \"1\"");
             sb.AppendLine("        \"hero\"          \"1\"");
-            sb.AppendLine("        \"abilities\"     \"0\"");
+            sb.AppendLine("        \"abilities\"     \"1\"");
             sb.AppendLine("        \"items\"         \"1\"");
             sb.AppendLine("        \"draft\"         \"0\"");
             sb.AppendLine("        \"wearables\"     \"0\"");

@@ -3215,6 +3215,8 @@ namespace DotaAssistant
 
                     List<string> t = new List<string>();
                     if (NeedsTpScroll(st)) t.Add("Нет ТП — купи Town Portal Scroll (50 зол.) или докупи, если кончился.");
+                    string visionTip = GetVisionCooldownTip(st);
+                    if (visionTip.Length > 0) t.Add(visionTip);
                     t.Add(BuildFarmZoneAdvice(st));
                     if (d10 > 2.2 || diff <= -6) t.Add("Ты один — не выходи за реку и в туман без варда и ТП, фарми ближе к своей вышке.");
                     if (st.HeroMaxHealth > 0 && st.HeroHealth < st.HeroMaxHealth * 0.35) t.Add("HP ниже 35% — отойди на реген, не лезь в драку.");

@@ -22,6 +22,22 @@ namespace DotaAssistant
         public int Order;
     }
 
+    /// <summary>Способность героя из блока abilities GSI (кд, заряды, уровень).</summary>
+    public class GsiAbility
+    {
+        public string Slot = "";
+        public string Name = "";
+        public int Level;
+        public bool CanCast;
+        public bool Passive;
+        public bool AbilityActive;
+        public double Cooldown;
+        public int Charges;
+        public int MaxCharges;
+        public bool Ultimate;
+        public int Order;
+    }
+
     /// <summary>Снимок состояния игры, полученный от Dota 2 через официальный Game State Integration.</summary>
     public class GsiState
     {
@@ -58,6 +74,7 @@ namespace DotaAssistant
         public bool Paused;
         public bool IsDay;
         public List<GsiItem> Items = new List<GsiItem>();
+        public List<GsiAbility> Abilities = new List<GsiAbility>();
         public List<int> DraftTeam2 = new List<int>();
         public List<int> DraftTeam3 = new List<int>();
 
@@ -149,7 +166,7 @@ namespace DotaAssistant
             sb.AppendLine("        \"map\"           \"1\"");
             sb.AppendLine("        \"player\"        \"1\"");
             sb.AppendLine("        \"hero\"          \"1\"");
-            sb.AppendLine("        \"abilities\"     \"0\"");
+            sb.AppendLine("        \"abilities\"     \"1\"");
             sb.AppendLine("        \"items\"         \"1\"");
             sb.AppendLine("        \"draft\"         \"0\"");
             sb.AppendLine("        \"wearables\"     \"0\"");
@@ -351,6 +368,37 @@ namespace DotaAssistant
                 st.Items.Sort(delegate(GsiItem a, GsiItem b) { return a.Order.CompareTo(b.Order); });
             }
 
+            Dictionary<string, object> abilities = Dict(root, "abilities");
+            if (abilities != null)
+            {
+                List<GsiAbility> abs = new List<GsiAbility>();
+                foreach (KeyValuePair<string, object> kv in abilities)
+                {
+                    Match am = Regex.Match(kv.Key, "^ability(\\d+)$");
+                    if (!am.Success) continue;
+                    Dictionary<string, object> ad = kv.Value as Dictionary<string, object>;
+                    if (ad == null) continue;
+                    GsiAbility ab = new GsiAbility();
+                    ab.Slot = kv.Key;
+                    int ord;
+                    int.TryParse(am.Groups[1].Value, out ord);
+                    ab.Order = ord;
+                    ab.Name = S(ad, "name");
+                    if (ab.Name.Length == 0) continue;
+                    ab.Level = I(ad, "level");
+                    ab.CanCast = B(ad, "can_cast");
+                    ab.Passive = B(ad, "passive");
+                    ab.AbilityActive = B(ad, "ability_active");
+                    ab.Cooldown = Dbl(ad, "cooldown");
+                    ab.Charges = I(ad, "charges");
+                    ab.MaxCharges = I(ad, "max_charges");
+                    ab.Ultimate = B(ad, "ultimate");
+                    abs.Add(ab);
+                }
+                abs.Sort(delegate(GsiAbility a, GsiAbility b) { return a.Order.CompareTo(b.Order); });
+                st.Abilities = abs;
+            }
+
             Dictionary<string, object> draft = Dict(root, "draft");
             if (draft != null)
             {
@@ -421,6 +469,17 @@ namespace DotaAssistant
             if (d.TryGetValue(key, out o) && o != null)
             {
                 try { return Convert.ToInt32(o, CultureInfo.InvariantCulture); } catch { }
+            }
+            return 0;
+        }
+
+        private static double Dbl(Dictionary<string, object> d, string key)
+        {
+            if (d == null) return 0;
+            object o;
+            if (d.TryGetValue(key, out o) && o != null)
+            {
+                try { return Convert.ToDouble(o, CultureInfo.InvariantCulture); } catch { }
             }
             return 0;
         }
