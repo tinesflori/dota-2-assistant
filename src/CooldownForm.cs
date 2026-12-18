@@ -41,6 +41,7 @@ namespace DotaAssistant
             public int MaxCharges;
             public bool Ultimate;
             public bool Approx;
+            public string CustomRight = "";
         }
 
         private readonly List<CooldownRow> _rows = new List<CooldownRow>();
@@ -344,7 +345,11 @@ namespace DotaAssistant
                     string cdText = r.Remaining > 0.05 ? ((r.Approx ? "≈" : "") + ((int)Math.Ceiling(r.Remaining)) + "с") : "";
                     string right;
                     bool isReadyLike = r.Remaining <= 0.05;
-                    if (chargeRow)
+                    if (!string.IsNullOrEmpty(r.CustomRight))
+                    {
+                        right = r.CustomRight;
+                    }
+                    else if (chargeRow)
                     {
                         right = r.Charges + "/" + r.MaxCharges + (cdText.Length > 0 ? " · " + cdText : "");
                     }

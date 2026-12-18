@@ -108,6 +108,11 @@ namespace DotaAssistant
         private Button btnCustomBuild;
         private int _posChanging = 0;
         private List<int> _enemyHeroIds = new List<int>();
+        private List<int> _savedDraftTeam2 = new List<int>();
+        private List<int> _savedDraftTeam3 = new List<int>();
+        private string _savedDraftMatchId = "";
+        private List<string> _enemyPanelNames = new List<string>();
+        private bool _enemyPanelInMatch = false;
         private Dictionary<int, double> _matchups = new Dictionary<int, double>();
         private int _matchupsHeroId = 0;
         private string _screenAiText = "";
@@ -1180,6 +1185,7 @@ namespace DotaAssistant
             _trayEnemyCooldownItem = new ToolStripMenuItem("Окно КД врагов: вкл");
             _trayEnemyCooldownItem.Click += delegate { ToggleEnemyCooldownPanel(); };
             menu.Items.Add(_trayEnemyCooldownItem);
+            menu.Items.Add("Враги для окна КД: выбрать вручную…", null, delegate { ShowFromTray(); OnPickEnemyHeroes(); });
             menu.Items.Add("↻ Проверить обновления", null, delegate { ShowFromTray(); OnUpdateClick(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход", null, delegate { Close(); });
@@ -2116,6 +2122,13 @@ namespace DotaAssistant
 
             if (heroChanged || newMatch)
             {
+                // Новый матч (другой matchid) — забываем старый драфт; смена героя в том же матче драфт сохраняет.
+                if (newMatch && !string.IsNullOrEmpty(st.MatchId) && st.MatchId != "0" && _savedDraftMatchId.Length > 0 && st.MatchId != _savedDraftMatchId)
+                {
+                    _savedDraftTeam2.Clear();
+                    _savedDraftTeam3.Clear();
+                    _savedDraftMatchId = "";
+                }
                 if (st.HeroId > 0) _lastGsiHeroId = st.HeroId;
                 _sessionKey = sess;
                 ResetItemTracking();
@@ -2130,6 +2143,12 @@ namespace DotaAssistant
             }
             else if (st.InGame && (clockRestart || _sessionKey.Length == 0))
             {
+                if (clockRestart)
+                {
+                    _savedDraftTeam2.Clear();
+                    _savedDraftTeam3.Clear();
+                    _savedDraftMatchId = "";
+                }
                 _sessionKey = sess;
                 ResetItemTracking();
                 ResetCoachForNewMatch();

@@ -168,7 +168,7 @@ namespace DotaAssistant
             sb.AppendLine("        \"hero\"          \"1\"");
             sb.AppendLine("        \"abilities\"     \"1\"");
             sb.AppendLine("        \"items\"         \"1\"");
-            sb.AppendLine("        \"draft\"         \"0\"");
+            sb.AppendLine("        \"draft\"         \"1\"");
             sb.AppendLine("        \"wearables\"     \"0\"");
             sb.AppendLine("    }");
             sb.AppendLine("}");

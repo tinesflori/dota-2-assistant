@@ -277,22 +277,26 @@ namespace DotaAssistant
             if (!AiClient.IsConfigured(_settings)) return;
             if ((DateTime.Now - _enemyScanLastStart).TotalSeconds < 12) return;
 
-            List<int> ids = new List<int>();
-            if (st != null)
-            {
-                HashSet<int> seen = new HashSet<int>();
-                foreach (int id in GetEnemyHeroIds(st)) if (id > 0 && seen.Add(id)) ids.Add(id);
-            }
-            if (ids.Count == 0 && _enemyHeroIds != null)
-            {
-                HashSet<int> seen = new HashSet<int>();
-                foreach (int id in _enemyHeroIds) if (id > 0 && seen.Add(id)) ids.Add(id);
-            }
             List<string> enemyNames = new List<string>();
-            foreach (int id in ids)
+            if (_enemyPanelNames != null) foreach (string n in _enemyPanelNames) if (!string.IsNullOrEmpty(n) && !enemyNames.Contains(n)) enemyNames.Add(n);
+            if (enemyNames.Count == 0)
             {
-                string n = OpenDota.HeroDisplayName(id);
-                if (!string.IsNullOrEmpty(n) && !n.StartsWith("Герой #") && !enemyNames.Contains(n)) enemyNames.Add(n);
+                List<int> ids = new List<int>();
+                if (st != null)
+                {
+                    HashSet<int> seen = new HashSet<int>();
+                    foreach (int id in GetEnemyHeroIds(st)) if (id > 0 && seen.Add(id)) ids.Add(id);
+                }
+                if (ids.Count == 0 && _enemyHeroIds != null)
+                {
+                    HashSet<int> seen = new HashSet<int>();
+                    foreach (int id in _enemyHeroIds) if (id > 0 && seen.Add(id)) ids.Add(id);
+                }
+                foreach (int id in ids)
+                {
+                    string n = OpenDota.HeroDisplayName(id);
+                    if (!string.IsNullOrEmpty(n) && !n.StartsWith("Герой #") && !enemyNames.Contains(n)) enemyNames.Add(n);
+                }
             }
 
             _enemyScanBusy = true;
@@ -376,6 +380,39 @@ namespace DotaAssistant
             }
         }
 
+        /// <summary>Актуальные враги для окна КД: ручной выбор из настроек (если задан) или враги из драфта GSI.</summary>
+        private void RefreshEnemyPanelNames(GsiState st)
+        {
+            List<string> names = new List<string>();
+            string manual = _settings != null ? (_settings.EnemyManualHeroes ?? "") : "";
+            if (manual.Trim().Length > 0)
+            {
+                foreach (string part in manual.Split(','))
+                {
+                    string h = part.Trim();
+                    if (h.Length == 0) continue;
+                    if (EnemyVisionCatalog.PrimaryForHero(h) == null) continue;
+                    bool dup = false;
+                    foreach (string x in names) if (string.Equals(x, h, StringComparison.OrdinalIgnoreCase)) { dup = true; break; }
+                    if (!dup) names.Add(h);
+                }
+            }
+            else if (st != null && _enemyHeroIds != null && _enemyHeroIds.Count > 0)
+            {
+                foreach (int id in _enemyHeroIds)
+                {
+                    if (id <= 0) continue;
+                    string h = OpenDota.HeroDisplayName(id);
+                    if (string.IsNullOrEmpty(h) || h.StartsWith("Герой #")) continue;
+                    bool dup = false;
+                    foreach (string x in names) if (string.Equals(x, h, StringComparison.OrdinalIgnoreCase)) { dup = true; break; }
+                    if (!dup) names.Add(h);
+                }
+            }
+            _enemyPanelNames = names;
+            _enemyPanelInMatch = st != null && st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0 && !st.IsMenuState;
+        }
+
         private List<CooldownForm.CooldownRow> GetEnemyCooldownRows()
         {
             List<CooldownForm.CooldownRow> rows = new List<CooldownForm.CooldownRow>();
@@ -410,16 +447,14 @@ namespace DotaAssistant
                 rows.Add(r);
                 shown.Add(active[i].Key);
             }
-            // Готовые вижн-способности врагов из драфта: видны сразу, клик по строке = враг применил (без задержки и без ИИ).
-            if (_enemyHeroIds != null && _enemyHeroIds.Count > 0)
+            // Готовые вижн-способности врагов (ручной выбор или драфт GSI): клик по строке = враг применил.
+            HashSet<string> seenHeroes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (_enemyPanelNames != null)
             {
-                HashSet<string> seenHeroes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (int id in _enemyHeroIds)
+                foreach (string hero0 in _enemyPanelNames)
                 {
-                    if (id <= 0) continue;
-                    string hero = OpenDota.HeroDisplayName(id);
-                    if (string.IsNullOrEmpty(hero) || hero.StartsWith("Герой #")) continue;
-                    if (!seenHeroes.Add(hero)) continue;
+                    string hero = (hero0 ?? "").Trim();
+                    if (hero.Length == 0 || !seenHeroes.Add(hero)) continue;
                     EnemyVisionAbility ab = EnemyVisionCatalog.PrimaryForHero(hero);
                     if (ab == null) continue;
                     string key = hero + "|" + ab.Display;
@@ -436,6 +471,17 @@ namespace DotaAssistant
                     shown.Add(key);
                 }
             }
+            // В матче враги ещё неизвестны (draft не пришёл) — вместо бесконечного ожидания даём строку ручного выбора.
+            if (rows.Count == 0 && _enemyPanelInMatch)
+            {
+                CooldownForm.CooldownRow pick = new CooldownForm.CooldownRow();
+                pick.Key = "__pick__";
+                pick.Name = "Выбрать врагов вручную";
+                pick.Remaining = 0;
+                pick.Total = 0;
+                pick.CustomRight = "выбрать";
+                rows.Add(pick);
+            }
             return rows;
         }
 
@@ -445,6 +491,7 @@ namespace DotaAssistant
             try
             {
                 if (string.IsNullOrEmpty(key)) return;
+                if (key == "__pick__") { OnPickEnemyHeroes(); return; }
                 int p = key.IndexOf('|');
                 if (p <= 0 || p >= key.Length - 1) return;
                 string hero = key.Substring(0, p).Trim();
@@ -484,24 +531,32 @@ namespace DotaAssistant
             bool inMatch = st != null && st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0 && !st.IsMenuState;
             if (!dota) return "Dota 2 не запущена";
             if (!inMatch) return "Ожидание матча Dota 2";
-            bool hasEnemyVision = false;
-            if (_enemyHeroIds != null)
+            if (_enemyPanelNames == null || _enemyPanelNames.Count == 0) return "Выбери врагов вручную";
+            return "Нажми на строку при касте врага";
+        }
+
+        /// <summary>Ручной выбор врагов для окна КД (если драфт GSI не пришёл или нужно переопределить).</summary>
+        private void OnPickEnemyHeroes()
+        {
+            try
             {
-                foreach (int id in _enemyHeroIds)
+                using (EnemyPickerForm pf = new EnemyPickerForm(_settings != null ? _settings.EnemyManualHeroes : ""))
                 {
-                    if (id <= 0) continue;
-                    string hero = OpenDota.HeroDisplayName(id);
-                    if (EnemyVisionCatalog.PrimaryForHero(hero) != null) { hasEnemyVision = true; break; }
+                    if (pf.ShowDialog(this) == DialogResult.OK)
+                    {
+                        _settings.EnemyManualHeroes = pf.SelectedCsv;
+                        _settings.Save();
+                        UpdateCooldownPanel(LiveState());
+                        SetFoot(_settings.EnemyManualHeroes.Length > 0
+                            ? "Враги для окна КД выбраны вручную: " + _settings.EnemyManualHeroes.Replace(",", ", ")
+                            : "Враги для окна КД снова берутся из драфта GSI");
+                    }
                 }
             }
-            if (!hasEnemyVision) return "Ожидание драфта врагов";
-            if (_settings.EnemyAiScanEnabled)
+            catch (Exception ex)
             {
-                if (!AiClient.IsConfigured(_settings)) return "Нужен ИИ (Ollama) или ручной клик";
-                if (_enemyScanBusy) return "Сканирую экран…";
-                if (!string.IsNullOrEmpty(_enemyScanError)) return "ИИ: " + AiClient.Truncate(_enemyScanError, 24);
+                SetFoot("Не удалось открыть выбор врагов: " + ex.Message);
             }
-            return "Нажми на строку при касте врага";
         }
     }
 }

@@ -13,13 +13,27 @@ namespace DotaAssistant
     {
         // ============================ ВРАГИ ИЗ ДРАФТА, КОМПОНЕНТЫ ПРЕДМЕТОВ, ИИ-ВЗГЛЯД НА ЭКРАН ============================
 
+        /// <summary>
+        /// Вражеские герои из драфта (GSI). Dota 2 присылает блок draft обычно только во время драфта/стратегии,
+        /// поэтому последние полученные составы запоминаются на матч и используются, когда draft в GSI уже пропал.
+        /// </summary>
         private List<int> GetEnemyHeroIds(GsiState st)
         {
             List<int> res = new List<int>();
             if (st == null) return res;
+            List<int> team2 = (st.DraftTeam2 != null && st.DraftTeam2.Count > 0) ? st.DraftTeam2 : _savedDraftTeam2;
+            List<int> team3 = (st.DraftTeam3 != null && st.DraftTeam3.Count > 0) ? st.DraftTeam3 : _savedDraftTeam3;
+            bool? iAmRadiant = null;
+            if (st.TeamName == "radiant") iAmRadiant = true;
+            else if (st.TeamName == "dire") iAmRadiant = false;
+            else if (st.HeroId > 0)
+            {
+                if (team2 != null && team2.Contains(st.HeroId)) iAmRadiant = true;
+                else if (team3 != null && team3.Contains(st.HeroId)) iAmRadiant = false;
+            }
             List<int> src = null;
-            if (st.TeamName == "radiant") src = st.DraftTeam3;
-            else if (st.TeamName == "dire") src = st.DraftTeam2;
+            if (iAmRadiant == true) src = team3;
+            else if (iAmRadiant == false) src = team2;
             if (src != null)
             {
                 foreach (int id in src)
@@ -30,6 +44,22 @@ namespace DotaAssistant
 
         private void UpdateEnemiesFromGsi(GsiState st)
         {
+            if (st != null)
+            {
+                bool hasDraft = (st.DraftTeam2 != null && st.DraftTeam2.Count > 0) || (st.DraftTeam3 != null && st.DraftTeam3.Count > 0);
+                if (hasDraft)
+                {
+                    string mid = st.MatchId ?? "";
+                    if (_savedDraftMatchId.Length > 0 && mid.Length > 0 && _savedDraftMatchId != mid)
+                    {
+                        _savedDraftTeam2.Clear();
+                        _savedDraftTeam3.Clear();
+                    }
+                    if (mid.Length > 0) _savedDraftMatchId = mid;
+                    if (st.DraftTeam2 != null && st.DraftTeam2.Count > 0) _savedDraftTeam2 = new List<int>(st.DraftTeam2);
+                    if (st.DraftTeam3 != null && st.DraftTeam3.Count > 0) _savedDraftTeam3 = new List<int>(st.DraftTeam3);
+                }
+            }
             List<int> ids = GetEnemyHeroIds(st);
             bool changed = ids.Count != _enemyHeroIds.Count;
             if (!changed)

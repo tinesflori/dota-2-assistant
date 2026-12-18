@@ -36,6 +36,7 @@ namespace DotaAssistant
         public bool OverlayShowBar { get; set; }
         public bool EnemyCooldownPanelEnabled { get; set; }
         public bool EnemyAiScanEnabled { get; set; }
+        public string EnemyManualHeroes { get; set; }
         public int EnemyCooldownScale { get; set; }
         public int EnemyCooldownOpacity { get; set; }
         public bool EnemyCooldownUseCustomPos { get; set; }
@@ -80,6 +81,7 @@ namespace DotaAssistant
             OverlayShowBar = true;
             EnemyCooldownPanelEnabled = true;
             EnemyAiScanEnabled = false;
+            EnemyManualHeroes = "";
             EnemyCooldownScale = 100;
             EnemyCooldownOpacity = 86;
             EnemyCooldownUseCustomPos = false;
@@ -115,6 +117,7 @@ namespace DotaAssistant
             if (string.IsNullOrEmpty(s.AiModel)) s.AiModel = "gemma3:4b";
             if (s.SteamAccount == null) s.SteamAccount = "";
             if (s.LastUpdateNotified == null) s.LastUpdateNotified = "";
+            if (s.EnemyManualHeroes == null) s.EnemyManualHeroes = "";
             if (string.IsNullOrEmpty(s.VoiceName)) s.VoiceName = "auto";
             if (string.IsNullOrEmpty(s.OverlayPosition) || (s.OverlayPosition != "top-right" && s.OverlayPosition != "top-left" && s.OverlayPosition != "bottom-right" && s.OverlayPosition != "bottom-left"))
                 s.OverlayPosition = "top-right";
