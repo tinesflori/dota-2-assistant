@@ -30,6 +30,11 @@ namespace DotaAssistant
             _lastEventText = "";
             _lastEventAt = DateTime.MinValue;
             _wasAlive = true;
+            _screenAiText = "";
+            _screenAiAskedAt = DateTime.MinValue;
+            _enemyHeroIds.Clear();
+            _matchups.Clear();
+            _matchupsHeroId = 0;
         }
 
         /// <summary>Следующий недостающий предмет по билду (с учётом текущей фазы игры).</summary>
@@ -40,11 +45,17 @@ namespace DotaAssistant
             foreach (GsiItem it in st.Items) owned.Add(it.Id);
             int curOrder = st.ClockTime < 8 * 60 ? 1 : (st.ClockTime < 22 * 60 ? 2 : 3);
             List<BuildItem> cand = new List<BuildItem>();
-            HashSet<int> ids = new HashSet<int>();
+            Dictionary<BuildItem, int> order = new Dictionary<BuildItem, int>();
+            int idx = 0;
             foreach (BuildItem bi in _buildItems)
             {
-                if (bi.PhaseOrder == 0 || owned.Contains(bi.ItemId) || !ids.Add(bi.ItemId)) continue;
+                int my = idx++;
+                if (bi.PhaseOrder == 0 || owned.Contains(bi.ItemId)) continue;
+                bool dup = false;
+                foreach (BuildItem x in cand) if (x.ItemId == bi.ItemId) { dup = true; break; }
+                if (dup) continue;
                 cand.Add(bi);
+                order[bi] = my;
             }
             if (cand.Count == 0) return null;
             cand.Sort(delegate(BuildItem a, BuildItem b)
@@ -53,7 +64,7 @@ namespace DotaAssistant
                 int pb = b.PhaseOrder <= curOrder ? 0 : 1;
                 if (pa != pb) return pa.CompareTo(pb);
                 if (a.PhaseOrder != b.PhaseOrder) return a.PhaseOrder.CompareTo(b.PhaseOrder);
-                return b.Count.CompareTo(a.Count);
+                return order[a].CompareTo(order[b]);
             });
             return cand[0];
         }
@@ -103,12 +114,27 @@ namespace DotaAssistant
             }
             _wasAlive = alive;
 
-            // Хватает золота на следующий предмет по билду
+            // Хватает золота на следующий предмет или на его компонент
             BuildItem nextItem = FindNextBuildItem(st);
-            if (nextItem != null && nextItem.Cost > 0 && st.Gold >= nextItem.Cost)
+            if (nextItem != null && nextItem.Cost > 0)
             {
-                if (_announced.Add("gold_" + nextItem.ItemId))
-                    PushCoachEvent("Хватает золота на " + nextItem.Name + " (" + nextItem.Cost + " зол.) — покупай!");
+                if (st.Gold >= nextItem.Cost)
+                {
+                    if (_announced.Add("gold_" + nextItem.ItemId))
+                        PushCoachEvent("Хватает золота на " + nextItem.Name + " (" + nextItem.Cost + " зол.) — покупай!");
+                }
+                else
+                {
+                    List<ItemInfo> missLeaves;
+                    BuildComponentsText(st, nextItem, out missLeaves);
+                    foreach (ItemInfo ci in missLeaves)
+                    {
+                        if (ci == null || ci.Cost <= 0 || st.Gold < ci.Cost) continue;
+                        if (_announced.Add("comp_" + nextItem.ItemId + "_" + ci.Id))
+                            PushCoachEvent("Хватает на компонент " + ci.Name + " (" + ci.Cost + " зол.) для " + nextItem.Name + " — купи в магазине");
+                        break;
+                    }
+                }
             }
         }
 

@@ -58,6 +58,8 @@ namespace DotaAssistant
         public bool Paused;
         public bool IsDay;
         public List<GsiItem> Items = new List<GsiItem>();
+        public List<int> DraftTeam2 = new List<int>();
+        public List<int> DraftTeam3 = new List<int>();
 
         public bool IsPlaying { get { return Activity == "playing"; } }
         public bool InGame { get { return Activity == "playing" && ClockTime >= 0 && HeroId > 0 && !IsMenuState; } }
@@ -348,7 +350,26 @@ namespace DotaAssistant
                 }
                 st.Items.Sort(delegate(GsiItem a, GsiItem b) { return a.Order.CompareTo(b.Order); });
             }
+
+            Dictionary<string, object> draft = Dict(root, "draft");
+            if (draft != null)
+            {
+                ParseDraftTeam(Dict(draft, "team2"), st.DraftTeam2);
+                ParseDraftTeam(Dict(draft, "team3"), st.DraftTeam3);
+            }
             return st;
+        }
+
+        private static void ParseDraftTeam(Dictionary<string, object> team, List<int> picks)
+        {
+            if (team == null) return;
+            foreach (KeyValuePair<string, object> kv in team)
+            {
+                if (!Regex.IsMatch(kv.Key, "^pick\\d+_id$")) continue;
+                int id = 0;
+                try { if (kv.Value != null) id = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture); } catch { }
+                if (id > 0 && !picks.Contains(id)) picks.Add(id);
+            }
         }
 
         private static bool ClassifySlot(string key, out int order, out string label)

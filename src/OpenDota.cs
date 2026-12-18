@@ -49,6 +49,7 @@ namespace DotaAssistant
         public string Key { get; set; }
         public string Name { get; set; }
         public int Cost { get; set; }
+        public string[] Components { get; set; }
     }
 
     public class BuildItem
@@ -621,6 +622,19 @@ namespace DotaAssistant
                 }
                 catch { loaded = null; }
 
+                // старая версия кэша без состава предметов (Components) — перекачиваем справочник
+                if (loaded != null && loaded.Count > 0)
+                {
+                    foreach (ItemInfo x in loaded)
+                    {
+                        if (x != null && string.Equals(x.Key, "power_treads", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (x.Components == null) loaded = null;
+                            break;
+                        }
+                    }
+                }
+
                 if (loaded == null || loaded.Count == 0)
                 {
                     try
@@ -642,6 +656,13 @@ namespace DotaAssistant
                                 if (it.TryGetValue("id", out o) && o != null) { try { info.Id = Convert.ToInt32(o, CultureInfo.InvariantCulture); } catch { } }
                                 info.Name = it.TryGetValue("dname", out o) && o != null ? o.ToString() : "";
                                 if (it.TryGetValue("cost", out o) && o != null) { try { info.Cost = Convert.ToInt32(o, CultureInfo.InvariantCulture); } catch { } }
+                                List<string> comps = new List<string>();
+                                object co;
+                                if (it.TryGetValue("components", out co) && co is object[])
+                                {
+                                    foreach (object c in (object[])co) if (c != null) comps.Add(c.ToString());
+                                }
+                                info.Components = comps.ToArray();
                                 if (info.Id > 0 && info.Name.Length > 0) loaded.Add(info);
                             }
                             try { File.WriteAllText(AppPaths.ItemsCacheFile, ser.Serialize(loaded), new UTF8Encoding(false)); } catch { }
@@ -680,6 +701,22 @@ namespace DotaAssistant
             ItemInfo info;
             if (_itemsByKey.TryGetValue(key, out info)) return info;
             return null;
+        }
+
+        /// <summary>Справочник всех покупных предметов (для редактора сборок), отсортирован по имени.</summary>
+        public static List<ItemInfo> GetAllItems()
+        {
+            EnsureItems();
+            List<ItemInfo> list = new List<ItemInfo>();
+            foreach (ItemInfo info in _itemsById.Values)
+            {
+                if (info == null || info.Id <= 0 || string.IsNullOrEmpty(info.Name)) continue;
+                if (info.Cost <= 0 && info.Key != "ward_observer") continue;
+                if (!string.IsNullOrEmpty(info.Key) && (info.Key.IndexOf("recipe", StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                list.Add(info);
+            }
+            list.Sort(delegate(ItemInfo a, ItemInfo b) { return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase); });
+            return list;
         }
 
         public static string HeroDisplayName(int heroId)
@@ -794,11 +831,114 @@ namespace DotaAssistant
             return res;
         }
 
-        /// <summary>
-        /// Строит план покупок для героя по данным OpenDota (itemPopularity):
-        /// стартовые предметы, ранняя/средняя/поздняя игра + ориентировочное время покупки.
-        /// </summary>
+        /// <summary>Название позиции (1–5) для интерфейса.</summary>
+        public static string PositionName(int pos)
+        {
+            switch (pos)
+            {
+                case 1: return "Поз. 1 · Керри";
+                case 2: return "Поз. 2 · Мидер";
+                case 3: return "Поз. 3 · Оффлейн";
+                case 4: return "Поз. 4 · Софт саппорт";
+                case 5: return "Поз. 5 · Хард саппорт";
+                default: return "Авто";
+            }
+        }
+
+        /// <summary>Если позиция не выбрана (0) — определяем по ролям героя из OpenDota.</summary>
+        public static int ResolvePosition(int preferred, HeroInfo hero)
+        {
+            if (preferred >= 1 && preferred <= 5) return preferred;
+            try
+            {
+                if (hero != null && hero.Roles != null)
+                {
+                    bool carry = false, support = false, durable = false, initiator = false, nuker = false;
+                    foreach (string r in hero.Roles)
+                    {
+                        if (string.Equals(r, "Carry", StringComparison.OrdinalIgnoreCase)) carry = true;
+                        else if (string.Equals(r, "Support", StringComparison.OrdinalIgnoreCase)) support = true;
+                        else if (string.Equals(r, "Durable", StringComparison.OrdinalIgnoreCase)) durable = true;
+                        else if (string.Equals(r, "Initiator", StringComparison.OrdinalIgnoreCase)) initiator = true;
+                        else if (string.Equals(r, "Nuker", StringComparison.OrdinalIgnoreCase)) nuker = true;
+                    }
+                    if (support && !carry) return 5;
+                    if (carry) return 1;
+                    if (initiator || durable) return 3;
+                    if (nuker) return 2;
+                }
+            }
+            catch { }
+            return 1;
+        }
+
+        private static readonly HashSet<string> SupportKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ward_observer","ward_sentry","smoke_of_deceit","dust","gem","tpscroll","clarity","tango","enchanted_mango","blood_grenade",
+            "magic_stick","magic_wand","boots","arcane_boots","tranquil_boots","guardian_greaves","boots_of_bearing","wind_lace",
+            "glimmer_cape","force_staff","ghost","solar_crest","urn_of_shadows","spirit_vessel","headdress","mekansm","pipe",
+            "lotus_orb","aeon_disk","aether_lens","blink","aghanims_shard","ultimate_scepter","holy_locket","pavise","vladmir",
+            "ring_of_basilius","fluffy_hat","faerie_fire","branches","circlet","crown","diadem","orb_of_venom","infused_raindrop"
+        };
+
+        private static readonly HashSet<string> TankKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "blink","blade_mail","vanguard","crimson_guard","pipe","black_king_bar","shivas_guard","assault","heart","sange",
+            "sange_and_yasha","heavens_halberd","lotus_orb","eternal_shroud","manta","ultimate_scepter","aghanims_shard",
+            "phase_boots","power_treads","arcane_boots","hood_of_defiance","soul_ring","bracer","diadem","belt_of_strength",
+            "ogre_axe","vitality_booster","ring_of_tarrasque","reaver","titan_sliver","magic_wand","magic_stick","wind_lace","boots",
+            "chainmail","helm_of_iron_will","ring_of_health","void_stone","stout_shield","quelling_blade","infused_raindrop"
+        };
+
+        private static readonly HashSet<string> CoreKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "power_treads","phase_boots","bfury","manta","diffusal_blade","disperser","butterfly","satanic","abyssal_blade",
+            "greater_crit","lesser_crit","monkey_king_bar","skadi","sange_and_yasha","yasha","maelstrom","mjollnir","gungir",
+            "hurricane_pike","dragon_lance","black_king_bar","ultimate_scepter","aghanims_shard","blink","swift_blink","silver_edge",
+            "invis_sword","mask_of_madness","basher","sange","kaya","yasha_and_kaya","kaya_and_sange","orchid","bloodthorn",
+            "nullifier","hand_of_midas","radiance","octarine_core","sheepstick","refresher","cyclone","wind_waker","bottle",
+            "null_talisman","wraith_band","bracer","diadem","crown","gloves","belt_of_strength","band_of_elvenskin","robe",
+            "blades_of_attack","broadsword","claymore","mithril_hammer","demon_edge","eaglesong","reaver","sacred_relic",
+            "hyperstone","mystic_staff","ultimate_orb","point_booster","ogre_axe","blade_of_alacrity","staff_of_wizardry",
+            "ring_of_health","void_stone","pers","quelling_blade","stout_shield","magic_wand","magic_stick","boots","wind_lace",
+            "tpscroll","fluffy_hat"
+        };
+
+        private static double RoleWeight(string key, int pos)
+        {
+            if (string.IsNullOrEmpty(key)) return 0.3;
+            if (pos == 4 || pos == 5)
+            {
+                if (key == "ward_observer" || key == "ward_sentry" || key == "smoke_of_deceit" || key == "dust") return 2.6;
+                if (SupportKeys.Contains(key)) return pos == 5 ? 2.0 : 1.6;
+                if (CoreKeys.Contains(key)) return 0.35;
+                return 0.55;
+            }
+            if (pos == 3)
+            {
+                if (TankKeys.Contains(key)) return 2.0;
+                if (key == "ward_observer" || key == "ward_sentry" || key == "smoke_of_deceit" || key == "clarity" || key == "tango") return 0.25;
+                if (SupportKeys.Contains(key)) return 0.7;
+                return 0.8;
+            }
+            // поз. 1 / 2 — кор-роли
+            if (key == "ward_observer" || key == "ward_sentry" || key == "smoke_of_deceit" || key == "dust" || key == "clarity" || key == "tango" || key == "enchanted_mango") return 0.2;
+            if (SupportKeys.Contains(key)) return 0.55;
+            if (CoreKeys.Contains(key)) return 1.2;
+            return 0.8;
+        }
+
+        /// <summary>Совместимость со старым вызовом: позиция определяется автоматически по ролям героя.</summary>
         public static List<BuildItem> BuildPlan(int heroId, out HeroInfo hero, out string error)
+        {
+            return BuildPlan(heroId, 0, out hero, out error);
+        }
+
+        /// <summary>
+        /// Строит план покупок для героя с учётом позиции (1–5; 0 — авто по ролям героя):
+        /// популярные предметы OpenDota фильтруются и ранжируются под роль, добавляются базовые саппорт-предметы.
+        /// </summary>
+        public static List<BuildItem> BuildPlan(int heroId, int preferredPosition, out HeroInfo hero, out string error)
         {
             hero = null;
             try
@@ -807,6 +947,7 @@ namespace DotaAssistant
                 hm.TryGetValue(heroId, out hero);
             }
             catch { }
+            int pos = ResolvePosition(preferredPosition, hero);
             List<BuildItem> result = new List<BuildItem>();
             ItemPopularity pop = GetHeroPopularity(heroId, out error);
             if (pop.IsEmpty)
@@ -814,69 +955,184 @@ namespace DotaAssistant
                 if (error == null || error.Length == 0) error = "Нет данных о билде для этого героя.";
                 return result;
             }
-            AddPhase(result, pop.Start, "start", "Старт", 0, 7);
-            AddPhase(result, pop.Early, "early", "Ранняя игра", 1, 6);
-            AddPhase(result, pop.Mid, "mid", "Середина", 2, 8);
-            AddPhase(result, pop.Late, "late", "Поздняя игра", 3, 6);
+            bool support = pos == 4 || pos == 5;
+            AddPhaseRole(result, pop.Start, "start", "Старт", 0, 6, pos);
+            AddPhaseRole(result, pop.Early, "early", "Ранняя игра", 1, support ? 5 : 6, pos);
+            AddPhaseRole(result, pop.Mid, "mid", "Середина", 2, support ? 6 : 8, pos);
+            AddPhaseRole(result, pop.Late, "late", "Поздняя игра", 3, support ? 5 : 6, pos);
+            if (support) EnsureSupportExtras(result, pos);
             return result;
         }
 
-        private static void AddPhase(List<BuildItem> result, Dictionary<int, int> counts, string phaseId, string phaseName, int phaseOrder, int maxItems)
+        /// <summary>Винрейт героя против каждого врага (heroId врага → % побед героя), кэш 7 дней.</summary>
+        public static Dictionary<int, double> GetHeroMatchups(int heroId, out string error)
+        {
+            error = "";
+            Dictionary<int, double> res = new Dictionary<int, double>();
+            string cache = Path.Combine(AppPaths.CacheDir, "matchups_" + heroId.ToString(CultureInfo.InvariantCulture) + ".json");
+            bool fresh = false;
+            try { fresh = File.Exists(cache) && (DateTime.Now - File.GetLastWriteTime(cache)).TotalDays < 7; } catch { }
+            try
+            {
+                if (fresh)
+                {
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    ser.MaxJsonLength = 16 * 1024 * 1024;
+                    Dictionary<string, double> saved = ser.Deserialize<Dictionary<string, double>>(File.ReadAllText(cache, Encoding.UTF8));
+                    if (saved != null && saved.Count > 0)
+                    {
+                        foreach (KeyValuePair<string, double> kv in saved)
+                        {
+                            int id;
+                            if (int.TryParse(kv.Key, out id)) res[id] = kv.Value;
+                        }
+                        return res;
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                string json = HttpGet("https://api.opendota.com/api/heroes/" + heroId.ToString(CultureInfo.InvariantCulture) + "/matchups");
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                ser.MaxJsonLength = 16 * 1024 * 1024;
+                object[] arr = ser.DeserializeObject(json) as object[];
+                if (arr == null) { error = "Пустой ответ OpenDota (matchups)"; return res; }
+                Dictionary<string, double> save = new Dictionary<string, double>();
+                foreach (object o in arr)
+                {
+                    Dictionary<string, object> d = o as Dictionary<string, object>;
+                    if (d == null) continue;
+                    int opp = 0, games = 0, wins = 0;
+                    object v;
+                    if (d.TryGetValue("hero_id", out v) && v != null) { try { opp = Convert.ToInt32(v, CultureInfo.InvariantCulture); } catch { } }
+                    if (d.TryGetValue("games_played", out v) && v != null) { try { games = Convert.ToInt32(v, CultureInfo.InvariantCulture); } catch { } }
+                    if (d.TryGetValue("wins", out v) && v != null) { try { wins = Convert.ToInt32(v, CultureInfo.InvariantCulture); } catch { } }
+                    if (opp > 0 && games > 0)
+                    {
+                        double pct = wins * 100.0 / games;
+                        res[opp] = pct;
+                        save[opp.ToString(CultureInfo.InvariantCulture)] = pct;
+                    }
+                }
+                try { File.WriteAllText(cache, ser.Serialize(save), new UTF8Encoding(false)); } catch { }
+            }
+            catch (Exception ex) { error = ex.Message; }
+            return res;
+        }
+
+        private static bool PlanContainsKey(List<BuildItem> plan, string key)
+        {
+            foreach (BuildItem b in plan) if (string.Equals(b.Key, key, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static void EnsureSupportExtras(List<BuildItem> result, int pos)
+        {
+            string[][] extras = pos == 5
+                ? new string[][] {
+                    new string[] { "start", "ward_observer" },
+                    new string[] { "early", "ward_sentry" },
+                    new string[] { "early", "smoke_of_deceit" },
+                    new string[] { "mid", "aghanims_shard" },
+                    new string[] { "mid", "force_staff" },
+                    new string[] { "late", "glimmer_cape" },
+                    new string[] { "late", "aeon_disk" } }
+                : new string[][] {
+                    new string[] { "early", "ward_sentry" },
+                    new string[] { "early", "smoke_of_deceit" },
+                    new string[] { "mid", "aghanims_shard" },
+                    new string[] { "mid", "spirit_vessel" },
+                    new string[] { "late", "force_staff" },
+                    new string[] { "late", "lotus_orb" } };
+            foreach (string[] e in extras)
+            {
+                string phaseId = e[0];
+                string key = e[1];
+                if (PlanContainsKey(result, key)) continue;
+                ItemInfo info = FindItemByKey(key);
+                if (info == null) continue;
+                BuildItem b = new BuildItem();
+                b.ItemId = info.Id;
+                b.Key = info.Key ?? key;
+                b.Name = info.Name;
+                b.Cost = info.Cost;
+                b.PhaseId = phaseId;
+                b.Count = 1;
+                b.Frequency = "часто (саппорт)";
+                if (phaseId == "start") { b.Phase = "Старт"; b.PhaseOrder = 0; }
+                else if (phaseId == "early") { b.Phase = "Ранняя игра"; b.PhaseOrder = 1; }
+                else if (phaseId == "mid") { b.Phase = "Середина"; b.PhaseOrder = 2; }
+                else { b.Phase = "Поздняя игра"; b.PhaseOrder = 3; }
+                SetTargetTiming(b);
+                int insertAt = result.Count;
+                for (int i = result.Count - 1; i >= 0; i--)
+                {
+                    if (result[i].PhaseOrder == b.PhaseOrder) { insertAt = i + 1; break; }
+                    if (result[i].PhaseOrder < b.PhaseOrder) { insertAt = i + 1; break; }
+                    insertAt = i;
+                }
+                if (insertAt < 0) insertAt = 0;
+                if (insertAt > result.Count) insertAt = result.Count;
+                result.Insert(insertAt, b);
+            }
+        }
+
+        private static void SetTargetTiming(BuildItem b)
+        {
+            if (b.PhaseOrder == 0) { b.TargetMin = 0; b.TargetLabel = "старт (0:00)"; return; }
+            double cost = Math.Max(0, b.Cost);
+            double tm;
+            if (b.PhaseOrder == 1) { tm = cost / 250.0 + 2.0; if (tm < 4) tm = 4; if (tm > 12) tm = 12; }
+            else if (b.PhaseOrder == 2) { tm = 12.0 + cost / 450.0; if (tm < 14) tm = 14; if (tm > 28) tm = 28; }
+            else { tm = 22.0 + cost / 300.0; if (tm < 28) tm = 28; if (tm > 55) tm = 55; }
+            b.TargetMin = tm;
+            b.TargetLabel = "~" + ((int)Math.Round(tm)).ToString(CultureInfo.InvariantCulture) + " мин";
+        }
+
+        private static void AddPhaseRole(List<BuildItem> result, Dictionary<int, int> counts, string phaseId, string phaseName, int phaseOrder, int maxItems, int pos)
         {
             if (counts == null || counts.Count == 0) return;
-            List<KeyValuePair<int, int>> list = new List<KeyValuePair<int, int>>(counts);
-            list.Sort(delegate(KeyValuePair<int, int> a, KeyValuePair<int, int> b)
+            List<KeyValuePair<int, double>> scored = new List<KeyValuePair<int, double>>();
+            foreach (KeyValuePair<int, int> kv in counts)
+            {
+                ItemInfo info = FindItem(kv.Key);
+                string key = info != null ? (info.Key ?? "") : "";
+                // саппортам не предлагаем дорогие кор-предметы (кроме саппорт-предметов и дешёвых расходников/компонентов)
+                if (pos >= 4 && key.Length > 0 && CoreKeys.Contains(key) && !SupportKeys.Contains(key))
+                {
+                    int cst = info != null ? info.Cost : 0;
+                    if (cst >= 500) continue;
+                }
+                double w = RoleWeight(key, pos);
+                scored.Add(new KeyValuePair<int, double>(kv.Key, kv.Value * w));
+            }
+            if (scored.Count == 0) return;
+            scored.Sort(delegate(KeyValuePair<int, double> a, KeyValuePair<int, double> b)
             {
                 int c = b.Value.CompareTo(a.Value);
                 if (c != 0) return c;
                 return a.Key.CompareTo(b.Key);
             });
-            int top = list[0].Value;
+            double top = scored[0].Value;
             int n = 0;
-            foreach (KeyValuePair<int, int> kv in list)
+            foreach (KeyValuePair<int, double> kv in scored)
             {
                 if (n >= maxItems) break;
-                ItemInfo info = FindItem(kv.Key);
+                int itemId = kv.Key;
+                int cnt = counts.ContainsKey(itemId) ? counts[itemId] : 0;
+                ItemInfo info = FindItem(itemId);
                 BuildItem b = new BuildItem();
-                b.ItemId = kv.Key;
-                b.Count = kv.Value;
+                b.ItemId = itemId;
+                b.Count = cnt;
                 b.PhaseId = phaseId;
                 b.Phase = phaseName;
                 b.PhaseOrder = phaseOrder;
                 if (info != null) { b.Key = info.Key ?? ""; b.Name = info.Name; b.Cost = info.Cost; }
-                else { b.Key = ""; b.Name = "Предмет #" + kv.Key; b.Cost = 0; }
-                double ratio = top > 0 ? kv.Value / (double)top : 0;
+                else { b.Key = ""; b.Name = "Предмет #" + itemId; b.Cost = 0; }
+                double ratio = top > 0 ? kv.Value / top : 0;
                 b.Frequency = ratio >= 0.5 ? "очень часто" : (ratio >= 0.2 ? "часто" : "иногда");
-                if (phaseOrder == 0)
-                {
-                    b.TargetMin = 0;
-                    b.TargetLabel = "старт (0:00)";
-                }
-                else
-                {
-                    double cost = Math.Max(0, b.Cost);
-                    double tm;
-                    if (phaseOrder == 1)
-                    {
-                        tm = cost / 250.0 + 2.0;
-                        if (tm < 4) tm = 4;
-                        if (tm > 12) tm = 12;
-                    }
-                    else if (phaseOrder == 2)
-                    {
-                        tm = 12.0 + cost / 450.0;
-                        if (tm < 14) tm = 14;
-                        if (tm > 28) tm = 28;
-                    }
-                    else
-                    {
-                        tm = 22.0 + cost / 300.0;
-                        if (tm < 28) tm = 28;
-                        if (tm > 55) tm = 55;
-                    }
-                    b.TargetMin = tm;
-                    b.TargetLabel = "~" + ((int)Math.Round(tm)).ToString(CultureInfo.InvariantCulture) + " мин";
-                }
+                SetTargetTiming(b);
                 result.Add(b);
                 n++;
             }

@@ -21,6 +21,9 @@ namespace DotaAssistant
         public bool OverlayAutoAi { get; set; }
         public bool AiPromptShown { get; set; }
         public bool VoiceEnabled { get; set; }
+        public int PreferredPosition { get; set; }
+        public string OverlayMode { get; set; }
+        public bool ScreenAutoAi { get; set; }
 
         public AppSettings()
         {
@@ -44,6 +47,9 @@ namespace DotaAssistant
             OverlayAutoAi = true;
             AiPromptShown = false;
             VoiceEnabled = true;
+            PreferredPosition = 0;
+            OverlayMode = "full";
+            ScreenAutoAi = true;
         }
 
         public static AppSettings Load()
@@ -74,6 +80,8 @@ namespace DotaAssistant
             if (s.SteamAccount == null) s.SteamAccount = "";
             if (string.IsNullOrEmpty(s.OverlayPosition) || (s.OverlayPosition != "top-right" && s.OverlayPosition != "top-left" && s.OverlayPosition != "bottom-right" && s.OverlayPosition != "bottom-left"))
                 s.OverlayPosition = "top-right";
+            if (s.OverlayMode != "full" && s.OverlayMode != "build") s.OverlayMode = "full";
+            if (s.PreferredPosition < 0 || s.PreferredPosition > 5) s.PreferredPosition = 0;
             if (s.IntervalSeconds < 2) s.IntervalSeconds = 8;
             if (s.IntervalSeconds > 600) s.IntervalSeconds = 600;
             if (s.CooldownSeconds < 10) s.CooldownSeconds = 120;

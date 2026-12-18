@@ -28,6 +28,7 @@ namespace DotaAssistant
         private const int HOTKEY_ID = 0x1447;
         private const int HOTKEY_ID_OVERLAY = 0x1448;
         private const int HOTKEY_ID_ASK = 0x1449;
+        private const int HOTKEY_ID_SCREEN = 0x144A;
         private const uint MOD_CONTROL = 0x0002;
         private const uint MOD_SHIFT = 0x0004;
         private const int WM_HOTKEY = 0x0312;
@@ -96,8 +97,18 @@ namespace DotaAssistant
         private string _sessionKey = "";
         private int _lastClockSeen = -9999;
         private int _buildHeroId = 0;
+        private int _buildPosition = 0;
         private string _buildHeroName = "";
         private List<BuildItem> _buildItems = new List<BuildItem>();
+        private ComboBox cboPosition;
+        private Button btnCustomBuild;
+        private int _posChanging = 0;
+        private List<int> _enemyHeroIds = new List<int>();
+        private Dictionary<int, double> _matchups = new Dictionary<int, double>();
+        private int _matchupsHeroId = 0;
+        private string _screenAiText = "";
+        private bool _screenAiBusy = false;
+        private DateTime _screenAiAskedAt = DateTime.MinValue;
         private Dictionary<int, double> _itemTimes = new Dictionary<int, double>();
         private HashSet<int> _knownItems = new HashSet<int>();
         private bool _baselinePending = true;
@@ -624,6 +635,26 @@ namespace DotaAssistant
             cboHero.Font = new Font("Segoe UI", 9.5f);
             cboHero.MaxDropDownItems = 16;
 
+            Label lPos = new Label();
+            lPos.Text = "Позиция:";
+            lPos.AutoSize = true;
+            lPos.Margin = new Padding(2, 9, 4, 0);
+
+            cboPosition = new ComboBox();
+            cboPosition.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboPosition.Width = 175;
+            cboPosition.Margin = new Padding(0, 5, 6, 0);
+            cboPosition.Font = new Font("Segoe UI", 9f);
+            cboPosition.Items.AddRange(new object[] { "Авто (по роли героя)", "1 — Керри (сэйфлейн)", "2 — Мидер", "3 — Оффлейн", "4 — Софт саппорт", "5 — Хард саппорт" });
+            _posChanging++;
+            cboPosition.SelectedIndex = Math.Max(0, Math.Min(5, _settings.PreferredPosition));
+            _posChanging--;
+            cboPosition.SelectedIndexChanged += delegate { OnPositionChanged(); };
+
+            btnCustomBuild = MakeSmallButton("✏ Своя сборка");
+            btnCustomBuild.Margin = new Padding(0, 4, 6, 0);
+            btnCustomBuild.Click += delegate { OnCustomBuildClick(); };
+
             btnShowBuild = MakeSmallButton("Показать билд");
             btnShowBuild.Margin = new Padding(0, 4, 6, 0);
             btnShowBuild.Click += delegate { OnShowBuildClick(); };
@@ -637,7 +668,10 @@ namespace DotaAssistant
             flp.Controls.Add(btnGsiInstall);
             flp.Controls.Add(lHero);
             flp.Controls.Add(cboHero);
+            flp.Controls.Add(lPos);
+            flp.Controls.Add(cboPosition);
             flp.Controls.Add(btnShowBuild);
+            flp.Controls.Add(btnCustomBuild);
             flp.Controls.Add(btnRefreshBuild);
             flp.Controls.Add(btnOverlayBuild);
 
@@ -1113,6 +1147,7 @@ namespace DotaAssistant
             catch { _hotkeyOk = false; }
             try { RegisterHotKey(Handle, HOTKEY_ID_OVERLAY, MOD_CONTROL | MOD_SHIFT, (uint)Keys.O); } catch { }
             try { RegisterHotKey(Handle, HOTKEY_ID_ASK, MOD_CONTROL | MOD_SHIFT, (uint)Keys.A); } catch { }
+            try { RegisterHotKey(Handle, HOTKEY_ID_SCREEN, MOD_CONTROL | MOD_SHIFT, (uint)Keys.Q); } catch { }
         }
 
         protected override void WndProc(ref Message m)
@@ -1133,6 +1168,11 @@ namespace DotaAssistant
                 if (id == HOTKEY_ID_ASK)
                 {
                     OnOverlayAskHotkey();
+                    return;
+                }
+                if (id == HOTKEY_ID_SCREEN)
+                {
+                    OnScreenAiHotkey();
                     return;
                 }
             }
@@ -1968,6 +2008,7 @@ namespace DotaAssistant
                 {
                     TryUpdateOverlay(st);
                     OverlayAutoAiTick(st);
+                    ScreenAutoAiTick(st);
                 }
                 CheckPendingPostMatch();
                 return;
@@ -1983,6 +2024,7 @@ namespace DotaAssistant
             {
                 TryUpdateOverlay(st);
                 OverlayAutoAiTick(st);
+                ScreenAutoAiTick(st);
             }
             CheckPendingPostMatch();
         }
@@ -2041,6 +2083,7 @@ namespace DotaAssistant
             UpdateBuildOwnership(st);
             UpdateFarmAdvice(st);
             UpdateAdviceContext(st);
+            try { UpdateEnemiesFromGsi(st); } catch { }
         }
 
         private void ResetItemTracking()
@@ -2231,12 +2274,16 @@ namespace DotaAssistant
 
             List<BuildItem> candidates = new List<BuildItem>();
             HashSet<int> candidateIds = new HashSet<int>();
+            Dictionary<BuildItem, int> candOrder = new Dictionary<BuildItem, int>();
+            int candIdx = 0;
             foreach (BuildItem bi in _buildItems)
             {
+                int my = candIdx++;
                 if (bi.PhaseOrder == 0) continue;
                 if (owned.Contains(bi.ItemId)) continue;
                 if (!candidateIds.Add(bi.ItemId)) continue; // один предмет может встречаться в нескольких фазах — не дублируем
                 candidates.Add(bi);
+                candOrder[bi] = my;
             }
             candidates.Sort(delegate(BuildItem a, BuildItem b)
             {
@@ -2244,7 +2291,7 @@ namespace DotaAssistant
                 int pb = b.PhaseOrder <= curOrder ? 0 : 1;
                 if (pa != pb) return pa.CompareTo(pb);
                 if (a.PhaseOrder != b.PhaseOrder) return a.PhaseOrder.CompareTo(b.PhaseOrder);
-                return b.Count.CompareTo(a.Count);
+                return candOrder[a].CompareTo(candOrder[b]);
             });
 
             sb.AppendLine();
@@ -2263,6 +2310,12 @@ namespace DotaAssistant
                 shown++;
             }
             if (shown == 0) sb.AppendLine("• Все ключевые предметы из билда уже куплены — добирай по ситуации (саппорт-предметы, сейвы, сентинели).");
+            if (candidates.Count > 0)
+            {
+                List<ItemInfo> missLeaves;
+                string compLine = BuildComponentsText(st, candidates[0], out missLeaves);
+                if (compLine.Length > 0) sb.AppendLine("   " + compLine);
+            }
 
             List<string> timingNotes = new List<string>();
             foreach (KeyValuePair<int, double> kv in _itemTimes)
@@ -2314,7 +2367,7 @@ namespace DotaAssistant
             _buildHeroId = heroId;
             string disp = OpenDota.HeroDisplayName(heroId);
             lblBuildTitle.Text = "Билд и тайминги: " + disp;
-            lblBuildHero.Text = "Загружаю билд и тайминги с OpenDota...";
+            lblBuildHero.Text = "Загружаю билд и тайминги...";
             _buildItems = new List<BuildItem>();
             lvBuild.Items.Clear();
             txtBuildAdvice.Text = "";
@@ -2328,35 +2381,63 @@ namespace DotaAssistant
                 catch { }
             }
             int reqHero = heroId;
+            int prefPos = _settings.PreferredPosition;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string err;
-                HeroInfo hero;
-                List<BuildItem> plan = OpenDota.BuildPlan(reqHero, out hero, out err);
+                string err = "";
+                HeroInfo hero = null;
+                int resolvedPos = 1;
+                bool isCustom = false;
+                List<BuildItem> plan = new List<BuildItem>();
+                try
+                {
+                    Dictionary<int, HeroInfo> meta = OpenDota.GetHeroesMeta();
+                    meta.TryGetValue(reqHero, out hero);
+                    resolvedPos = OpenDota.ResolvePosition(prefPos, hero);
+                    CustomBuild cb = BuildStore.Find(reqHero, resolvedPos);
+                    if (cb == null && prefPos == 0)
+                    {
+                        CustomBuild any = BuildStore.FindAnyForHero(reqHero);
+                        if (any != null) { cb = any; resolvedPos = any.Position; }
+                    }
+                    if (cb != null)
+                    {
+                        plan = BuildStore.ToBuildItems(cb);
+                        isCustom = plan.Count > 0;
+                    }
+                    if (!isCustom) plan = OpenDota.BuildPlan(reqHero, resolvedPos, out hero, out err);
+                }
+                catch (Exception ex) { err = ex.Message; }
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
                         if (_buildHeroId != reqHero) return;
                         _buildItems = plan;
+                        _buildPosition = resolvedPos;
                         _buildHeroName = hero != null && !string.IsNullOrEmpty(hero.Name) ? hero.Name : OpenDota.HeroDisplayName(reqHero);
-                        lblBuildTitle.Text = "Билд и тайминги: " + _buildHeroName;
+                        lblBuildTitle.Text = "Билд и тайминги: " + _buildHeroName + " · " + OpenDota.PositionName(resolvedPos);
                         if (err != null && err.Length > 0 && plan.Count == 0)
                         {
                             lblBuildHero.Text = "Не удалось загрузить билд: " + err;
                         }
+                        else if (isCustom)
+                        {
+                            lblBuildHero.Text = "✏ Своя сборка (сохранена) · тайминги — ориентир по цене предмета · позиция: " + OpenDota.PositionName(resolvedPos);
+                        }
                         else
                         {
                             string roles = hero != null && hero.Roles != null && hero.Roles.Length > 0 ? " · " + string.Join(", ", hero.Roles) : "";
-                            lblBuildHero.Text = "Популярные предметы по фазам (данные OpenDota; тайминги — ориентир по цене предмета)" + roles;
+                            lblBuildHero.Text = "Сборка под позицию " + OpenDota.PositionName(resolvedPos) + " (популярные предметы OpenDota; тайминги — ориентир)" + roles;
                         }
                         FillBuildList();
                         GsiState st = LiveState();
                         UpdateBuildOwnership(st);
                         UpdateFarmAdvice(st);
+                        UpdateAdviceContext(st);
+                        if (_overlay != null && _overlay.Visible) TryUpdateOverlay(st);
                         if (_demo)
                         {
-                            UpdateAdviceContext(st);
                             ShowLocalAdvice();
                             if (!_demoAiAsked && Environment.GetEnvironmentVariable("DOTAASSISTANT_DEMO_AI") == "1" && AiClient.IsConfigured(_settings) && !_adviceBusy)
                             {
@@ -2368,6 +2449,48 @@ namespace DotaAssistant
                 }
                 catch { }
             });
+        }
+
+        private void OnPositionChanged()
+        {
+            if (_posChanging > 0) return;
+            _settings.PreferredPosition = cboPosition.SelectedIndex;
+            _settings.Save();
+            int heroId = _buildHeroId;
+            if (heroId <= 0)
+            {
+                HeroComboItem it = cboHero.SelectedItem as HeroComboItem;
+                if (it != null) heroId = it.Id;
+            }
+            if (heroId > 0) LoadBuild(heroId, false);
+            SetFoot("Позиция: " + OpenDota.PositionName(_settings.PreferredPosition));
+        }
+
+        private void OnCustomBuildClick()
+        {
+            int heroId = _buildHeroId;
+            if (heroId <= 0)
+            {
+                HeroComboItem it = cboHero.SelectedItem as HeroComboItem;
+                if (it != null) heroId = it.Id;
+            }
+            if (heroId <= 0)
+            {
+                MessageBox.Show(this, "Сначала выбери героя в списке и нажми «Показать билд» (или зайди в матч — герой определится сам).", "Своя сборка", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            HeroInfo meta = null;
+            try { OpenDota.GetHeroesMeta().TryGetValue(heroId, out meta); } catch { }
+            int pos = _buildPosition > 0 ? _buildPosition : OpenDota.ResolvePosition(_settings.PreferredPosition, meta);
+            using (BuildEditorForm f = new BuildEditorForm(heroId, pos, OpenDota.HeroDisplayName(heroId), _buildItems))
+            {
+                if (f.ShowDialog(this) == DialogResult.OK)
+                {
+                    int loadHero = heroId;
+                    if (f.Result != null && f.Result.HeroId != heroId) { loadHero = f.Result.HeroId; SelectHeroInCombo(loadHero); }
+                    LoadBuild(loadHero, false);
+                }
+            }
         }
 
         private void RefreshCurrentBuild()
@@ -2536,6 +2659,7 @@ namespace DotaAssistant
             try
             {
                 if (_overlay == null) _overlay = new OverlayForm();
+                _overlay.SetBuildOnly(_settings.OverlayMode == "build");
                 _overlay.SetCorner(_settings.OverlayPosition, Screen.PrimaryScreen.Bounds);
                 _settings.OverlayEnabled = true;
                 UpdateOverlayContent(LiveState());
@@ -2659,6 +2783,7 @@ namespace DotaAssistant
             string title = "Dota 2 Помощник";
             string stats = "Ожидание данных из игры... Подключи GSI и зайди в матч.";
             string next = "";
+            string componentsText = "";
             string tips = "• Смотри на миникарту каждые 3–5 секунд\r\n• Не ходи в туман без вардов\r\n• После драки забирай волну или лагерь";
             Color accent = Color.FromArgb(90, 110, 150);
 
@@ -2692,6 +2817,11 @@ namespace DotaAssistant
                     {
                         next = "Все ключевые предметы билда собраны — добирай по ситуации";
                     }
+                    if (nextItem != null)
+                    {
+                        List<ItemInfo> missLeaves;
+                        componentsText = BuildComponentsText(st, nextItem, out missLeaves);
+                    }
 
                     List<string> t = new List<string>();
                     if (st.HeroMaxHealth > 0 && st.HeroHealth < st.HeroMaxHealth * 0.35) t.Add("HP ниже 35% — отойди на реген, не лезь в драку.");
@@ -2700,6 +2830,8 @@ namespace DotaAssistant
                     if (nextItem != null && nextItem.TargetMin > 0 && min > nextItem.TargetMin + 2) t.Add("Тайминг «" + nextItem.Name + "» уже прошёл — добери золото и купи предмет.");
                     if (diff <= -6) t.Add("Вы отстаёте: играйте от обороны, ловите врагов по одному, фармите безопасные линии.");
                     else if (diff >= 6) t.Add("Вы ведёте: после выигранной драки сразу забирайте башни/Рошана.");
+                    string enemyShort = EnemyCountersShort();
+                    if (enemyShort.Length > 0) t.Add("Против врагов из драфта: " + enemyShort + ".");
                     if (st.ClockTime < 8 * 60) t.Add("Ранняя игра: last hits, руны 2:00/4:00/6:00, вард на линии, не лезь под чужую башню.");
                     else if (st.ClockTime < 22 * 60) t.Add("Середина игры: фарми линию/лес между драками, участвуй в драках за объекты, смотри на миникарту каждые 3–5 сек.");
                     else t.Add("Поздняя игра: держитесь группой, варды перед дракой, BKB/сейвы, после драки — объекты.");
@@ -2724,7 +2856,7 @@ namespace DotaAssistant
                 }
             }
             string evText = (DateTime.Now - _lastEventAt).TotalSeconds <= 10 ? _lastEventText : "";
-            _overlay.SetContent(title, evText, stats, next, tips, accent, _overlayAiText);
+            _overlay.SetContent(title, evText, stats, next, componentsText, tips, accent, _overlayAiText, _screenAiText);
         }
 
         // ============================ НАСТРОЙКИ И СЕРВИС ============================
@@ -2745,6 +2877,7 @@ namespace DotaAssistant
                     CheckAiAsync(false);
                     if (_overlay != null && _overlay.Visible)
                     {
+                        _overlay.SetBuildOnly(_settings.OverlayMode == "build");
                         _overlay.SetCorner(_settings.OverlayPosition, Screen.PrimaryScreen.Bounds);
                         UpdateOverlayContent(LiveState());
                     }

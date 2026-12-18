@@ -474,6 +474,12 @@ namespace DotaAssistant
                 }
                 if (next.Count > 0) sb.Append("\r\nСледующие предметы по билду: " + string.Join("; ", next.ToArray()));
             }
+            try
+            {
+                string enemies = EnemiesLine(st.HeroId);
+                if (enemies.Length > 0) sb.Append("\r\n" + enemies);
+            }
+            catch { }
             return sb.ToString();
         }
 
@@ -697,10 +703,22 @@ namespace DotaAssistant
             foreach (string k in kw) tips.Add(k);
 
             List<string> counters = GetCounterTips(q);
+            try
+            {
+                if (_enemyHeroIds != null && _enemyHeroIds.Count > 0)
+                {
+                    foreach (string cat in GetEnemyCounterCategories())
+                    {
+                        string ctip;
+                        if (CounterTips.TryGetValue(cat, out ctip) && !counters.Contains(ctip)) counters.Add(ctip);
+                    }
+                }
+            }
+            catch { }
             if (counters.Count > 0)
             {
                 sb.AppendLine();
-                sb.AppendLine("Против врагов из вопроса:");
+                sb.AppendLine("Против врагов:");
                 foreach (string c in counters) sb.AppendLine("• " + c);
             }
 

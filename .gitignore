@@ -10,6 +10,7 @@
 
 # Runtime data (settings may contain API keys, history, reports, caches)
 /settings.json
+/custom_builds.json
 /error.log
 /heroes_cache.json
 /cache/

@@ -19,6 +19,8 @@ namespace DotaAssistant
         private CheckBox chkShowKey;
         private CheckBox chkOverlayAutoAi;
         private ComboBox cboOverlayPos;
+        private ComboBox cboOverlayMode;
+        private CheckBox chkScreenAutoAi;
         private CheckBox chkVoice;
         private Label lblVoiceStatus;
 
@@ -29,7 +31,7 @@ namespace DotaAssistant
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(620, 850);
+            ClientSize = new Size(620, 930);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(245, 246, 250);
 
@@ -49,6 +51,16 @@ namespace DotaAssistant
 
             AddHeader(t, "Оверлей поверх игры");
             chkOverlayAutoAi = AddCheck(t, "Автосоветы ИИ в оверлее (примерно каждые 45 секунд в матче)", s.OverlayAutoAi);
+            chkScreenAutoAi = AddCheck(t, "Авто-взгляд ИИ на экран (каждые ~30 секунд в матче, Ctrl+Shift+Q — сейчас)", s.ScreenAutoAi);
+            t.Controls.Add(MakeLabel("Вид оверлея:"), 0, t.RowCount);
+            cboOverlayMode = new ComboBox();
+            cboOverlayMode.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboOverlayMode.Items.AddRange(new object[] { "Полный (герой, статистика, сборка, советы, ИИ)", "Только сборка (компактный)" });
+            cboOverlayMode.SelectedIndex = s.OverlayMode == "build" ? 1 : 0;
+            cboOverlayMode.Width = 280;
+            cboOverlayMode.Anchor = AnchorStyles.Left;
+            t.Controls.Add(cboOverlayMode, 1, t.RowCount);
+            t.RowCount++;
             t.Controls.Add(MakeLabel("Положение оверлея на экране:"), 0, t.RowCount);
             cboOverlayPos = new ComboBox();
             cboOverlayPos.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -272,6 +284,8 @@ namespace DotaAssistant
             s.AiModel = txtModel.Text.Trim();
             s.AiApiKey = txtKey.Text.Trim();
             s.OverlayAutoAi = chkOverlayAutoAi.Checked;
+            s.ScreenAutoAi = chkScreenAutoAi.Checked;
+            s.OverlayMode = cboOverlayMode.SelectedIndex == 1 ? "build" : "full";
             s.OverlayPosition = IndexToPos(cboOverlayPos.SelectedIndex);
         }
 
