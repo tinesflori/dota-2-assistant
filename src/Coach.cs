@@ -40,6 +40,7 @@ namespace DotaAssistant
             _matchupsHeroId = 0;
             ResetSituationalReminders();
             ResetVisionAbilityTracking();
+            ResetEnemyCooldownTracker();
         }
 
         /// <summary>Все недостающие предметы по билду в порядке приоритета (первый — следующая цель, далее — «Далее: …»).</summary>
@@ -151,9 +152,6 @@ namespace DotaAssistant
                     }
                 }
             }
-
-            // Способности обзора/вижена: применение и КД (Track, Amplify Damage, Haunt и др.)
-            try { EvaluateVisionAbilities(st); } catch { }
         }
 
         private void CoachOnItemPurchased(int itemId, int clock)

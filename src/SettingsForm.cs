@@ -128,7 +128,7 @@ namespace DotaAssistant
             t.RowCount++;
             chkOverlayBar = AddCheck(t, "Панель кнопок под оверлеем во время матча (✅ Я купил, ↔ Двигать, − / + масштаб)", s.OverlayShowBar);
             chkOverlayBar.Font = new Font("Segoe UI", 8.5f);
-            chkCooldownPanel = AddCheck(t, "Отдельное окошко «КД способностей» поверх игры (что на перезарядке; двигать — Ctrl+Shift+E)", s.CooldownPanelEnabled);
+            chkCooldownPanel = AddCheck(t, "Отдельное окно «КД врагов» поверх игры — не зависит от оверлея (двигать — Ctrl+Shift+E)", s.EnemyCooldownPanelEnabled);
             chkCooldownPanel.Font = new Font("Segoe UI", 8.5f);
             t.Controls.Add(MakeLabel("Положение оверлея на экране:"), 0, t.RowCount);
             cboOverlayPos = new ComboBox();
@@ -143,7 +143,7 @@ namespace DotaAssistant
             ovHint.AutoSize = true;
             ovHint.MaximumSize = new Size(580, 0);
             ovHint.ForeColor = Color.DimGray;
-            ovHint.Text = "Оверлей: Ctrl+Shift+O или кнопка «Оверлей». Ctrl+Shift+E — двигать оверлей и окошко «КД способностей» мышью, кнопка «✅ Я купил» внутри оверлея. Ctrl+Shift+A — ИИ, Ctrl+Shift+Q — взгляд на экран. Для игры поверх используй режим «окно без рамки».";
+            ovHint.Text = "Оверлей: Ctrl+Shift+O или кнопка «Оверлей». Ctrl+Shift+E — двигать оверлей и окно «КД врагов» мышью (работает и при выключенном оверлее), кнопка «✅ Я купил» внутри оверлея. Ctrl+Shift+A — ИИ, Ctrl+Shift+Q — взгляд на экран. Для игры поверх — «окно без рамки».";
             t.Controls.Add(ovHint, 0, t.RowCount);
             t.SetColumnSpan(ovHint, 2);
             t.RowCount++;
@@ -390,7 +390,7 @@ namespace DotaAssistant
             s.OverlayShowAi = chkOverlayAiBlock.Checked;
             s.OverlayShowScreenAi = chkOverlayScrBlock.Checked;
             s.OverlayShowBar = chkOverlayBar.Checked;
-            s.CooldownPanelEnabled = chkCooldownPanel.Checked;
+            s.EnemyCooldownPanelEnabled = chkCooldownPanel.Checked;
         }
 
         private static int PosToIndex(string pos)

@@ -46,6 +46,7 @@ namespace DotaAssistant
         private Dictionary<string, DateTime> _lastNotified = new Dictionary<string, DateTime>();
         private List<Finding> _findings = new List<Finding>();
         private NotifyIcon _tray;
+        private ToolStripMenuItem _trayEnemyCooldownItem;
         private Icon _appIcon;
         private string _lastDiag = "";
         private List<MatchInfo> _matches = new List<MatchInfo>();
@@ -1176,12 +1177,16 @@ namespace DotaAssistant
             menu.Items.Add("Открыть", null, delegate { ShowFromTray(); });
             menu.Items.Add("Проверить экран сейчас", null, delegate { ShowFromTray(); RunCheck(true); });
             menu.Items.Add("Голоса: выбрать / скачать", null, delegate { ShowFromTray(); OnVoicesClick(); });
+            _trayEnemyCooldownItem = new ToolStripMenuItem("Окно КД врагов: вкл");
+            _trayEnemyCooldownItem.Click += delegate { ToggleEnemyCooldownPanel(); };
+            menu.Items.Add(_trayEnemyCooldownItem);
             menu.Items.Add("↻ Проверить обновления", null, delegate { ShowFromTray(); OnUpdateClick(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход", null, delegate { Close(); });
             _tray.ContextMenuStrip = menu;
             _tray.DoubleClick += delegate { ShowFromTray(); };
             _tray.Visible = true;
+            UpdateEnemyCooldownTrayText();
         }
 
         private void InitTimer()
@@ -2032,6 +2037,7 @@ namespace DotaAssistant
         {
             GsiState st = LiveState();
             try { UpdateCooldownPanel(st); } catch { }
+            try { EnemyScanTick(st); } catch { }
             if (st == null)
             {
                 if (_lastGsi != null)
@@ -2858,26 +2864,42 @@ namespace DotaAssistant
         /// <summary>Режим настройки оверлея (Ctrl+Shift+E): окно кликабельно, перетаскивается мышью, видна кнопка «✅ Я купил».</summary>
         private void ToggleOverlayInteractive()
         {
-            if (_overlay == null || !_overlay.Visible) ShowOverlay();
-            if (_overlay == null) return;
-            bool on = !_overlay.IsInteractive;
-            _overlay.SetInteractive(on);
-            SetCooldownPanelInteractive(on);
-            UpdateOverlayBarLayout();
-            if (on)
+            if (_overlay != null && _overlay.Visible)
             {
-                _overlay.KeepOnTop();
-                SetFoot("Настройка оверлея: перетаскивай мышью оверлей и панель КД, кнопка «✅ Я купил» активна. Ctrl+Shift+E или «✓ Готово» — выйти");
-                if (_tray != null && _settings.TrayNotifications)
+                bool on = !_overlay.IsInteractive;
+                _overlay.SetInteractive(on);
+                SetCooldownPanelInteractive(on);
+                UpdateOverlayBarLayout();
+                if (on)
                 {
-                    try { _tray.ShowBalloonTip(5000, "Настройка оверлея", "Перетаскивай оверлей и панель «КД способностей» мышью. Кнопка «✅ Я купил» отмечает следующий предмет. Размер, прозрачность и блоки — в настройках программы.", ToolTipIcon.Info); } catch { }
+                    _overlay.KeepOnTop();
+                    SetFoot("Настройка: перетаскивай мышью оверлей и окно «КД врагов», кнопка «✅ Я купил» активна. Ctrl+Shift+E или «✓ Готово» — выйти");
+                    if (_tray != null && _settings.TrayNotifications)
+                    {
+                        try { _tray.ShowBalloonTip(5000, "Настройка оверлея", "Перетаскивай оверлей и отдельное окно «КД врагов» мышью. Кнопка «✅ Я купил» отмечает следующий предмет. Размер, прозрачность и блоки — в настройках программы.", ToolTipIcon.Info); } catch { }
+                    }
                 }
+                else
+                {
+                    SaveOverlayCustomPosition();
+                    _overlay.KeepOnTop();
+                    SetFoot("Оверлей снова прозрачен для кликов · Ctrl+Shift+E — настройка");
+                }
+                return;
+            }
+            // Старый оверлей выключен — Ctrl+Shift+E двигает только отдельное окно «КД врагов».
+            bool cooldownInteractive = _cooldownForm != null && _cooldownForm.IsInteractive;
+            if (_cooldownForm == null) UpdateCooldownPanel(LiveState());
+            bool onCd = !cooldownInteractive;
+            SetCooldownPanelInteractive(onCd);
+            if (onCd)
+            {
+                if (_cooldownForm != null) _cooldownForm.KeepOnTop();
+                SetFoot("Настройка окна «КД врагов»: перетаскивай его мышью. Ctrl+Shift+E — выйти");
             }
             else
             {
-                SaveOverlayCustomPosition();
-                _overlay.KeepOnTop();
-                SetFoot("Оверлей снова прозрачен для кликов · Ctrl+Shift+E — настройка");
+                SetFoot("Окно «КД врагов» снова прозрачно для кликов · Ctrl+Shift+E — настройка");
             }
         }
 
@@ -3219,8 +3241,8 @@ namespace DotaAssistant
 
                     List<string> t = new List<string>();
                     if (NeedsTpScroll(st)) t.Add("Нет ТП — купи Town Portal Scroll (50 зол.) или докупи, если кончился.");
-                    string visionTip = GetVisionCooldownTip(st);
-                    if (visionTip.Length > 0) t.Add(visionTip);
+                    string enemyCdTip = GetEnemyCooldownTip();
+                    if (enemyCdTip.Length > 0) t.Add(enemyCdTip);
                     t.Add(BuildFarmZoneAdvice(st));
                     if (d10 > 2.2 || diff <= -6) t.Add("Ты один — не выходи за реку и в туман без варда и ТП, фарми ближе к своей вышке.");
                     if (st.HeroMaxHealth > 0 && st.HeroHealth < st.HeroMaxHealth * 0.35) t.Add("HP ниже 35% — отойди на реген, не лезь в драку.");

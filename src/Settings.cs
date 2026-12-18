@@ -34,10 +34,12 @@ namespace DotaAssistant
         public int OverlayLeft { get; set; }
         public int OverlayTop { get; set; }
         public bool OverlayShowBar { get; set; }
-        public bool CooldownPanelEnabled { get; set; }
-        public bool CooldownPanelUseCustomPos { get; set; }
-        public int CooldownPanelLeft { get; set; }
-        public int CooldownPanelTop { get; set; }
+        public bool EnemyCooldownPanelEnabled { get; set; }
+        public int EnemyCooldownScale { get; set; }
+        public int EnemyCooldownOpacity { get; set; }
+        public bool EnemyCooldownUseCustomPos { get; set; }
+        public int EnemyCooldownLeft { get; set; }
+        public int EnemyCooldownTop { get; set; }
         public string LastUpdateNotified { get; set; }
 
         public AppSettings()
@@ -75,10 +77,12 @@ namespace DotaAssistant
             OverlayLeft = 0;
             OverlayTop = 0;
             OverlayShowBar = true;
-            CooldownPanelEnabled = true;
-            CooldownPanelUseCustomPos = false;
-            CooldownPanelLeft = 0;
-            CooldownPanelTop = 0;
+            EnemyCooldownPanelEnabled = true;
+            EnemyCooldownScale = 100;
+            EnemyCooldownOpacity = 86;
+            EnemyCooldownUseCustomPos = false;
+            EnemyCooldownLeft = 0;
+            EnemyCooldownTop = 0;
             LastUpdateNotified = "";
         }
 
@@ -116,6 +120,8 @@ namespace DotaAssistant
             if (s.PreferredPosition < 0 || s.PreferredPosition > 5) s.PreferredPosition = 0;
             if (s.OverlayOpacity < 30 || s.OverlayOpacity > 100) s.OverlayOpacity = 86;
             if (s.OverlayScale < 75 || s.OverlayScale > 150) s.OverlayScale = 100;
+            if (s.EnemyCooldownScale < 75 || s.EnemyCooldownScale > 150) s.EnemyCooldownScale = 100;
+            if (s.EnemyCooldownOpacity < 30 || s.EnemyCooldownOpacity > 100) s.EnemyCooldownOpacity = 86;
             if (s.IntervalSeconds < 2) s.IntervalSeconds = 8;
             if (s.IntervalSeconds > 600) s.IntervalSeconds = 600;
             if (s.CooldownSeconds < 10) s.CooldownSeconds = 120;

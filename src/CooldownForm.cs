@@ -39,9 +39,11 @@ namespace DotaAssistant
             public int Charges;
             public int MaxCharges;
             public bool Ultimate;
+            public bool Approx;
         }
 
         private readonly List<CooldownRow> _rows = new List<CooldownRow>();
+        private string _emptyText = "КД врагов нет";
         private float _scale = 1f;
         private int _opacityPercent = 86;
         private bool _interactive = false;
@@ -150,6 +152,17 @@ namespace DotaAssistant
             if (scaleChanged) ResizeToRows();
         }
 
+        /// <summary>Текст-заглушка, когда нет способностей на перезарядке (ожидание матча, сканирование и т.п.).</summary>
+        public void SetEmptyText(string text)
+        {
+            string t = string.IsNullOrEmpty(text) ? "КД врагов нет" : text;
+            if (_emptyText == t) return;
+            _emptyText = t;
+            if (_rows.Count == 0) Invalidate();
+        }
+
+        public string EmptyText { get { return _emptyText; } }
+
         /// <summary>Обновить список способностей на перезарядке (вызывается из UI-потока).</summary>
         public void SetRows(List<CooldownRow> rows)
         {
@@ -167,7 +180,7 @@ namespace DotaAssistant
             {
                 if (i > 0) s += "; ";
                 CooldownRow r = _rows[i];
-                s += r.Name + " " + ((int)Math.Ceiling(Math.Max(0, r.Remaining))) + "s";
+                s += r.Name + " " + (r.Approx ? "≈" : "") + ((int)Math.Ceiling(Math.Max(0, r.Remaining))) + "s";
                 if (r.MaxCharges > 0) s += " " + r.Charges + "/" + r.MaxCharges;
             }
             return s;
@@ -178,7 +191,7 @@ namespace DotaAssistant
             try
             {
                 int rowCount = _rows.Count > 0 ? _rows.Count : 1;
-                int baseW = _rows.Count > 0 ? 208 : 190;
+                int baseW = _rows.Count > 0 ? 246 : 210;
                 int w = (int)Math.Round(baseW * _scale);
                 int h = (int)Math.Round((22f + rowCount * 26f + 8f) * _scale);
                 if (w < 110) w = 110;
@@ -207,7 +220,7 @@ namespace DotaAssistant
                 StringFormat hfmt = new StringFormat();
                 hfmt.FormatFlags = StringFormatFlags.NoWrap;
                 hfmt.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString("КД СПОСОБНОСТЕЙ", hf, hb, new RectangleF(pad, 5f * s, W - pad * 2, 14f * s), hfmt);
+                g.DrawString("КД СПОСОБНОСТЕЙ ВРАГОВ", hf, hb, new RectangleF(pad, 5f * s, W - pad * 2, 14f * s), hfmt);
                 hfmt.Dispose();
             }
 
@@ -221,7 +234,7 @@ namespace DotaAssistant
                     fmt.Alignment = StringAlignment.Center;
                     fmt.LineAlignment = StringAlignment.Center;
                     fmt.FormatFlags = StringFormatFlags.NoWrap;
-                    g.DrawString("Все способности готовы", rf, rb, new RectangleF(pad, rowsTop, W - pad * 2, 24f * s), fmt);
+                    g.DrawString(_emptyText, rf, rb, new RectangleF(pad, rowsTop, W - pad * 2, 24f * s), fmt);
                     fmt.Dispose();
                 }
                 return;
@@ -230,11 +243,11 @@ namespace DotaAssistant
             using (Font nf = new Font("Segoe UI", Math.Max(7.5f, 9.2f * s), FontStyle.Bold))
             using (Font tf = new Font("Segoe UI", Math.Max(7.5f, 9.2f * s), FontStyle.Bold))
             using (SolidBrush nameBrush = new SolidBrush(Color.FromArgb(238, 242, 250)))
-            using (SolidBrush timeBrush = new SolidBrush(Color.FromArgb(150, 205, 255)))
+            using (SolidBrush timeBrush = new SolidBrush(Color.FromArgb(255, 170, 150)))
             using (SolidBrush ultBrush = new SolidBrush(Color.FromArgb(255, 205, 120)))
             using (SolidBrush readyBrush = new SolidBrush(Color.FromArgb(120, 220, 150)))
             using (SolidBrush barBg = new SolidBrush(Color.FromArgb(38, 46, 66)))
-            using (SolidBrush barBlue = new SolidBrush(Color.FromArgb(80, 155, 235)))
+            using (SolidBrush barBlue = new SolidBrush(Color.FromArgb(225, 95, 80)))
             using (SolidBrush barGreen = new SolidBrush(Color.FromArgb(90, 200, 130)))
             using (SolidBrush barGold = new SolidBrush(Color.FromArgb(235, 165, 60)))
             {
@@ -253,7 +266,7 @@ namespace DotaAssistant
                     g.DrawString(r.Name ?? "", nf, nameBrush, new RectangleF(pad, ry, nameW, 17f * s), nfmt);
                     nfmt.Dispose();
 
-                    string cdText = r.Remaining > 0.05 ? (((int)Math.Ceiling(r.Remaining)) + "с") : "";
+                    string cdText = r.Remaining > 0.05 ? ((r.Approx ? "≈" : "") + ((int)Math.Ceiling(r.Remaining)) + "с") : "";
                     string right;
                     bool isReadyLike = r.Remaining <= 0.05;
                     if (chargeRow)
