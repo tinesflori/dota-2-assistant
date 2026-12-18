@@ -4,8 +4,9 @@
 *.exe
 *.pdb
 
-# Downloaded OCR engine (fetch with fetch_tools.ps1)
+# Downloaded OCR engine and Russian voice (downloaded automatically / voice pack)
 /tools/tesseract/
+/tools/piper/
 
 # Runtime data (settings may contain API keys, history, reports, caches)
 /settings.json

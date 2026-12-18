@@ -20,6 +20,7 @@ namespace DotaAssistant
         public string OverlayPosition { get; set; }
         public bool OverlayAutoAi { get; set; }
         public bool AiPromptShown { get; set; }
+        public bool VoiceEnabled { get; set; }
 
         public AppSettings()
         {
@@ -42,6 +43,7 @@ namespace DotaAssistant
             OverlayPosition = "top-right";
             OverlayAutoAi = true;
             AiPromptShown = false;
+            VoiceEnabled = true;
         }
 
         public static AppSettings Load()

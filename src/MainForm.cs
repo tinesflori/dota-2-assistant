@@ -1796,40 +1796,61 @@ namespace DotaAssistant
                             SetStatus("⚠ OpenDota", error);
                             return;
                         }
-                        _matches = list;
-                        lvMatches.BeginUpdate();
-                        lvMatches.Items.Clear();
-                        foreach (MatchInfo m in list)
-                        {
-                            ListViewItem it = new ListViewItem(m.StartLocal.ToString("dd.MM HH:mm"));
-                            it.SubItems.Add(m.HeroName);
-                            it.SubItems.Add(m.Win ? "Победа" : "Поражение");
-                            it.SubItems.Add(m.Kills + "/" + m.Deaths + "/" + m.Assists);
-                            it.SubItems.Add(m.Gpm.ToString());
-                            it.SubItems.Add(m.Xpm.ToString());
-                            it.SubItems.Add(m.LastHits + "/" + m.Denies);
-                            it.SubItems.Add(Math.Round(m.Minutes).ToString());
-                            if (!m.Win) it.ForeColor = Color.FromArgb(165, 35, 35);
-                            it.Tag = m;
-                            lvMatches.Items.Add(it);
-                        }
-                        lvMatches.EndUpdate();
-                        if (list.Count == 0)
-                        {
-                            lblMatchesSummary.Text = "Матчей не найдено (аккаунт скрыт или не играл в Dota 2).";
-                            lblMatchTitle.Text = "Нет данных";
-                            txtMatchAnalysis.Text = "";
-                            SetStatus("Матчи не найдены", "OpenDota не вернул матчей для аккаунта " + accountId);
-                            return;
-                        }
-                        lblMatchesSummary.Text = ToCrlf(OpenDota.AnalyzeSummary(list));
-                        lvMatches.Items[0].Selected = true;
-                        lvMatches.Select();
-                        SetStatus("✅ Матчи загружены", "Найдено матчей: " + list.Count + " · аккаунт " + accountId);
+                        ApplyMatchesToUi(list, accountId, 0);
+                        if (list.Count > 0) SetStatus("✅ Матчи загружены", "Найдено матчей: " + list.Count + " · аккаунт " + accountId);
+                        else SetStatus("Матчи не найдены", "OpenDota не вернул матчей для аккаунта " + accountId);
                     });
                 }
                 catch { }
             });
+        }
+
+        /// <summary>Заполняет вкладку «Разбор матчей» (вызывать из UI-потока).</summary>
+        private void ApplyMatchesToUi(List<MatchInfo> list, long accountId, long selectMatchId)
+        {
+            _matches = list;
+            lvMatches.BeginUpdate();
+            lvMatches.Items.Clear();
+            foreach (MatchInfo m in list)
+            {
+                ListViewItem it = new ListViewItem(m.StartLocal.ToString("dd.MM HH:mm"));
+                it.SubItems.Add(m.HeroName);
+                it.SubItems.Add(m.Win ? "Победа" : "Поражение");
+                it.SubItems.Add(m.Kills + "/" + m.Deaths + "/" + m.Assists);
+                it.SubItems.Add(m.Gpm.ToString());
+                it.SubItems.Add(m.Xpm.ToString());
+                it.SubItems.Add(m.LastHits + "/" + m.Denies);
+                it.SubItems.Add(Math.Round(m.Minutes).ToString());
+                if (!m.Win) it.ForeColor = Color.FromArgb(165, 35, 35);
+                it.Tag = m;
+                lvMatches.Items.Add(it);
+            }
+            lvMatches.EndUpdate();
+            if (list.Count == 0)
+            {
+                lblMatchesSummary.Text = "Матчей не найдено (аккаунт скрыт или не играл в Dota 2).";
+                lblMatchTitle.Text = "Нет данных";
+                txtMatchAnalysis.Text = "";
+                return;
+            }
+            lblMatchesSummary.Text = ToCrlf(OpenDota.AnalyzeSummary(list));
+            int selectIndex = 0;
+            if (selectMatchId > 0)
+            {
+                for (int i = 0; i < lvMatches.Items.Count; i++)
+                {
+                    MatchInfo m = lvMatches.Items[i].Tag as MatchInfo;
+                    if (m != null && m.MatchId == selectMatchId) { selectIndex = i; break; }
+                }
+            }
+            lvMatches.Items[selectIndex].Selected = true;
+            lvMatches.Select();
+            MatchInfo sel = lvMatches.Items[selectIndex].Tag as MatchInfo;
+            if (sel != null)
+            {
+                lblMatchTitle.Text = sel.HeroName + " · " + sel.StartLocal.ToString("dd.MM.yyyy HH:mm");
+                txtMatchAnalysis.Text = ToCrlf(OpenDota.AnalyzeMatch(sel));
+            }
         }
 
         private MatchInfo SelectedMatch()
@@ -1921,8 +1942,26 @@ namespace DotaAssistant
                 if (_overlay != null && _overlay.Visible) TryUpdateOverlay(null);
                 return;
             }
+            // отслеживание «в матче / матч закончился» для авторазбора после игры
+            bool inMatch = st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0 && !st.IsMenuState;
+            if (inMatch)
+            {
+                _wasInMatch = true;
+                if (!string.IsNullOrEmpty(st.MatchId) && st.MatchId != "0") _pendingMatchId = st.MatchId;
+                if (!string.IsNullOrEmpty(st.AccountId)) _pendingAccountId = st.AccountId;
+            }
+            else if (_wasInMatch)
+            {
+                _wasInMatch = false;
+                OnMatchEnded(st);
+            }
+
             if (object.ReferenceEquals(st, _lastGsi))
             {
+                if (inMatch)
+                {
+                    try { EvaluateCoachEvents(st); } catch { }
+                }
                 if (_tabAdvice != null && tabs.SelectedTab == _tabAdvice && !_aiChecking && (DateTime.Now - _aiLastCheck).TotalSeconds > 25)
                     CheckAiAsync(false);
                 if (_overlay != null && _overlay.Visible)
@@ -1930,16 +1969,22 @@ namespace DotaAssistant
                     TryUpdateOverlay(st);
                     OverlayAutoAiTick(st);
                 }
+                CheckPendingPostMatch();
                 return;
             }
             _lastGsi = st;
             try { ProcessGsiState(st); }
             catch { }
+            if (inMatch)
+            {
+                try { EvaluateCoachEvents(st); } catch { }
+            }
             if (_overlay != null && _overlay.Visible)
             {
                 TryUpdateOverlay(st);
                 OverlayAutoAiTick(st);
             }
+            CheckPendingPostMatch();
         }
 
         private void ResetLiveLabels()
@@ -1966,6 +2011,7 @@ namespace DotaAssistant
                 if (st.HeroId > 0) _lastGsiHeroId = st.HeroId;
                 _sessionKey = sess;
                 ResetItemTracking();
+                ResetCoachForNewMatch();
                 _overlayAiText = "";
                 _overlayAiAskedAt = DateTime.MinValue;
                 if (st.HeroId > 0)
@@ -1978,6 +2024,7 @@ namespace DotaAssistant
             {
                 _sessionKey = sess;
                 ResetItemTracking();
+                ResetCoachForNewMatch();
             }
 
             if (st.InGame)
@@ -2021,6 +2068,7 @@ namespace DotaAssistant
                 {
                     _knownItems.Add(it.Id);
                     _itemTimes[it.Id] = st.ClockTime;
+                    try { CoachOnItemPurchased(it.Id, st.ClockTime); } catch { }
                 }
             }
         }
@@ -2631,30 +2679,7 @@ namespace DotaAssistant
                         st.RadiantScore, st.DireScore, diffStr, st.Xpm,
                         st.Gpm >= 550 ? "отлично" : (st.Gpm >= 400 ? "нормально" : "низковато"));
 
-                    HashSet<int> owned = new HashSet<int>();
-                    foreach (GsiItem it in st.Items) owned.Add(it.Id);
-
-                    BuildItem nextItem = null;
-                    if (st.HeroId == _buildHeroId && _buildItems.Count > 0)
-                    {
-                        int curOrder = st.ClockTime < 8 * 60 ? 1 : (st.ClockTime < 22 * 60 ? 2 : 3);
-                        List<BuildItem> cand = new List<BuildItem>();
-                        HashSet<int> ids = new HashSet<int>();
-                        foreach (BuildItem bi in _buildItems)
-                        {
-                            if (bi.PhaseOrder == 0 || owned.Contains(bi.ItemId) || !ids.Add(bi.ItemId)) continue;
-                            cand.Add(bi);
-                        }
-                        cand.Sort(delegate(BuildItem a, BuildItem b)
-                        {
-                            int pa = a.PhaseOrder <= curOrder ? 0 : 1;
-                            int pb = b.PhaseOrder <= curOrder ? 0 : 1;
-                            if (pa != pb) return pa.CompareTo(pb);
-                            if (a.PhaseOrder != b.PhaseOrder) return a.PhaseOrder.CompareTo(b.PhaseOrder);
-                            return b.Count.CompareTo(a.Count);
-                        });
-                        if (cand.Count > 0) nextItem = cand[0];
-                    }
+                    BuildItem nextItem = FindNextBuildItem(st);
 
                     if (nextItem != null)
                     {
@@ -2698,7 +2723,8 @@ namespace DotaAssistant
                     tips = "• Можно заранее посмотреть билд и стартовый закуп на вкладке «Герой и билд»";
                 }
             }
-            _overlay.SetContent(title, stats, next, tips, accent, _overlayAiText);
+            string evText = (DateTime.Now - _lastEventAt).TotalSeconds <= 10 ? _lastEventText : "";
+            _overlay.SetContent(title, evText, stats, next, tips, accent, _overlayAiText);
         }
 
         // ============================ НАСТРОЙКИ И СЕРВИС ============================

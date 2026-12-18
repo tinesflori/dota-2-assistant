@@ -19,6 +19,8 @@ namespace DotaAssistant
         private CheckBox chkShowKey;
         private CheckBox chkOverlayAutoAi;
         private ComboBox cboOverlayPos;
+        private CheckBox chkVoice;
+        private Label lblVoiceStatus;
 
         public SettingsForm(AppSettings s)
         {
@@ -27,7 +29,7 @@ namespace DotaAssistant
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(620, 715);
+            ClientSize = new Size(620, 850);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(245, 246, 250);
 
@@ -63,6 +65,31 @@ namespace DotaAssistant
             ovHint.Text = "Включение: кнопка «🖥 Оверлей» на вкладках «Герой и билд» / «Что делать?» или Ctrl+Shift+O. Ctrl+Shift+A — спросить ИИ прямо в игре. Оверлей не забирает фокус и пропускает клики мыши. Чтобы он был виден поверх игры, используй режим «окно без рамки» или оконный (в эксклюзивном полноэкранном режиме Windows может его скрывать).";
             t.Controls.Add(ovHint, 0, t.RowCount);
             t.SetColumnSpan(ovHint, 2);
+            t.RowCount++;
+
+            AddHeader(t, "Голосовые подсказки (бесплатно, офлайн)");
+            chkVoice = AddCheck(t, "Озвучивать события: руны, нейтральный предмет, золото на предмет, тайминги, смерть", s.VoiceEnabled);
+            t.Controls.Add(MakeLabel("Голос:"), 0, t.RowCount);
+            FlowLayoutPanel flpVoice = new FlowLayoutPanel();
+            flpVoice.Dock = DockStyle.Fill;
+            flpVoice.AutoSize = true;
+            flpVoice.WrapContents = false;
+            Button btnVoiceTest = new Button();
+            btnVoiceTest.Text = "🔊 Проверить голос";
+            btnVoiceTest.Width = 160;
+            btnVoiceTest.Height = 28;
+            btnVoiceTest.Click += delegate { OnVoiceTestClick(); };
+            flpVoice.Controls.Add(btnVoiceTest);
+            t.Controls.Add(flpVoice, 1, t.RowCount);
+            t.RowCount++;
+            lblVoiceStatus = new Label();
+            lblVoiceStatus.AutoSize = true;
+            lblVoiceStatus.MaximumSize = new Size(580, 0);
+            lblVoiceStatus.ForeColor = Color.DimGray;
+            lblVoiceStatus.Font = new Font("Segoe UI", 8.5f);
+            lblVoiceStatus.Text = "Сейчас: " + VoiceService.StatusText;
+            t.Controls.Add(lblVoiceStatus, 0, t.RowCount);
+            t.SetColumnSpan(lblVoiceStatus, 2);
             t.RowCount++;
 
             AddHeader(t, "ИИ-анализ (необязательно, можно бесплатно)");
@@ -209,8 +236,33 @@ namespace DotaAssistant
             return l;
         }
 
+        private void OnVoiceTestClick()
+        {
+            VoiceService.Reset();
+            if (!VoiceService.IsAvailable)
+            {
+                DialogResult dr = MessageBox.Show(this,
+                    "Русский голос для озвучки не найден (в Windows нет русского голоса SAPI, а голосовой пак Piper ещё не скачан).\n\nСкачать бесплатный голосовой пак (Piper + русская модель Irina, ~79 МБ, один раз, работает офлайн)?",
+                    "Голосовые подсказки", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (dr != DialogResult.Yes) return;
+                using (VoiceInstallForm vf = new VoiceInstallForm()) { vf.ShowDialog(this); }
+                VoiceService.Reset();
+                if (!VoiceService.IsAvailable)
+                {
+                    lblVoiceStatus.Text = "Сейчас: " + VoiceService.StatusText;
+                    return;
+                }
+            }
+            lblVoiceStatus.Text = "Сейчас: " + VoiceService.StatusText;
+            try { VoiceService.Speak("Голосовые подсказки включены. Удачи в игре!"); } catch { }
+            MessageBox.Show(this,
+                "Голос подключён: " + VoiceService.StatusText + "\n\nПроверочная фраза произнесена. Голос будет озвучивать события в игре (руны, золото на предмет, тайминги, смерть).",
+                "Голосовые подсказки", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
         private void ApplyTo(AppSettings s)
         {
+            s.VoiceEnabled = chkVoice.Checked;
             s.IntervalSeconds = (int)nudInterval.Value;
             s.CooldownSeconds = (int)nudCooldown.Value;
             s.OnlyWhenDota = chkOnlyDota.Checked;

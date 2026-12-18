@@ -5,13 +5,17 @@ $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { throw "C# compiler not found: $csc" }
 
 $sources = Get-ChildItem (Join-Path $root 'src') -Filter '*.cs' | ForEach-Object { $_.FullName }
+$wpf = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF'
 $refs = @(
     'System.dll',
     'System.Core.dll',
     'System.Windows.Forms.dll',
     'System.Drawing.dll',
     'System.Web.Extensions.dll',
-    'System.Management.dll'
+    'System.Management.dll',
+    'System.IO.Compression.dll',
+    'System.IO.Compression.FileSystem.dll',
+    (Join-Path $wpf 'System.Speech.dll')
 )
 $out = Join-Path $root 'DotaAssistant.exe'
 $cscArgs = @('/nologo', '/target:winexe', "/out:$out", '/codepage:65001', '/optimize+')

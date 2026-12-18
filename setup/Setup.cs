@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -325,6 +326,23 @@ namespace DotaAssistantSetup
                 {
                     UiLog("Бесплатный ИИ не выбран — при желании его можно установить позже кнопкой «⬇ Установить бесплатный ИИ» на вкладке «Что делать?».");
                 }
+                // 4.5) Русский голос для озвучки событий (Piper + Irina, ~79 МБ) — бесплатно, офлайн
+                try
+                {
+                    string piperExe = Path.Combine(_targetDir, "tools", "piper", "piper.exe");
+                    if (!File.Exists(piperExe))
+                    {
+                        UiLog("");
+                        UiLog("--- Русский голос для голосовых подсказок (Piper + Irina, ~79 МБ) ---");
+                        string vErr;
+                        bool vOk = DownloadVoicePack(_targetDir,
+                            delegate(string msg) { UiLog(msg); },
+                            delegate(int p) { UiProgress(96 + p * 2 / 100); },
+                            out vErr);
+                        if (!vOk) UiLog("Голос не установлен: " + vErr + " (не страшно: если в Windows есть русский голос, программа использует его; иначе голос можно скачать позже в настройках).");
+                    }
+                }
+                catch (Exception ex) { UiLog("Голос не установлен: " + ex.Message); }
                 UiProgress(98);
 
                 // 5) Запуск программы
@@ -348,6 +366,70 @@ namespace DotaAssistantSetup
                 UiLog("ОШИБКА УСТАНОВКИ: " + ex.Message);
             }
             UiFinish(ok, error);
+        }
+
+        /// <summary>Скачивает голосовой пак (Piper + русская модель) из релиза и распаковывает в targetDir\tools.</summary>
+        private static bool DownloadVoicePack(string targetDir, Action<string> log, Action<int> progress, out string error)
+        {
+            error = "";
+            string url = "https://github.com/tinesflori/dota-2-assistant/releases/latest/download/DotaAssistant_voice_ru.zip";
+            string tmpZip = Path.Combine(Path.GetTempPath(), "DotaAssistant_voice_ru_setup.zip");
+            try
+            {
+                if (log != null) log("Скачиваю голосовой пак (~79 МБ, бесплатно, с GitHub)...");
+                if (progress != null) progress(0);
+                using (WebClient wc = new WebClient())
+                {
+                    wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant-Setup";
+                    wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e) { if (progress != null) progress(e.ProgressPercentage); };
+                    wc.DownloadFileAsync(new Uri(url), tmpZip);
+                    while (wc.IsBusy) Thread.Sleep(120);
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "Не удалось скачать голосовой пак: " + ex.Message;
+                return false;
+            }
+            try
+            {
+                if (log != null) log("Распаковываю голосовой пак...");
+                string toolsDir = Path.Combine(targetDir, "tools");
+                Directory.CreateDirectory(toolsDir);
+                using (ZipArchive zip = ZipFile.OpenRead(tmpZip))
+                {
+                    foreach (ZipArchiveEntry entry in zip.Entries)
+                    {
+                        string rel = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                        string dest = Path.Combine(toolsDir, rel);
+                        if (entry.Name.Length == 0) { Directory.CreateDirectory(dest); continue; }
+                        try
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                            using (Stream es = entry.Open())
+                            using (FileStream fs = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None))
+                            {
+                                byte[] buf = new byte[65536];
+                                int n;
+                                while ((n = es.Read(buf, 0, buf.Length)) > 0) fs.Write(buf, 0, n);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                if (progress != null) progress(100);
+                if (log != null) log("Русский голос установлен (Piper + ru_RU-irina-medium).");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "Не удалось распаковать голосовой пак: " + ex.Message;
+                return false;
+            }
+            finally
+            {
+                try { File.Delete(tmpZip); } catch { }
+            }
         }
 
         private void UiLog(string msg)

@@ -1,0 +1,277 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace DotaAssistant
+{
+    public partial class MainForm
+    {
+        // ============================ ТРЕНЕР: СОБЫТИЯ, ТАЙМЕРЫ, АВТОРАЗБОР ПОСЛЕ МАТЧА ============================
+
+        private HashSet<string> _announced = new HashSet<string>();
+        private string _lastEventText = "";
+        private DateTime _lastEventAt = DateTime.MinValue;
+        private bool _wasAlive = true;
+
+        private bool _wasInMatch = false;
+        private string _pendingMatchId = "";
+        private string _pendingAccountId = "";
+        private DateTime _pendingPostMatchAt = DateTime.MinValue;
+        private int _pendingPostMatchTries = 0;
+        private bool _postMatchBusy = false;
+
+        private void ResetCoachForNewMatch()
+        {
+            _announced.Clear();
+            _lastEventText = "";
+            _lastEventAt = DateTime.MinValue;
+            _wasAlive = true;
+        }
+
+        /// <summary>Следующий недостающий предмет по билду (с учётом текущей фазы игры).</summary>
+        private BuildItem FindNextBuildItem(GsiState st)
+        {
+            if (st == null || st.HeroId <= 0 || st.HeroId != _buildHeroId || _buildItems.Count == 0) return null;
+            HashSet<int> owned = new HashSet<int>();
+            foreach (GsiItem it in st.Items) owned.Add(it.Id);
+            int curOrder = st.ClockTime < 8 * 60 ? 1 : (st.ClockTime < 22 * 60 ? 2 : 3);
+            List<BuildItem> cand = new List<BuildItem>();
+            HashSet<int> ids = new HashSet<int>();
+            foreach (BuildItem bi in _buildItems)
+            {
+                if (bi.PhaseOrder == 0 || owned.Contains(bi.ItemId) || !ids.Add(bi.ItemId)) continue;
+                cand.Add(bi);
+            }
+            if (cand.Count == 0) return null;
+            cand.Sort(delegate(BuildItem a, BuildItem b)
+            {
+                int pa = a.PhaseOrder <= curOrder ? 0 : 1;
+                int pb = b.PhaseOrder <= curOrder ? 0 : 1;
+                if (pa != pb) return pa.CompareTo(pb);
+                if (a.PhaseOrder != b.PhaseOrder) return a.PhaseOrder.CompareTo(b.PhaseOrder);
+                return b.Count.CompareTo(a.Count);
+            });
+            return cand[0];
+        }
+
+        /// <summary>Таймеры и события матча: руны, нейтральный предмет, смерть, «хватает золота на предмет».</summary>
+        private void EvaluateCoachEvents(GsiState st)
+        {
+            if (st == null || !st.IsPlaying || st.ClockTime < 0 || st.HeroId <= 0) return;
+            int clock = st.ClockTime;
+
+            // Руны: каждый чётный минутный таймер (2:00, 4:00, ...), напоминание за 30 секунд
+            for (int m = 2; m <= 90; m += 2)
+            {
+                int t = m * 60;
+                if (clock >= t - 30 && clock < t - 5)
+                {
+                    if (_announced.Add("rune_" + m))
+                    {
+                        if (m >= 6) PushCoachEvent("Скоро руна на " + m + ":00 (через " + (t - clock) + " сек) — займи позицию или поставь вард");
+                        else PushCoachEvent("Скоро руна на " + m + ":00 (через " + (t - clock) + " сек)");
+                    }
+                    break;
+                }
+            }
+
+            // Нейтральный предмет: 7:00, 17:00, 27:00, 37:00, ...
+            int[] neutral = new int[] { 7, 17, 27, 37, 47, 57, 67 };
+            foreach (int m in neutral)
+            {
+                int t = m * 60;
+                if (clock >= t && clock < t + 20)
+                {
+                    if (_announced.Add("neutral_" + m))
+                        PushCoachEvent("Нейтральный предмет на " + m + ":00 — не забудь выбрать в тайнике");
+                    break;
+                }
+            }
+
+            // Смерть героя
+            bool alive = st.HeroAlive && !(st.HeroMaxHealth > 0 && st.HeroHealth <= 0);
+            if (!alive && _wasAlive)
+            {
+                if (st.RespawnSeconds > 0)
+                    PushCoachEvent("Ты погиб. Возрождение примерно через " + st.RespawnSeconds + " сек. Посмотри карту и закажи предметы.");
+                else
+                    PushCoachEvent("Ты погиб. Посмотри карту, закажи предметы через курьера и предупреди команду.");
+            }
+            _wasAlive = alive;
+
+            // Хватает золота на следующий предмет по билду
+            BuildItem nextItem = FindNextBuildItem(st);
+            if (nextItem != null && nextItem.Cost > 0 && st.Gold >= nextItem.Cost)
+            {
+                if (_announced.Add("gold_" + nextItem.ItemId))
+                    PushCoachEvent("Хватает золота на " + nextItem.Name + " (" + nextItem.Cost + " зол.) — покупай!");
+            }
+        }
+
+        private void CoachOnItemPurchased(int itemId, int clock)
+        {
+            if (clock < 0) return;
+            BuildItem bi = null;
+            foreach (BuildItem x in _buildItems)
+            {
+                if (x.ItemId == itemId && x.PhaseOrder > 0 && x.TargetMin > 0)
+                {
+                    if (bi == null || x.Count > bi.Count) bi = x;
+                }
+            }
+            if (bi == null) return;
+            double actualMin = clock / 60.0;
+            double diff = actualMin - bi.TargetMin;
+            if (diff >= 2.0)
+                PushCoachEvent(bi.Name + " куплен на " + FmtClock(clock) + " — позже ориентира (" + bi.TargetLabel + ") на " + ((int)Math.Round(diff)) + " мин");
+            else if (diff <= -2.0)
+                PushCoachEvent(bi.Name + " куплен на " + FmtClock(clock) + " — раньше ориентира (" + bi.TargetLabel + ")");
+        }
+
+        private void PushCoachEvent(string text)
+        {
+            _lastEventText = text;
+            _lastEventAt = DateTime.Now;
+            if (_settings.VoiceEnabled && !_demo)
+            {
+                try { VoiceService.Speak(text); } catch { }
+            }
+            if (_overlay != null && _overlay.Visible) TryUpdateOverlay(LiveState());
+            try { SetFoot("Тренер: " + text); } catch { }
+        }
+
+        // ----- авторазбор после матча -----
+
+        private void OnMatchEnded(GsiState st)
+        {
+            string mid = _pendingMatchId;
+            if (_demo || mid == "demo") return;
+            _pendingPostMatchAt = DateTime.Now.AddSeconds(120);
+            _pendingPostMatchTries = 0;
+            SetFoot("Матч завершён — через ~2 минуты подгружу разбор с OpenDota");
+            if (_tray != null && _settings.TrayNotifications)
+            {
+                try { _tray.ShowBalloonTip(5000, "Dota 2 Помощник", "Матч завершён. Через ~2 минуты пришлю разбор с OpenDota.", ToolTipIcon.Info); } catch { }
+            }
+        }
+
+        private void CheckPendingPostMatch()
+        {
+            if (_pendingPostMatchAt == DateTime.MinValue || DateTime.Now < _pendingPostMatchAt) return;
+            if (_postMatchBusy) return;
+            _postMatchBusy = true;
+            long acc = 0;
+            long.TryParse(_pendingAccountId, out acc);
+            if (acc <= 0) acc = OpenDota.DetectAccountId();
+            string wantMatch = _pendingMatchId;
+            DateTime startedAt = DateTime.Now;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string err = "";
+                List<MatchInfo> list = new List<MatchInfo>();
+                if (acc > 0) list = OpenDota.GetRecentMatches(acc, out err);
+                MatchInfo found = null;
+                if (list != null && list.Count > 0)
+                {
+                    foreach (MatchInfo m in list)
+                    {
+                        if (!string.IsNullOrEmpty(wantMatch) && m.MatchId.ToString(CultureInfo.InvariantCulture) == wantMatch) { found = m; break; }
+                    }
+                    if (found == null && string.IsNullOrEmpty(wantMatch))
+                    {
+                        // если GSI не дал matchid — берём самый свежий матч, начавшийся недавно
+                        if ((DateTime.Now - list[0].StartLocal).TotalHours < 6) found = list[0];
+                    }
+                }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        _postMatchBusy = false;
+                        if (found != null)
+                        {
+                            _pendingPostMatchAt = DateTime.MinValue;
+                            _pendingMatchId = "";
+                            ApplyPostMatchResult(found, list, acc);
+                        }
+                        else
+                        {
+                            _pendingPostMatchTries++;
+                            if (_pendingPostMatchTries >= 6)
+                            {
+                                _pendingPostMatchAt = DateTime.MinValue;
+                                SetFoot("Не удалось получить разбор матча с OpenDota — открой вкладку «Разбор матчей» вручную");
+                            }
+                            else _pendingPostMatchAt = DateTime.Now.AddSeconds(30);
+                        }
+                    });
+                }
+                catch { _postMatchBusy = false; }
+            });
+        }
+
+        private void ApplyPostMatchResult(MatchInfo m, List<MatchInfo> list, long acc)
+        {
+            try { ApplyMatchesToUi(list, acc, m.MatchId); } catch { }
+            string analysis = OpenDota.AnalyzeMatch(m);
+            string fileName = Path.Combine(AppPaths.ReportsDir, "postmatch_" + m.MatchId.ToString(CultureInfo.InvariantCulture) + ".txt");
+            try { File.WriteAllText(fileName, "Dota 2 Помощник — разбор матча\r\n\r\n" + analysis, new UTF8Encoding(false)); } catch { }
+
+            string hero = m.HeroName;
+            string result = m.Win ? "победа" : "поражение";
+            SetStatus("✅ Разбор матча готов", hero + " · " + result + " · K/D/A " + m.Kills + "/" + m.Deaths + "/" + m.Assists + " · GPM " + m.Gpm);
+            if (_tray != null && _settings.TrayNotifications)
+            {
+                try
+                {
+                    _tray.ShowBalloonTip(7000, "Dota 2 Помощник — разбор матча",
+                        hero + " · " + (m.Win ? "Победа" : "Поражение") + " · KDA " + m.Kills + "/" + m.Deaths + "/" + m.Assists + " · GPM " + m.Gpm +
+                        "\r\nПодробный разбор — на вкладке «Разбор матчей».", ToolTipIcon.Info);
+                }
+                catch { }
+            }
+
+            // если ИИ подключён — сразу просим короткий разбор матча
+            if (!AiClient.IsConfigured(_settings)) return;
+            AppSettings snapshot = _settings;
+            List<MatchInfo> one = new List<MatchInfo>();
+            one.Add(m);
+            string prompt = OpenDota.BuildMatchesPrompt(one, 1) + "\n\nЛокальный разбор статистики этого матча:\n" + analysis +
+                "\n\nЭто матч, который только что закончился. Дай короткий разбор: 3 главные ошибки и 2–3 совета на следующий матч. Пиши по-русски, без markdown-разметки.";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string res = null;
+                string err = null;
+                try { res = AiClient.Chat(snapshot, prompt, null); }
+                catch (Exception ex) { err = ex.Message; }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (err != null)
+                        {
+                            try { txtMatchAnalysis.AppendText("\r\n\r\n================ ИИ НЕ ОТВЕТИЛ ================\r\n" + ToCrlf(AiClient.Truncate(err, 300)) + "\r\n"); } catch { }
+                            return;
+                        }
+                        string clean = CleanAiText(res);
+                        try
+                        {
+                            txtMatchAnalysis.AppendText("\r\n\r\n================ ОТВЕТ ИИ (авторазбор матча) ================\r\n" + ToCrlf(clean) + "\r\n");
+                            File.AppendAllText(fileName, "\r\n\r\n================ ОТВЕТ ИИ ================\r\n" + clean + "\r\n", new UTF8Encoding(false));
+                        }
+                        catch { }
+                        if (_tray != null && _settings.TrayNotifications)
+                        {
+                            try { _tray.ShowBalloonTip(7000, "Dota 2 Помощник — ИИ разобрал матч", hero + ": советы ИИ готовы.\r\nОткрой вкладку «Разбор матчей».", ToolTipIcon.Info); } catch { }
+                        }
+                    });
+                }
+                catch { }
+            });
+        }
+    }
+}

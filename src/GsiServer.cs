@@ -29,6 +29,9 @@ namespace DotaAssistant
         public long Sequence;
         public int AppId;
         public string PlayerName = "";
+        public string AccountId = "";
+        public bool HeroAlive = true;
+        public int RespawnSeconds = 0;
         public string Activity = "";
         public string TeamName = "";
         public string GameState = "";
@@ -293,6 +296,7 @@ namespace DotaAssistant
             if (player != null)
             {
                 st.PlayerName = S(player, "name");
+                st.AccountId = S(player, "accountid");
                 st.Activity = S(player, "activity");
                 st.TeamName = S(player, "team_name");
                 st.Kills = I(player, "kills");
@@ -310,6 +314,8 @@ namespace DotaAssistant
             {
                 st.HeroId = I(hero, "id");
                 st.HeroNpcName = S(hero, "name");
+                if (hero.ContainsKey("alive")) st.HeroAlive = B(hero, "alive");
+                st.RespawnSeconds = I(hero, "respawn_seconds");
                 st.HeroLevel = I(hero, "level");
                 st.HeroHealth = I(hero, "health");
                 st.HeroMaxHealth = I(hero, "max_health");

@@ -20,6 +20,7 @@ namespace DotaAssistant
 
         private Panel pnlAccent;
         private Label lblTitle;
+        private Label lblEvent;
         private Label lblStats;
         private Label lblNext;
         private Label lblTips;
@@ -35,7 +36,7 @@ namespace DotaAssistant
             StartPosition = FormStartPosition.Manual;
             BackColor = Color.FromArgb(16, 20, 30);
             Opacity = 0.86;
-            Size = new Size(452, 362);
+            Size = new Size(452, 386);
             Font = new Font("Segoe UI", 9.5f);
             AutoScaleMode = AutoScaleMode.None;
 
@@ -52,9 +53,10 @@ namespace DotaAssistant
             TableLayoutPanel t = new TableLayoutPanel();
             t.Dock = DockStyle.Fill;
             t.ColumnCount = 1;
-            t.RowCount = 6;
+            t.RowCount = 7;
             t.BackColor = Color.FromArgb(16, 20, 30);
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -68,8 +70,18 @@ namespace DotaAssistant
             lblTitle.Font = new Font("Segoe UI", 12.5f, FontStyle.Bold);
             lblTitle.ForeColor = Color.White;
             lblTitle.TextAlign = ContentAlignment.MiddleLeft;
-            lblTitle.Margin = new Padding(0, 6, 0, 0);
+            lblTitle.Margin = new Padding(0, 4, 0, 0);
             lblTitle.Text = "Dota 2 Помощник";
+
+            lblEvent = new Label();
+            lblEvent.Dock = DockStyle.Fill;
+            lblEvent.AutoSize = false;
+            lblEvent.AutoEllipsis = true;
+            lblEvent.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            lblEvent.ForeColor = Color.FromArgb(255, 196, 84);
+            lblEvent.TextAlign = ContentAlignment.MiddleLeft;
+            lblEvent.Margin = new Padding(0);
+            lblEvent.Text = "";
 
             lblStats = new Label();
             lblStats.Dock = DockStyle.Fill;
@@ -117,11 +129,12 @@ namespace DotaAssistant
             lblAi.Text = "";
 
             t.Controls.Add(lblTitle, 0, 0);
-            t.Controls.Add(lblStats, 0, 1);
-            t.Controls.Add(lblNext, 0, 2);
-            t.Controls.Add(lblTips, 0, 3);
-            t.Controls.Add(lblAiTitle, 0, 4);
-            t.Controls.Add(lblAi, 0, 5);
+            t.Controls.Add(lblEvent, 0, 1);
+            t.Controls.Add(lblStats, 0, 2);
+            t.Controls.Add(lblNext, 0, 3);
+            t.Controls.Add(lblTips, 0, 4);
+            t.Controls.Add(lblAiTitle, 0, 5);
+            t.Controls.Add(lblAi, 0, 6);
 
             root.Controls.Add(t);
             root.Controls.Add(pnlAccent);
@@ -140,9 +153,10 @@ namespace DotaAssistant
             }
         }
 
-        public void SetContent(string title, string stats, string next, string tips, Color accent, string aiText)
+        public void SetContent(string title, string eventText, string stats, string next, string tips, Color accent, string aiText)
         {
             lblTitle.Text = title ?? "";
+            lblEvent.Text = eventText ?? "";
             lblStats.Text = stats ?? "";
             lblNext.Text = next ?? "";
             lblTips.Text = tips ?? "";
