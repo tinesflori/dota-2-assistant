@@ -141,8 +141,8 @@ namespace DotaAssistant
             sb.AppendLine("    \"uri\"       \"http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + "/\"");
             sb.AppendLine("    \"timeout\"   \"5.0\"");
             sb.AppendLine("    \"buffer\"    \"0.1\"");
-            sb.AppendLine("    \"throttle\"  \"0.5\"");
-            sb.AppendLine("    \"heartbeat\" \"10.0\"");
+            sb.AppendLine("    \"throttle\"  \"0.2\"");
+            sb.AppendLine("    \"heartbeat\" \"5.0\"");
             sb.AppendLine("    \"data\"");
             sb.AppendLine("    {");
             sb.AppendLine("        \"provider\"      \"1\"");

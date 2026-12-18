@@ -396,7 +396,7 @@ namespace DotaAssistant
             });
         }
 
-        /// <summary>Автоматически создаёт конфиг GSI в папке Dota 2, если его ещё нет.</summary>
+        /// <summary>Создаёт конфиг GSI в папке Dota 2, если его нет, или обновляет устаревший (быстрый throttle/heartbeat).</summary>
         private bool EnsureGsiConfigInstalled()
         {
             try
@@ -405,9 +405,16 @@ namespace DotaAssistant
                 if (dota.Length == 0) return false;
                 string dir = Path.Combine(dota, "game", "dota", "cfg", "gamestate_integration");
                 string file = Path.Combine(dir, "gamestate_integration_dotaassistant.cfg");
-                if (File.Exists(file)) return false;
+                string desired = GsiServer.BuildConfig(GsiServer.DefaultPort);
+                if (File.Exists(file))
+                {
+                    string cur = File.ReadAllText(file, Encoding.UTF8);
+                    if (string.Equals(cur.Replace("\r\n", "\n").Trim(), desired.Replace("\r\n", "\n").Trim(), StringComparison.Ordinal)) return false;
+                    File.WriteAllText(file, desired, new UTF8Encoding(false));
+                    return true; // обновлён — нужен перезапуск Dota 2
+                }
                 Directory.CreateDirectory(dir);
-                File.WriteAllText(file, GsiServer.BuildConfig(GsiServer.DefaultPort), new UTF8Encoding(false));
+                File.WriteAllText(file, desired, new UTF8Encoding(false));
                 return true;
             }
             catch { return false; }

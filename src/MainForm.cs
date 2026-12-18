@@ -109,6 +109,12 @@ namespace DotaAssistant
         private string _screenAiText = "";
         private bool _screenAiBusy = false;
         private DateTime _screenAiAskedAt = DateTime.MinValue;
+        private int _lastNextItemId = -1;
+        private DateTime _overlayAiRefreshDue = DateTime.MinValue;
+        private ImageList _invIcons;
+        private ImageList _buildIcons;
+        private Dictionary<string, int> _invIconMap = new Dictionary<string, int>();
+        private Dictionary<string, int> _buildIconMap = new Dictionary<string, int>();
         private Dictionary<int, double> _itemTimes = new Dictionary<int, double>();
         private HashSet<int> _knownItems = new HashSet<int>();
         private bool _baselinePending = true;
@@ -240,7 +246,7 @@ namespace DotaAssistant
                 CheckAiAsync(false);
                 if (EnsureGsiConfigInstalled() && _tray != null)
                 {
-                    try { _tray.ShowBalloonTip(8000, "Dota 2 Помощник", "Связь с Dota 2 настроена автоматически. Если игра уже запущена — перезапустите её, чтобы герой и предметы определялись.", ToolTipIcon.Info); } catch { }
+                    try { _tray.ShowBalloonTip(8000, "Dota 2 Помощник", "Связь с Dota 2 настроена или обновлена. Если игра уже запущена — перезапустите её, чтобы герой, предметы и покупки обновлялись мгновенно.", ToolTipIcon.Info); } catch { }
                 }
                 PromptAiIfNeeded();
                 if (_settings.OverlayEnabled) ShowOverlay();
@@ -2112,6 +2118,9 @@ namespace DotaAssistant
                     _knownItems.Add(it.Id);
                     _itemTimes[it.Id] = st.ClockTime;
                     try { CoachOnItemPurchased(it.Id, st.ClockTime); } catch { }
+                    // купил предмет — сразу обновляем оверлей и совет ИИ, не дожидаясь таймера
+                    ScheduleOverlayAiRefresh(2);
+                    if (_overlay != null && _overlay.Visible) TryUpdateOverlay(st);
                 }
             }
         }
@@ -2180,9 +2189,12 @@ namespace DotaAssistant
                 ListViewItem li = new ListViewItem(it.Slot);
                 li.SubItems.Add(name + qty);
                 li.SubItems.Add(info != null && info.Cost > 0 ? info.Cost.ToString() : "—");
+                string iconKey = info != null && !string.IsNullOrEmpty(info.Key) ? info.Key : it.Key;
+                li.Tag = iconKey;
                 lvInventory.Items.Add(li);
             }
             lvInventory.EndUpdate();
+            ApplyInventoryIcons();
         }
 
         private void UpdateBuildOwnership(GsiState st)
@@ -2359,6 +2371,7 @@ namespace DotaAssistant
                 lvBuild.Items.Add(li);
             }
             lvBuild.EndUpdate();
+            ApplyBuildIcons();
         }
 
         private void LoadBuild(int heroId, bool forceRefresh)
@@ -2711,9 +2724,27 @@ namespace DotaAssistant
             AskOverlayAi();
         }
 
+        private void ScheduleOverlayAiRefresh(int seconds)
+        {
+            _overlayAiRefreshDue = DateTime.Now.AddSeconds(seconds);
+        }
+
         private void OverlayAutoAiTick(GsiState st)
         {
             if (st == null || !st.InGame) return;
+            // событие (куплен предмет / сменилась цель) — обновляем совет ИИ сразу, не дожидаясь таймера
+            if (_overlayAiRefreshDue != DateTime.MinValue)
+            {
+                if (DateTime.Now < _overlayAiRefreshDue) return;
+                if (_overlayAiBusy) return;
+                _overlayAiRefreshDue = DateTime.MinValue;
+                if (AiClient.IsConfigured(_settings))
+                {
+                    _overlayAiAskedAt = DateTime.Now;
+                    AskOverlayAi();
+                    return;
+                }
+            }
             if (!_settings.OverlayAutoAi || !AiClient.IsConfigured(_settings)) return;
             if (_overlayAiBusy) return;
             if ((DateTime.Now - _overlayAiAskedAt).TotalSeconds < 45) return;
@@ -2726,6 +2757,108 @@ namespace DotaAssistant
             {
                 UpdateOverlayContent(st);
                 if (_overlay != null) _overlay.KeepOnTop();
+                // если следующая цель по сборке изменилась (купил предмет) — сразу обновляем ИИ-совет
+                if (st != null && st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0)
+                {
+                    BuildItem ni = FindNextBuildItem(st);
+                    int nid = ni != null ? ni.ItemId : 0;
+                    if (nid != _lastNextItemId)
+                    {
+                        _lastNextItemId = nid;
+                        ScheduleOverlayAiRefresh(2);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        // ----- иконки предметов в списках и оверлее -----
+
+        private static void EnsureImageList(ref ImageList il, int w, int h)
+        {
+            if (il == null)
+            {
+                il = new ImageList();
+                il.ImageSize = new Size(w, h);
+                il.ColorDepth = ColorDepth.Depth32Bit;
+            }
+        }
+
+        private int GetOrAddIcon(ImageList il, Dictionary<string, int> map, string key)
+        {
+            if (string.IsNullOrEmpty(key)) return -1;
+            int idx;
+            if (map.TryGetValue(key, out idx)) return idx;
+            Image img = ItemImages.GetCached(key);
+            if (img == null)
+            {
+                ItemImages.EnsureAsync(key, OnItemIconReady);
+                return -1;
+            }
+            try
+            {
+                using (Bitmap copy = new Bitmap(img))
+                {
+                    il.Images.Add(key, copy);
+                }
+                idx = il.Images.Count - 1;
+                map[key] = idx;
+            }
+            catch { idx = -1; }
+            finally { try { img.Dispose(); } catch { } }
+            return idx;
+        }
+
+        private void OnItemIconReady(string key)
+        {
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    try { ApplyBuildIcons(); } catch { }
+                    try { ApplyInventoryIcons(); } catch { }
+                    if (_overlay != null && _overlay.Visible) TryUpdateOverlay(LiveState());
+                });
+            }
+            catch { }
+        }
+
+        private void ApplyBuildIcons()
+        {
+            try
+            {
+                EnsureImageList(ref _buildIcons, 26, 20);
+                if (lvBuild.SmallImageList != _buildIcons) lvBuild.SmallImageList = _buildIcons;
+                foreach (ListViewItem it in lvBuild.Items)
+                {
+                    BuildItem bi = it.Tag as BuildItem;
+                    if (bi == null) continue;
+                    string key = bi.Key;
+                    if (string.IsNullOrEmpty(key))
+                    {
+                        ItemInfo info = OpenDota.FindItem(bi.ItemId);
+                        if (info != null) key = info.Key;
+                    }
+                    int idx = GetOrAddIcon(_buildIcons, _buildIconMap, key);
+                    if (idx >= 0 && it.ImageIndex != idx) it.ImageIndex = idx;
+                }
+            }
+            catch { }
+        }
+
+        private void ApplyInventoryIcons()
+        {
+            try
+            {
+                EnsureImageList(ref _invIcons, 26, 20);
+                if (lvInventory.SmallImageList != _invIcons) lvInventory.SmallImageList = _invIcons;
+                foreach (ListViewItem it in lvInventory.Items)
+                {
+                    string key = it.Tag as string;
+                    if (string.IsNullOrEmpty(key)) continue;
+                    int idx = GetOrAddIcon(_invIcons, _invIconMap, key);
+                    if (idx >= 0 && it.ImageIndex != idx) it.ImageIndex = idx;
+                }
             }
             catch { }
         }
@@ -2784,6 +2917,7 @@ namespace DotaAssistant
             string stats = "Ожидание данных из игры... Подключи GSI и зайди в матч.";
             string next = "";
             string componentsText = "";
+            string nextIconKey = "";
             string tips = "• Смотри на миникарту каждые 3–5 секунд\r\n• Не ходи в туман без вардов\r\n• После драки забирай волну или лагерь";
             Color accent = Color.FromArgb(90, 110, 150);
 
@@ -2819,8 +2953,12 @@ namespace DotaAssistant
                     }
                     if (nextItem != null)
                     {
+                        nextIconKey = nextItem.Key;
+                        ItemImages.EnsureAsync(nextItem.Key, OnItemIconReady);
                         List<ItemInfo> missLeaves;
                         componentsText = BuildComponentsText(st, nextItem, out missLeaves);
+                        foreach (ItemInfo ci in missLeaves)
+                            if (ci != null && !string.IsNullOrEmpty(ci.Key)) ItemImages.EnsureAsync(ci.Key, OnItemIconReady);
                     }
 
                     List<string> t = new List<string>();
@@ -2857,6 +2995,7 @@ namespace DotaAssistant
             }
             string evText = (DateTime.Now - _lastEventAt).TotalSeconds <= 10 ? _lastEventText : "";
             _overlay.SetContent(title, evText, stats, next, componentsText, tips, accent, _overlayAiText, _screenAiText);
+            _overlay.SetNextIcon(nextIconKey);
         }
 
         // ============================ НАСТРОЙКИ И СЕРВИС ============================

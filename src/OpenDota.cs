@@ -50,6 +50,7 @@ namespace DotaAssistant
         public string Name { get; set; }
         public int Cost { get; set; }
         public string[] Components { get; set; }
+        public string Img { get; set; }
     }
 
     public class BuildItem
@@ -629,7 +630,7 @@ namespace DotaAssistant
                     {
                         if (x != null && string.Equals(x.Key, "power_treads", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (x.Components == null) loaded = null;
+                            if (x.Components == null || x.Img == null) loaded = null;
                             break;
                         }
                     }
@@ -663,6 +664,7 @@ namespace DotaAssistant
                                     foreach (object c in (object[])co) if (c != null) comps.Add(c.ToString());
                                 }
                                 info.Components = comps.ToArray();
+                                info.Img = it.TryGetValue("img", out o) && o != null ? o.ToString() : "";
                                 if (info.Id > 0 && info.Name.Length > 0) loaded.Add(info);
                             }
                             try { File.WriteAllText(AppPaths.ItemsCacheFile, ser.Serialize(loaded), new UTF8Encoding(false)); } catch { }

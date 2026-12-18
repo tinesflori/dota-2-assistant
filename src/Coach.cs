@@ -32,6 +32,8 @@ namespace DotaAssistant
             _wasAlive = true;
             _screenAiText = "";
             _screenAiAskedAt = DateTime.MinValue;
+            _lastNextItemId = -1;
+            _overlayAiRefreshDue = DateTime.MinValue;
             _enemyHeroIds.Clear();
             _matchups.Clear();
             _matchupsHeroId = 0;

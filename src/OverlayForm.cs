@@ -19,8 +19,8 @@ namespace DotaAssistant
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOACTIVATE = 0x0010;
 
-        private const int FULL_HEIGHT = 466;
-        private const int BUILD_HEIGHT = 166;
+        private const int FULL_HEIGHT = 468;
+        private const int BUILD_HEIGHT = 168;
         private const int ROW_STATS = 2;
         private const int ROW_TIPS = 5;
         private const int ROW_AI_TITLE = 6;
@@ -40,6 +40,8 @@ namespace DotaAssistant
         private Label lblAi;
         private Label lblScreenAiTitle;
         private Label lblScreenAi;
+        private PictureBox picNext;
+        private Image _nextImg = null;
         private bool _buildOnly = false;
 
         public OverlayForm()
@@ -73,7 +75,7 @@ namespace DotaAssistant
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));   // 0 title
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));   // 1 event
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));   // 2 stats
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));   // 3 next (goal)
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));   // 3 next (goal + icon)
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));   // 4 components
             table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));   // 5 tips
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));   // 6 ai title
@@ -113,10 +115,30 @@ namespace DotaAssistant
             lblScreenAi = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(225, 232, 245), ContentAlignment.TopLeft);
             lblScreenAi.Text = "";
 
+            // строка цели покупки: иконка предмета + текст
+            TableLayoutPanel pNextRow = new TableLayoutPanel();
+            pNextRow.Dock = DockStyle.Fill;
+            pNextRow.ColumnCount = 2;
+            pNextRow.RowCount = 1;
+            pNextRow.BackColor = Color.Transparent;
+            pNextRow.Margin = new Padding(0);
+            pNextRow.Padding = new Padding(0);
+            pNextRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 56));
+            pNextRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            pNextRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            picNext = new PictureBox();
+            picNext.Dock = DockStyle.Fill;
+            picNext.SizeMode = PictureBoxSizeMode.Zoom;
+            picNext.BackColor = Color.Transparent;
+            picNext.Margin = new Padding(0, 3, 8, 3);
+            picNext.Visible = false;
+            pNextRow.Controls.Add(picNext, 0, 0);
+            pNextRow.Controls.Add(lblNext, 1, 0);
+
             table.Controls.Add(lblTitle, 0, 0);
             table.Controls.Add(lblEvent, 0, 1);
             table.Controls.Add(lblStats, 0, 2);
-            table.Controls.Add(lblNext, 0, 3);
+            table.Controls.Add(pNextRow, 0, 3);
             table.Controls.Add(lblComponents, 0, 4);
             table.Controls.Add(lblTips, 0, 5);
             table.Controls.Add(lblAiTitle, 0, 6);
@@ -187,6 +209,25 @@ namespace DotaAssistant
             lblAi.Text = !string.IsNullOrEmpty(aiText) ? aiText : "Пока нет совета ИИ. Нажми Ctrl+Shift+A во время игры — ИИ подскажет, что делать прямо сейчас.";
             lblScreenAi.Text = !string.IsNullOrEmpty(screenAiText) ? screenAiText : "Нажми Ctrl+Shift+Q — ИИ посмотрит на экран игры и подскажет, что происходит и что делать.";
             pnlAccent.BackColor = accent;
+        }
+
+        /// <summary>Показывает иконку следующего предмета (из кэша cache\items_img). Пустой ключ — скрыть иконку.</summary>
+        public void SetNextIcon(string key)
+        {
+            try
+            {
+                Image img = string.IsNullOrEmpty(key) ? null : ItemImages.GetCached(key);
+                if (_nextImg != null)
+                {
+                    picNext.Image = null;
+                    _nextImg.Dispose();
+                    _nextImg = null;
+                }
+                _nextImg = img;
+                picNext.Image = img;
+                picNext.Visible = img != null;
+            }
+            catch { }
         }
 
         public void SetCorner(string corner, Rectangle screen)
