@@ -152,6 +152,7 @@ namespace DotaAssistant
 
         // оверлей поверх игры
         private OverlayForm _overlay = null;
+        private OverlayBarForm _overlayBar = null;
         private string _overlayAiText = "";
         private bool _overlayAiBusy = false;
         private DateTime _overlayAiAskedAt = DateTime.MinValue;
@@ -1222,6 +1223,7 @@ namespace DotaAssistant
             try { _timer.Stop(); _timer.Dispose(); } catch { }
             try { if (_liveTimer != null) { _liveTimer.Stop(); _liveTimer.Dispose(); } } catch { }
             try { if (_gsi != null) _gsi.Stop(); } catch { }
+            try { if (_overlayBar != null) { _overlayBar.Close(); _overlayBar.Dispose(); _overlayBar = null; } } catch { }
             try { if (_overlay != null) { _overlay.Close(); _overlay.Dispose(); _overlay = null; } } catch { }
             try { if (_hotkeyOk) UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
             try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
@@ -2711,11 +2713,20 @@ namespace DotaAssistant
                     _overlay.DoneClicked += delegate { OnOverlayDone(); };
                     _overlay.MovedByUser += delegate { SaveOverlayCustomPosition(); };
                 }
+                if (_overlayBar == null)
+                {
+                    _overlayBar = new OverlayBarForm();
+                    _overlayBar.BuyClicked += delegate { OnOverlayBuyNext(); };
+                    _overlayBar.ScaleStep += delegate(int delta) { OnBarScaleStep(delta); };
+                    _overlayBar.DragBy += delegate(int dx, int dy) { OnBarDragBy(dx, dy); };
+                    _overlayBar.DragEnd += delegate { OnBarDragEnd(); };
+                }
                 _settings.OverlayEnabled = true;
                 ApplyOverlaySettings();
                 if (!_overlay.Visible) _overlay.Show();
                 ApplyOverlaySettings();
                 _overlay.KeepOnTop();
+                if (_overlayBar != null && _overlayBar.Visible) _overlayBar.KeepOnTop();
                 UpdateOverlayButtons();
                 SetFoot("Оверлей включён · Ctrl+Shift+O — вкл/выкл · Ctrl+Shift+E — настройка · Ctrl+Shift+A — спросить ИИ");
             }
@@ -2750,6 +2761,68 @@ namespace DotaAssistant
                     _overlay.SetCorner(_settings.OverlayPosition, scr);
                 }
                 if (_overlay.Visible) UpdateOverlayContent(LiveState());
+                UpdateOverlayBarLayout();
+            }
+            catch { }
+        }
+
+        /// <summary>Панель кнопок под оверлеем: показывается во время матча, следует за окном оверлея и его масштабом.</summary>
+        private void UpdateOverlayBarLayout()
+        {
+            try
+            {
+                if (_overlayBar == null || _overlay == null) return;
+                bool show = _overlay.Visible && _settings.OverlayShowBar && !_overlay.IsInteractive;
+                if (!show)
+                {
+                    if (_overlayBar.Visible) _overlayBar.Hide();
+                    return;
+                }
+                _overlayBar.Width = _overlay.Width;
+                _overlayBar.ApplyLook(_settings.OverlayScale / 100f, _settings.OverlayOpacity);
+                _overlayBar.Location = new Point(_overlay.Left, _overlay.Top + _overlay.Height);
+                if (!_overlayBar.Visible) _overlayBar.Show();
+                _overlayBar.KeepOnTop();
+            }
+            catch { }
+        }
+
+        private void OnBarScaleStep(int delta)
+        {
+            int nv = Math.Max(75, Math.Min(150, _settings.OverlayScale + delta));
+            if (nv == _settings.OverlayScale) return;
+            _settings.OverlayScale = nv;
+            _settings.Save();
+            ApplyOverlaySettings();
+            SetFoot("Масштаб оверлея: " + nv + "%");
+        }
+
+        private void OnBarDragBy(int dx, int dy)
+        {
+            try
+            {
+                if (_overlay == null) return;
+                Point np = new Point(_overlay.Left + dx, _overlay.Top + dy);
+                _overlay.Location = np;
+                if (_overlayBar != null && _overlayBar.Visible)
+                    _overlayBar.Location = new Point(np.X, np.Y + _overlay.Height);
+            }
+            catch { }
+        }
+
+        private void OnBarDragEnd()
+        {
+            try
+            {
+                if (_overlay == null) return;
+                _settings.OverlayUseCustomPos = true;
+                _settings.OverlayLeft = _overlay.Location.X;
+                _settings.OverlayTop = _overlay.Location.Y;
+                _settings.Save();
+                ApplyOverlaySettings();
+                if (_overlay != null) { _overlay.KeepOnTop(); }
+                if (_overlayBar != null && _overlayBar.Visible) _overlayBar.KeepOnTop();
+                SetFoot("Оверлей перемещён · позиция сохранена");
             }
             catch { }
         }
@@ -2761,6 +2834,7 @@ namespace DotaAssistant
             if (_overlay == null) return;
             bool on = !_overlay.IsInteractive;
             _overlay.SetInteractive(on);
+            UpdateOverlayBarLayout();
             if (on)
             {
                 _overlay.KeepOnTop();
@@ -2798,8 +2872,9 @@ namespace DotaAssistant
             {
                 _overlay.SetInteractive(false);
                 SaveOverlayCustomPosition();
+                UpdateOverlayBarLayout();
                 _overlay.KeepOnTop();
-                SetFoot("Оверлей снова прозрачен для кликов · Ctrl+Shift+E — настройка");
+                SetFoot("Оверлей снова прозрачен для кликов · панель кнопок под оверлеем активна");
             }
         }
 
@@ -2820,6 +2895,7 @@ namespace DotaAssistant
         private void HideOverlay()
         {
             try { if (_overlay != null) _overlay.Hide(); } catch { }
+            try { if (_overlayBar != null && _overlayBar.Visible) _overlayBar.Hide(); } catch { }
             _settings.OverlayEnabled = false;
             UpdateOverlayButtons();
             SetFoot("Оверлей выключен · Ctrl+Shift+O — включить");
@@ -2887,6 +2963,13 @@ namespace DotaAssistant
             {
                 UpdateOverlayContent(st);
                 if (_overlay != null) _overlay.KeepOnTop();
+                if (_overlayBar != null && _overlayBar.Visible && _overlay != null)
+                {
+                    Point want = new Point(_overlay.Left, _overlay.Top + _overlay.Height);
+                    if (_overlayBar.Location != want) _overlayBar.Location = want;
+                    if (_overlayBar.Width != _overlay.Width) _overlayBar.Width = _overlay.Width;
+                    _overlayBar.KeepOnTop();
+                }
                 // если следующая цель по сборке изменилась (купил предмет) — сразу обновляем ИИ-совет
                 if (st != null && st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0)
                 {
@@ -3129,6 +3212,7 @@ namespace DotaAssistant
             _overlay.SetContent(title, evText, stats, next, componentsText, tips, accent, _overlayAiText, _screenAiText);
             _overlay.SetNextIcon(nextIconKey);
             _overlay.SetBuyText(nextItemName);
+            if (_overlayBar != null) _overlayBar.SetBuyText(nextItemName);
         }
 
         // ============================ НАСТРОЙКИ И СЕРВИС ============================

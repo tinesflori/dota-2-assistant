@@ -32,6 +32,7 @@ namespace DotaAssistant
         public bool OverlayUseCustomPos { get; set; }
         public int OverlayLeft { get; set; }
         public int OverlayTop { get; set; }
+        public bool OverlayShowBar { get; set; }
 
         public AppSettings()
         {
@@ -66,6 +67,7 @@ namespace DotaAssistant
             OverlayUseCustomPos = false;
             OverlayLeft = 0;
             OverlayTop = 0;
+            OverlayShowBar = true;
         }
 
         public static AppSettings Load()

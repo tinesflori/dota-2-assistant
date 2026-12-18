@@ -26,6 +26,7 @@ namespace DotaAssistant
         private CheckBox chkOverlayTips;
         private CheckBox chkOverlayAiBlock;
         private CheckBox chkOverlayScrBlock;
+        private CheckBox chkOverlayBar;
         private CheckBox chkVoice;
         private Label lblVoiceStatus;
 
@@ -36,7 +37,7 @@ namespace DotaAssistant
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(620, 1000);
+            ClientSize = new Size(620, 1028);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(245, 246, 250);
 
@@ -122,6 +123,8 @@ namespace DotaAssistant
             t.Controls.Add(flpOvBlocks, 0, t.RowCount);
             t.SetColumnSpan(flpOvBlocks, 2);
             t.RowCount++;
+            chkOverlayBar = AddCheck(t, "Панель кнопок под оверлеем во время матча (✅ Я купил, ↔ Двигать, − / + масштаб)", s.OverlayShowBar);
+            chkOverlayBar.Font = new Font("Segoe UI", 8.5f);
             t.Controls.Add(MakeLabel("Положение оверлея на экране:"), 0, t.RowCount);
             cboOverlayPos = new ComboBox();
             cboOverlayPos.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -353,6 +356,7 @@ namespace DotaAssistant
             s.OverlayShowTips = chkOverlayTips.Checked;
             s.OverlayShowAi = chkOverlayAiBlock.Checked;
             s.OverlayShowScreenAi = chkOverlayScrBlock.Checked;
+            s.OverlayShowBar = chkOverlayBar.Checked;
         }
 
         private static int PosToIndex(string pos)
