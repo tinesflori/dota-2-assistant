@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace DotaAssistant
+{
+    public class SettingsForm : Form
+    {
+        private NumericUpDown nudInterval;
+        private NumericUpDown nudCooldown;
+        private CheckBox chkOnlyDota;
+        private CheckBox chkSound;
+        private CheckBox chkTray;
+        private TextBox txtBaseUrl;
+        private TextBox txtModel;
+        private TextBox txtKey;
+        private CheckBox chkShowKey;
+        private CheckBox chkOverlayAutoAi;
+        private ComboBox cboOverlayPos;
+
+        public SettingsForm(AppSettings s)
+        {
+            Text = "Настройки — Dota 2 Помощник";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(620, 715);
+            Font = new Font("Segoe UI", 9.5f);
+            BackColor = Color.FromArgb(245, 246, 250);
+
+            TableLayoutPanel t = new TableLayoutPanel();
+            t.Dock = DockStyle.Fill;
+            t.Padding = new Padding(14);
+            t.ColumnCount = 2;
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            AddHeader(t, "Наблюдение за экраном");
+            nudInterval = AddNumeric(t, "Интервал проверки экрана (сек):", 2, 600, s.IntervalSeconds);
+            nudCooldown = AddNumeric(t, "Пауза между повторами одной ошибки (сек):", 10, 3600, s.CooldownSeconds);
+            chkOnlyDota = AddCheck(t, "Проверять только когда запущена Dota 2", s.OnlyWhenDota);
+            chkSound = AddCheck(t, "Звуковой сигнал при найденной ошибке", s.SoundEnabled);
+            chkTray = AddCheck(t, "Всплывающее уведомление в трее", s.TrayNotifications);
+
+            AddHeader(t, "Оверлей поверх игры");
+            chkOverlayAutoAi = AddCheck(t, "Автосоветы ИИ в оверлее (примерно каждые 45 секунд в матче)", s.OverlayAutoAi);
+            t.Controls.Add(MakeLabel("Положение оверлея на экране:"), 0, t.RowCount);
+            cboOverlayPos = new ComboBox();
+            cboOverlayPos.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboOverlayPos.Items.AddRange(new object[] { "Справа сверху", "Слева сверху", "Справа снизу", "Слева снизу" });
+            cboOverlayPos.SelectedIndex = PosToIndex(s.OverlayPosition);
+            cboOverlayPos.Width = 170;
+            cboOverlayPos.Anchor = AnchorStyles.Left;
+            t.Controls.Add(cboOverlayPos, 1, t.RowCount);
+            t.RowCount++;
+            Label ovHint = new Label();
+            ovHint.AutoSize = true;
+            ovHint.MaximumSize = new Size(580, 0);
+            ovHint.ForeColor = Color.DimGray;
+            ovHint.Text = "Включение: кнопка «🖥 Оверлей» на вкладках «Герой и билд» / «Что делать?» или Ctrl+Shift+O. Ctrl+Shift+A — спросить ИИ прямо в игре. Оверлей не забирает фокус и пропускает клики мыши. Чтобы он был виден поверх игры, используй режим «окно без рамки» или оконный (в эксклюзивном полноэкранном режиме Windows может его скрывать).";
+            t.Controls.Add(ovHint, 0, t.RowCount);
+            t.SetColumnSpan(ovHint, 2);
+            t.RowCount++;
+
+            AddHeader(t, "ИИ-анализ (необязательно, можно бесплатно)");
+            txtBaseUrl = AddText(t, "Base URL (OpenAI-совместимый API):", s.AiBaseUrl);
+            txtModel = AddText(t, "Модель:", s.AiModel);
+            txtKey = AddText(t, "API-ключ:", s.AiApiKey);
+            txtKey.UseSystemPasswordChar = true;
+            chkShowKey = AddCheck(t, "Показать API-ключ", false);
+            chkShowKey.CheckedChanged += delegate { txtKey.UseSystemPasswordChar = !chkShowKey.Checked; };
+
+            Label hint = new Label();
+            hint.AutoSize = true;
+            hint.MaximumSize = new Size(570, 0);
+            hint.ForeColor = Color.DimGray;
+            hint.Text = "Программа полностью бесплатна. По умолчанию ИИ работает локально и бесплатно через Ollama " +
+                        "(Base URL http://127.0.0.1:11434/v1, модель gemma3:4b, API-ключ пустой — нужен только установленный Ollama с этой моделью). " +
+                        "Можно указать и любой другой OpenAI-совместимый сервер/бесплатный тариф — тогда впиши его Base URL, модель и ключ. " +
+                        "Без ИИ работают база ошибок, OCR, диагностика, билд героя, советы помощника и разбор матчей.";
+            t.Controls.Add(hint, 0, t.RowCount);
+            t.SetColumnSpan(hint, 2);
+            t.RowCount++;
+
+            FlowLayoutPanel buttons = new FlowLayoutPanel();
+            buttons.FlowDirection = FlowDirection.RightToLeft;
+            buttons.Dock = DockStyle.Fill;
+            buttons.Height = 44;
+            Button btnCancel = new Button();
+            btnCancel.Text = "Отмена";
+            btnCancel.Width = 100;
+            btnCancel.Height = 32;
+            btnCancel.DialogResult = DialogResult.Cancel;
+            Button btnOk = new Button();
+            btnOk.Text = "Сохранить";
+            btnOk.Width = 120;
+            btnOk.Height = 32;
+            btnOk.BackColor = Color.FromArgb(46, 160, 67);
+            btnOk.ForeColor = Color.White;
+            btnOk.FlatStyle = FlatStyle.Flat;
+            btnOk.FlatAppearance.BorderSize = 0;
+            btnOk.Click += delegate { ApplyTo(s); DialogResult = DialogResult.OK; };
+            Button btnTest = new Button();
+            btnTest.Text = "Проверить ИИ";
+            btnTest.Width = 120;
+            btnTest.Height = 32;
+            btnTest.Click += delegate
+            {
+                AppSettings tmp = new AppSettings();
+                tmp.AiBaseUrl = txtBaseUrl.Text.Trim();
+                tmp.AiModel = txtModel.Text.Trim();
+                tmp.AiApiKey = txtKey.Text.Trim();
+                btnTest.Enabled = false;
+                btnTest.Text = "Проверяю...";
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string info;
+                    List<string> models;
+                    bool ok = AiClient.Ping(tmp, out info, out models);
+                    try
+                    {
+                        BeginInvoke((MethodInvoker)delegate
+                        {
+                            if (IsDisposed) return;
+                            btnTest.Enabled = true;
+                            btnTest.Text = "Проверить ИИ";
+                            string msg = (ok ? "✅ " : "⚠ ") + info + (ok
+                                ? "\n\nИИ готов отвечать."
+                                : "\n\nБез ИИ все остальные функции программы работают. Для бесплатного локального ИИ установи Ollama (ollama.com) и загрузи модель: ollama pull gemma3:4b");
+                            MessageBox.Show(this, msg, "Проверка ИИ", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                        });
+                    }
+                    catch { }
+                });
+            };
+            buttons.Controls.Add(btnCancel);
+            buttons.Controls.Add(btnOk);
+            buttons.Controls.Add(btnTest);
+            t.Controls.Add(buttons, 0, t.RowCount);
+            t.SetColumnSpan(buttons, 2);
+            t.RowCount++;
+
+            Controls.Add(t);
+            AcceptButton = btnOk;
+            CancelButton = btnCancel;
+        }
+
+        private static void AddHeader(TableLayoutPanel t, string text)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+            l.ForeColor = Color.FromArgb(40, 60, 110);
+            l.Margin = new Padding(0, t.RowCount == 0 ? 0 : 12, 0, 4);
+            t.Controls.Add(l, 0, t.RowCount);
+            t.SetColumnSpan(l, 2);
+            t.RowCount++;
+        }
+
+        private static NumericUpDown AddNumeric(TableLayoutPanel t, string label, int min, int max, int value)
+        {
+            t.Controls.Add(MakeLabel(label), 0, t.RowCount);
+            NumericUpDown n = new NumericUpDown();
+            n.Minimum = min;
+            n.Maximum = max;
+            n.Value = Math.Max(min, Math.Min(max, value));
+            n.Width = 100;
+            n.Anchor = AnchorStyles.Left;
+            t.Controls.Add(n, 1, t.RowCount);
+            t.RowCount++;
+            return n;
+        }
+
+        private static CheckBox AddCheck(TableLayoutPanel t, string text, bool value)
+        {
+            CheckBox c = new CheckBox();
+            c.Text = text;
+            c.Checked = value;
+            c.AutoSize = true;
+            c.Anchor = AnchorStyles.Left;
+            t.Controls.Add(c, 0, t.RowCount);
+            t.SetColumnSpan(c, 2);
+            t.RowCount++;
+            return c;
+        }
+
+        private static TextBox AddText(TableLayoutPanel t, string label, string value)
+        {
+            t.Controls.Add(MakeLabel(label), 0, t.RowCount);
+            TextBox tb = new TextBox();
+            tb.Text = value ?? "";
+            tb.Dock = DockStyle.Fill;
+            t.Controls.Add(tb, 1, t.RowCount);
+            t.RowCount++;
+            return tb;
+        }
+
+        private static Label MakeLabel(string text)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Anchor = AnchorStyles.Left;
+            l.Margin = new Padding(0, 5, 6, 3);
+            return l;
+        }
+
+        private void ApplyTo(AppSettings s)
+        {
+            s.IntervalSeconds = (int)nudInterval.Value;
+            s.CooldownSeconds = (int)nudCooldown.Value;
+            s.OnlyWhenDota = chkOnlyDota.Checked;
+            s.SoundEnabled = chkSound.Checked;
+            s.TrayNotifications = chkTray.Checked;
+            s.AiBaseUrl = txtBaseUrl.Text.Trim();
+            s.AiModel = txtModel.Text.Trim();
+            s.AiApiKey = txtKey.Text.Trim();
+            s.OverlayAutoAi = chkOverlayAutoAi.Checked;
+            s.OverlayPosition = IndexToPos(cboOverlayPos.SelectedIndex);
+        }
+
+        private static int PosToIndex(string pos)
+        {
+            if (pos == "top-left") return 1;
+            if (pos == "bottom-right") return 2;
+            if (pos == "bottom-left") return 3;
+            return 0;
+        }
+
+        private static string IndexToPos(int idx)
+        {
+            if (idx == 1) return "top-left";
+            if (idx == 2) return "bottom-right";
+            if (idx == 3) return "bottom-left";
+            return "top-right";
+        }
+    }
+}

@@ -1,0 +1,21 @@
+# Build output
+/DotaAssistant.exe
+/DotaAssistant_Setup.exe
+*.exe
+*.pdb
+
+# Downloaded OCR engine (fetch with fetch_tools.ps1)
+/tools/tesseract/
+
+# Runtime data (settings may contain API keys, history, reports, caches)
+/settings.json
+/error.log
+/heroes_cache.json
+/cache/
+/history/
+/reports/
+*.log
+
+# Temp
+*.tmp
+*.bak
