@@ -41,6 +41,7 @@ namespace DotaAssistant
             ResetSituationalReminders();
             ResetVisionAbilityTracking();
             ResetEnemyCooldownTracker();
+            ResetMinimapTracking();
         }
 
         /// <summary>Все недостающие предметы по билду в порядке приоритета (первый — следующая цель, далее — «Далее: …»).</summary>

@@ -180,6 +180,7 @@ namespace DotaAssistant
             _settings = AppSettings.Load();
             try { VoiceService.SetVoice(_settings.VoiceName); } catch { }
             try { HeroPortraits.EnsureAllAsync(); } catch { }
+            try { MinimapAssets.EnsureAllAsync(); } catch { }
             _rules = RuleEngine.Load(AppPaths.RulesFile, out _rulesError);
 
             BuildUi();
@@ -1188,6 +1189,9 @@ namespace DotaAssistant
             _trayEnemyCooldownItem.Click += delegate { ToggleEnemyCooldownPanel(); };
             menu.Items.Add(_trayEnemyCooldownItem);
             menu.Items.Add("Враги для окна КД: выбрать вручную…", null, delegate { ShowFromTray(); OnPickEnemyHeroes(); });
+            _trayMinimapItem = new ToolStripMenuItem("Метки врагов на мини-карте: вкл");
+            _trayMinimapItem.Click += delegate { ToggleMinimapOverlay(); };
+            menu.Items.Add(_trayMinimapItem);
             menu.Items.Add("↻ Проверить обновления", null, delegate { ShowFromTray(); OnUpdateClick(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход", null, delegate { Close(); });
@@ -1195,6 +1199,7 @@ namespace DotaAssistant
             _tray.DoubleClick += delegate { ShowFromTray(); };
             _tray.Visible = true;
             UpdateEnemyCooldownTrayText();
+            UpdateMinimapTrayText();
         }
 
         private void InitTimer()
@@ -1254,6 +1259,7 @@ namespace DotaAssistant
             try { _timer.Stop(); _timer.Dispose(); } catch { }
             try { if (_liveTimer != null) { _liveTimer.Stop(); _liveTimer.Dispose(); } } catch { }
             try { if (_gsi != null) _gsi.Stop(); } catch { }
+            try { if (_minimapOverlay != null) { _minimapOverlay.Close(); _minimapOverlay.Dispose(); _minimapOverlay = null; } } catch { }
             try { if (_cooldownForm != null) { _cooldownForm.Close(); _cooldownForm.Dispose(); _cooldownForm = null; } } catch { }
             try { if (_overlayBar != null) { _overlayBar.Close(); _overlayBar.Dispose(); _overlayBar = null; } } catch { }
             try { if (_overlay != null) { _overlay.Close(); _overlay.Dispose(); _overlay = null; } } catch { }
@@ -2045,6 +2051,7 @@ namespace DotaAssistant
         {
             GsiState st = LiveState();
             try { DraftScreenTick(st); } catch { }
+            try { MinimapTrackTick(st); } catch { }
             try { UpdateCooldownPanel(st); } catch { }
             try { EnemyScanTick(st); } catch { }
             if (st == null)
