@@ -38,9 +38,14 @@ namespace DotaAssistant
         private const int ULW_ALPHA = 2;
         private const byte AC_SRC_OVER = 0, AC_SRC_ALPHA = 1;
 
+        /// <summary>Сколько секунд метка «герой только что был здесь» считается свежей (рисуется яркое кольцо).</summary>
+        public const double FreshSeconds = 1.2;
+        /// <summary>Сколько секунд метка последнего места героя остаётся на карте после того, как он пропал из видимости.</summary>
+        public const double LingerSeconds = 3.0;
+
         public class Marker
         {
-            public int HeroId;
+            public int HeroId; // 0 — неизвестный враг (контакт поверх своей иконки), рисуется красная метка «!»
             public float NormX;
             public float NormY;
             public bool VisibleNow;
@@ -88,10 +93,46 @@ namespace DotaAssistant
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             foreach (Marker m in _markers)
             {
+                if (m.AgeSeconds > LingerSeconds) continue; // устаревшие метки не рисуем
                 int cx = (int)Math.Round(m.NormX * W);
                 int cy = (int)Math.Round(m.NormY * H);
-                bool live = m.VisibleNow && m.AgeSeconds < 1.8;
+                bool live = m.VisibleNow && m.AgeSeconds < FreshSeconds;
                 int radius = Math.Max(12, (int)Math.Round(W * 0.062));
+                // Плавное затухание последней метки за LingerSeconds секунд после пропажи героя.
+                double fadeT = (m.AgeSeconds - FreshSeconds) / Math.Max(0.1, LingerSeconds - FreshSeconds);
+                if (fadeT < 0) fadeT = 0;
+                if (fadeT > 1) fadeT = 1;
+                int fadeAlpha = (int)Math.Round(235 - 195 * fadeT); // 235 -> 40
+                bool generic = m.HeroId <= 0;
+                if (generic)
+                {
+                    // Неизвестный враг (например, стоял вплотную/поверх нашей иконки — видна только его красная стрелка):
+                    // рисуем красную метку «!» на месте последнего контакта.
+                    int alpha = live ? 255 : fadeAlpha;
+                    int r = Math.Max(8, (int)Math.Round(W * 0.043));
+                    if (!live)
+                    {
+                        using (Pen dp = new Pen(Color.FromArgb(Math.Min(fadeAlpha, 200), 255, 65, 50), 2.2f))
+                        using (Pen dashed = (Pen)dp.Clone())
+                        {
+                            dashed.DashStyle = DashStyle.Dash;
+                            g.DrawEllipse(dashed, cx - radius, cy - radius, radius * 2, radius * 2);
+                        }
+                    }
+                    using (SolidBrush br = new SolidBrush(Color.FromArgb(alpha, 235, 40, 35)))
+                        g.FillEllipse(br, cx - r, cy - r, r * 2, r * 2);
+                    using (Pen wp = new Pen(Color.FromArgb(alpha, 255, 255, 255), 2f))
+                        g.DrawEllipse(wp, cx - r, cy - r, r * 2, r * 2);
+                    using (SolidBrush wb = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255)))
+                    using (StringFormat sf = new StringFormat())
+                    using (Font font = new Font("Segoe UI", Math.Max(9f, W * 0.058f), FontStyle.Bold, GraphicsUnit.Pixel))
+                    {
+                        sf.Alignment = StringAlignment.Center;
+                        sf.LineAlignment = StringAlignment.Center;
+                        g.DrawString("!", font, wb, new RectangleF(cx - r, cy - r - W * 0.004f, r * 2, r * 2), sf);
+                    }
+                    continue;
+                }
                 if (live)
                 {
                     using (SolidBrush fill = new SolidBrush(Color.FromArgb(38, 255, 55, 45)))
@@ -101,9 +142,9 @@ namespace DotaAssistant
                 }
                 else
                 {
-                    int alpha = m.AgeSeconds > 25 ? 95 : (m.AgeSeconds > 8 ? 140 : 195);
+                    int alpha = fadeAlpha;
                     Bitmap icon = MinimapAssets.GetIconBitmap(m.HeroId);
-                    int isz = Math.Max(18, (int)Math.Round(W * 0.094));
+                    int isz = Math.Max(18, (int)Math.Round(W * 0.11));
                     if (icon != null)
                     {
                         using (ImageAttributes ia = new ImageAttributes())
@@ -116,12 +157,10 @@ namespace DotaAssistant
                         }
                     }
                     using (Pen pen = new Pen(Color.FromArgb(alpha, 255, 65, 50), 2.4f))
+                    using (Pen dashed = (Pen)pen.Clone())
                     {
-                        using (Pen dashed = (Pen)pen.Clone())
-                        {
-                            dashed.DashStyle = DashStyle.Dash;
-                            g.DrawEllipse(dashed, cx - radius, cy - radius, radius * 2, radius * 2);
-                        }
+                        dashed.DashStyle = DashStyle.Dash;
+                        g.DrawEllipse(dashed, cx - radius, cy - radius, radius * 2, radius * 2);
                     }
                     if (icon == null)
                     {

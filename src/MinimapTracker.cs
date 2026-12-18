@@ -11,9 +11,13 @@ namespace DotaAssistant
     {
         // ============================ МЕТКИ ПОСЛЕДНЕГО МЕСТОНАХОЖДЕНИЯ ВРАГОВ НА МИНИ-КАРТЕ ============================
 
+        private const int ContactKey = -1;            // ключ метки «неизвестный враг вплотную/поверх нашей иконки»
+        private const int ScanIntervalMs = 200;       // таймер мини-карты тикает каждые 300 мс — успеваем каждый тик
+        private const int DiscoveryIntervalMs = 700;  // как часто пересканировать ВСЕХ героев, пока враги не найдены
+
         private class EnemyLastSeen
         {
-            public int HeroId;
+            public int HeroId; // 0 — неизвестный враг (контакт), иначе id героя
             public float NormX;
             public float NormY;
             public DateTime LastSeenUtc;
@@ -29,7 +33,6 @@ namespace DotaAssistant
         // (например, демо-режим или матч без GSI-драфта / ручного выбора).
         private readonly HashSet<int> _minimapAutoEnemies = new HashSet<int>();
         private DateTime _minimapDiscoveryLastUtc = DateTime.MinValue;
-        private int _minimapNoGainDiscovers = 0;
         private ToolStripMenuItem _trayMinimapItem = null;
         private Dictionary<string, int> _heroIdByName = null;
 
@@ -95,7 +98,6 @@ namespace DotaAssistant
             _enemyLastSeen.Clear();
             _minimapAutoEnemies.Clear();
             _minimapDiscoveryLastUtc = DateTime.MinValue;
-            _minimapNoGainDiscovers = 0;
             _minimapScanBusy = false;
             _minimapEpoch++;
             try { UpdateMinimapMarkers(); } catch { }
@@ -129,12 +131,12 @@ namespace DotaAssistant
             {
                 EnemyLastSeen e = kv.Value;
                 double age = (now - e.LastSeenUtc).TotalSeconds;
-                if (age > 240) { aged.Add(kv.Key); continue; }
+                if (age > MinimapOverlayForm.LingerSeconds) { aged.Add(kv.Key); continue; }
                 MinimapOverlayForm.Marker m = new MinimapOverlayForm.Marker();
                 m.HeroId = e.HeroId;
                 m.NormX = e.NormX;
                 m.NormY = e.NormY;
-                m.VisibleNow = age <= 1.8;
+                m.VisibleNow = age <= MinimapOverlayForm.FreshSeconds;
                 m.AgeSeconds = age;
                 marks.Add(m);
             }
@@ -143,7 +145,10 @@ namespace DotaAssistant
             _minimapOverlay.KeepOnTop();
         }
 
-        /// <summary>Раз в ~0.65 с во время матча ищет иконки вражеских героев на мини-карте и обновляет метки последнего места.</summary>
+        /// <summary>
+        /// Во время матча (таймер каждые 300 мс) ищет иконки вражеских героев на мини-карте и обновляет метки последнего места.
+        /// Метка последнего места живёт ~3 секунды после того, как герой пропал из видимости, и плавно гаснет.
+        /// </summary>
         private void MinimapTrackTick(GsiState st)
         {
             if (_settings == null || !_settings.MinimapOverlayEnabled)
@@ -161,24 +166,24 @@ namespace DotaAssistant
             EnsureMinimapOverlay();
             UpdateMinimapMarkers();
             if (_minimapScanBusy) return;
-            if ((DateTime.Now - _minimapScanLast).TotalMilliseconds < 650) return;
+            if ((DateTime.Now - _minimapScanLast).TotalMilliseconds < ScanIntervalMs) return;
 
             List<int> known = EnemyIdsForMinimap(st);
             List<int> scanIds = new List<int>(known);
             foreach (int id in _minimapAutoEnemies)
                 if (id > 0 && !scanIds.Contains(id)) scanIds.Add(id);
 
+            int ownHero = st.HeroId;
+            bool canContact = ownHero > 0 && MinimapAssets.HasIcon(ownHero);
+
             // Если враги ещё не определены (демо-режим, матч без драфта/ручного выбора) —
-            // ищем на мини-карте ЛЮБЫХ героев и берём только тех, у кого красная стрелка врага.
-            // После первых находок сканируем уже только найденных врагов (быстро), изредка перепроверяя всех.
+            // ищем на мини-карте ЛЮБЫХ героев (быстрый двухэтапный проход) и берём только тех,
+            // у кого красная стрелка врага. После находок сканируем уже только найденных врагов (быстро).
             bool discovery = false;
-            if (known.Count == 0 && _minimapAutoEnemies.Count < 5)
-            {
-                double since = (DateTime.UtcNow - _minimapDiscoveryLastUtc).TotalSeconds;
-                double interval = _minimapNoGainDiscovers <= 1 ? 0.0 : Math.Min(12.0, 3.0 + (_minimapNoGainDiscovers - 2) * 3.0);
-                if (since >= interval) discovery = true;
-            }
-            if (!discovery && scanIds.Count == 0) return;
+            if (known.Count == 0 && _minimapAutoEnemies.Count < 5 &&
+                (DateTime.UtcNow - _minimapDiscoveryLastUtc).TotalMilliseconds >= DiscoveryIntervalMs)
+                discovery = true;
+            if (!discovery && scanIds.Count == 0 && !canContact) return;
             if (!MinimapAssets.IsReady)
             {
                 MinimapAssets.EnsureAllAsync();
@@ -191,11 +196,12 @@ namespace DotaAssistant
             Rectangle rect = MinimapRect();
             List<int> scannedIds = new List<int>(scanIds);
             List<int> trackedIds = new List<int>(scanIds);
-            int ownHero = st.HeroId;
             bool disc = discovery;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Dictionary<int, MinimapDetection> dets = null;
+                bool ownContact = false;
+                float ownCx = 0f, ownCy = 0f;
                 try
                 {
                     using (Bitmap region = new Bitmap(rect.Width, rect.Height, PixelFormat.Format24bppRgb))
@@ -214,25 +220,42 @@ namespace DotaAssistant
                             MinimapVision.AnalyzeArrows(region, conf.Values);
                             dets = conf;
                         }
-                        else
+                        else if (scannedIds.Count > 0)
                         {
                             dets = MinimapVision.Detect(region, scannedIds, scale);
                         }
+
+                        // Свой герой: если его иконка на мини-карте обведена ещё и красной стрелкой вплотную
+                        // (враг стоит вплотную/поверх — его собственная иконка перекрыта нашей), запоминаем контакт.
+                        if (canContact)
+                        {
+                            List<int> ownList = new List<int>();
+                            ownList.Add(ownHero);
+                            Dictionary<int, MinimapDetection> ownAll = MinimapVision.DetectAll(region, ownList, scale);
+                            MinimapDetection od;
+                            if (ownAll.TryGetValue(ownHero, out od) && od != null && od.Score >= 0.45)
+                            {
+                                ownCx = od.CenterX;
+                                ownCy = od.CenterY;
+                                MinimapVision.AnalyzeArrows(region, new MinimapDetection[] { od });
+                                ownContact = od.RedTouchesBox && od.RedComponent >= 14;
+                            }
+                        }
                     }
                 }
-                catch { dets = null; }
+                catch { dets = null; ownContact = false; }
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        if (!IsDisposed) OnMinimapDetected(epoch, dets, trackedIds, rect, disc, ownHero);
+                        if (!IsDisposed) OnMinimapDetected(epoch, dets, trackedIds, rect, disc, ownHero, ownContact, ownCx, ownCy);
                     });
                 }
                 catch { _minimapScanBusy = false; }
             });
         }
 
-        private void OnMinimapDetected(int epoch, Dictionary<int, MinimapDetection> dets, List<int> trackedIds, Rectangle rect, bool discovery, int ownHero)
+        private void OnMinimapDetected(int epoch, Dictionary<int, MinimapDetection> dets, List<int> trackedIds, Rectangle rect, bool discovery, int ownHero, bool ownContact, float ownCx, float ownCy)
         {
             _minimapScanBusy = false;
             if (epoch != _minimapEpoch) return;
@@ -242,7 +265,6 @@ namespace DotaAssistant
             Dictionary<int, MinimapDetection> enemyDets = new Dictionary<int, MinimapDetection>();
             if (discovery)
             {
-                int added = 0;
                 if (dets != null)
                 {
                     foreach (KeyValuePair<int, MinimapDetection> kv in dets)
@@ -253,13 +275,9 @@ namespace DotaAssistant
                         if (kv.Key == ownHero) continue;
                         enemyDets[kv.Key] = d;
                         if (!_minimapAutoEnemies.Contains(kv.Key) && _minimapAutoEnemies.Count < 5)
-                        {
                             _minimapAutoEnemies.Add(kv.Key);
-                            added++;
-                        }
                     }
                 }
-                if (added > 0) _minimapNoGainDiscovers = 0; else _minimapNoGainDiscovers++;
             }
             else if (dets != null)
             {
@@ -271,11 +289,25 @@ namespace DotaAssistant
                 }
             }
 
+            // Если рядом с нами уже видна отдельная иконка врага (с красной стрелкой) — это его стрелка,
+            // отдельная анонимная метка контакта не нужна.
+            if (ownContact)
+            {
+                float scale = Math.Max(0.5f, rect.Width / 256f);
+                float maxDist = 36f * scale;
+                foreach (MinimapDetection ed in enemyDets.Values)
+                {
+                    float dx = ed.CenterX - ownCx, dy = ed.CenterY - ownCy;
+                    if (dx * dx + dy * dy <= maxDist * maxDist) { ownContact = false; break; }
+                }
+            }
+
             HashSet<int> tracked = new HashSet<int>();
             if (trackedIds != null) foreach (int id in trackedIds) tracked.Add(id);
             foreach (int id in _minimapAutoEnemies) tracked.Add(id);
             List<int> remove = new List<int>();
-            foreach (int id in _enemyLastSeen.Keys) if (!tracked.Contains(id)) remove.Add(id);
+            foreach (int id in _enemyLastSeen.Keys)
+                if (id != ContactKey && !tracked.Contains(id)) remove.Add(id);
             foreach (int id in remove) _enemyLastSeen.Remove(id);
 
             foreach (KeyValuePair<int, MinimapDetection> kv in enemyDets)
@@ -292,6 +324,20 @@ namespace DotaAssistant
                 e.NormY = Math.Max(0f, Math.Min(1f, d.CenterY / rect.Height));
                 e.LastSeenUtc = now;
                 e.Score = d.Score;
+            }
+            if (ownContact)
+            {
+                EnemyLastSeen ce;
+                if (!_enemyLastSeen.TryGetValue(ContactKey, out ce))
+                {
+                    ce = new EnemyLastSeen();
+                    ce.HeroId = 0;
+                    _enemyLastSeen[ContactKey] = ce;
+                }
+                ce.NormX = Math.Max(0f, Math.Min(1f, ownCx / rect.Width));
+                ce.NormY = Math.Max(0f, Math.Min(1f, ownCy / rect.Height));
+                ce.LastSeenUtc = now;
+                ce.Score = 1.0;
             }
             UpdateMinimapMarkers();
         }

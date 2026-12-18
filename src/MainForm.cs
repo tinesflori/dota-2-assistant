@@ -80,6 +80,7 @@ namespace DotaAssistant
         private GsiState _lastGsi = null;
         private GsiState _demoState = null;
         private System.Windows.Forms.Timer _liveTimer;
+        private System.Windows.Forms.Timer _minimapTimer;
         private Button btnGsiInstall;
         private Button btnShowBuild;
         private Button btnRefreshBuild;
@@ -1258,6 +1259,7 @@ namespace DotaAssistant
         {
             try { _timer.Stop(); _timer.Dispose(); } catch { }
             try { if (_liveTimer != null) { _liveTimer.Stop(); _liveTimer.Dispose(); } } catch { }
+            try { if (_minimapTimer != null) { _minimapTimer.Stop(); _minimapTimer.Dispose(); } } catch { }
             try { if (_gsi != null) _gsi.Stop(); } catch { }
             try { if (_minimapOverlay != null) { _minimapOverlay.Close(); _minimapOverlay.Dispose(); _minimapOverlay = null; } } catch { }
             try { if (_cooldownForm != null) { _cooldownForm.Close(); _cooldownForm.Dispose(); _cooldownForm = null; } } catch { }
@@ -2039,6 +2041,12 @@ namespace DotaAssistant
             _liveTimer.Interval = 1000;
             _liveTimer.Tick += OnLiveTick;
             _liveTimer.Start();
+            // Метки врагов на мини-карте: отдельный быстрый таймер (300 мс), чтобы ловить кратковременное
+            // появление врага на мини-карте и рисовать метку последнего места ~3 секунды после пропажи.
+            _minimapTimer = new System.Windows.Forms.Timer();
+            _minimapTimer.Interval = 300;
+            _minimapTimer.Tick += delegate { try { MinimapTrackTick(LiveState()); } catch { } };
+            _minimapTimer.Start();
         }
 
         private GsiState LiveState()
