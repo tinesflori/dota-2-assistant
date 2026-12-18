@@ -397,7 +397,7 @@ namespace DotaAssistant
                     if (!dup) names.Add(h);
                 }
             }
-            else if (st != null && _enemyHeroIds != null && _enemyHeroIds.Count > 0)
+            else if (st != null && !st.IsMainMenu && _enemyHeroIds != null && _enemyHeroIds.Count > 0)
             {
                 foreach (int id in _enemyHeroIds)
                 {
@@ -530,7 +530,11 @@ namespace DotaAssistant
             bool dota = SteamLocator.IsDotaRunning();
             bool inMatch = st != null && st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0 && !st.IsMenuState;
             if (!dota) return "Dota 2 не запущена";
-            if (!inMatch) return "Ожидание матча Dota 2";
+            if (!inMatch)
+            {
+                if (st != null && IsDraftPregameState(st.GameState)) return "Определяю пик врагов…";
+                return "Ожидание матча Dota 2";
+            }
             if (_enemyPanelNames == null || _enemyPanelNames.Count == 0) return "Выбери врагов вручную";
             return "Нажми на строку при касте врага";
         }

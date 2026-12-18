@@ -111,6 +111,7 @@ namespace DotaAssistant
         private List<int> _savedDraftTeam2 = new List<int>();
         private List<int> _savedDraftTeam3 = new List<int>();
         private string _savedDraftMatchId = "";
+        private DateTime _savedDraftAtUtc = DateTime.MinValue;
         private List<string> _enemyPanelNames = new List<string>();
         private bool _enemyPanelInMatch = false;
         private Dictionary<int, double> _matchups = new Dictionary<int, double>();
@@ -178,6 +179,7 @@ namespace DotaAssistant
             AppPaths.EnsureDirs();
             _settings = AppSettings.Load();
             try { VoiceService.SetVoice(_settings.VoiceName); } catch { }
+            try { HeroPortraits.EnsureAllAsync(); } catch { }
             _rules = RuleEngine.Load(AppPaths.RulesFile, out _rulesError);
 
             BuildUi();
@@ -2042,6 +2044,7 @@ namespace DotaAssistant
         private void OnLiveTick(object sender, EventArgs e)
         {
             GsiState st = LiveState();
+            try { DraftScreenTick(st); } catch { }
             try { UpdateCooldownPanel(st); } catch { }
             try { EnemyScanTick(st); } catch { }
             if (st == null)
@@ -2122,12 +2125,18 @@ namespace DotaAssistant
 
             if (heroChanged || newMatch)
             {
-                // Новый матч (другой matchid) — забываем старый драфт; смена героя в том же матче драфт сохраняет.
-                if (newMatch && !string.IsNullOrEmpty(st.MatchId) && st.MatchId != "0" && _savedDraftMatchId.Length > 0 && st.MatchId != _savedDraftMatchId)
+                // Новый матч (другой matchid или старый драфт) — забываем старый пик; смена героя в том же матче его сохраняет.
+                if (newMatch)
                 {
-                    _savedDraftTeam2.Clear();
-                    _savedDraftTeam3.Clear();
-                    _savedDraftMatchId = "";
+                    bool staleDraft = _savedDraftAtUtc != DateTime.MinValue && (DateTime.UtcNow - _savedDraftAtUtc).TotalSeconds > 180;
+                    bool otherMatch = _savedDraftMatchId.Length > 0 && !string.IsNullOrEmpty(st.MatchId) && st.MatchId != "0" && st.MatchId != _savedDraftMatchId;
+                    if (staleDraft || otherMatch)
+                    {
+                        _savedDraftTeam2.Clear();
+                        _savedDraftTeam3.Clear();
+                        _savedDraftMatchId = "";
+                        ResetScreenDraftState();
+                    }
                 }
                 if (st.HeroId > 0) _lastGsiHeroId = st.HeroId;
                 _sessionKey = sess;
@@ -2148,6 +2157,7 @@ namespace DotaAssistant
                     _savedDraftTeam2.Clear();
                     _savedDraftTeam3.Clear();
                     _savedDraftMatchId = "";
+                    ResetScreenDraftState();
                 }
                 _sessionKey = sess;
                 ResetItemTracking();
