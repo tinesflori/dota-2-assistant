@@ -29,9 +29,11 @@ namespace DotaAssistant
         private CheckBox chkOverlayBar;
         private CheckBox chkVoice;
         private Label lblVoiceStatus;
+        private AppSettings _settings;
 
         public SettingsForm(AppSettings s)
         {
+            _settings = s;
             Text = "Настройки — Dota 2 Помощник";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -144,18 +146,26 @@ namespace DotaAssistant
             t.RowCount++;
 
             AddHeader(t, "Голосовые подсказки (бесплатно, офлайн)");
-            chkVoice = AddCheck(t, "Озвучивать события: руны, нейтральный предмет, золото на предмет, тайминги, смерть", s.VoiceEnabled);
+            chkVoice = AddCheck(t, "Озвучивать: руны, золото, тайминги, смерть, «где фармить», «ты один», ТП", s.VoiceEnabled);
             t.Controls.Add(MakeLabel("Голос:"), 0, t.RowCount);
             FlowLayoutPanel flpVoice = new FlowLayoutPanel();
             flpVoice.Dock = DockStyle.Fill;
             flpVoice.AutoSize = true;
             flpVoice.WrapContents = false;
             Button btnVoiceTest = new Button();
-            btnVoiceTest.Text = "🔊 Проверить голос";
-            btnVoiceTest.Width = 160;
+            btnVoiceTest.Text = "Проверить голос";
+            btnVoiceTest.Width = 148;
             btnVoiceTest.Height = 28;
+            btnVoiceTest.Font = new Font("Segoe UI", 9f);
             btnVoiceTest.Click += delegate { OnVoiceTestClick(); };
             flpVoice.Controls.Add(btnVoiceTest);
+            Button btnVoiceAll = new Button();
+            btnVoiceAll.Text = "Все голоса";
+            btnVoiceAll.Width = 135;
+            btnVoiceAll.Height = 28;
+            btnVoiceAll.Font = new Font("Segoe UI", 9f);
+            btnVoiceAll.Click += delegate { OnVoiceManagerClick(); };
+            flpVoice.Controls.Add(btnVoiceAll);
             t.Controls.Add(flpVoice, 1, t.RowCount);
             t.RowCount++;
             lblVoiceStatus = new Label();
@@ -312,16 +322,35 @@ namespace DotaAssistant
             return l;
         }
 
+        private void OnVoiceManagerClick()
+        {
+            try
+            {
+                using (VoiceManagerForm vm = new VoiceManagerForm(_settings)) { vm.ShowDialog(this); }
+                try { VoiceService.SetVoice(_settings.VoiceName); VoiceService.Reset(); } catch { }
+                lblVoiceStatus.Text = "Сейчас: " + VoiceService.StatusText;
+            }
+            catch (Exception ex)
+            {
+                lblVoiceStatus.Text = "Не удалось открыть окно голосов: " + ex.Message;
+            }
+        }
+
         private void OnVoiceTestClick()
         {
+            try { VoiceService.SetVoice(_settings != null ? _settings.VoiceName : "auto"); } catch { }
             VoiceService.Reset();
             if (!VoiceService.IsAvailable)
             {
-                DialogResult dr = MessageBox.Show(this,
-                    "Русский голос для озвучки не найден (в Windows нет русского голоса SAPI, а голосовой пак Piper ещё не скачан).\n\nСкачать бесплатный голосовой пак (Piper + русская модель Irina, ~37 МБ, один раз, работает офлайн)?",
-                    "Голосовые подсказки", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                string sel = _settings != null ? (_settings.VoiceName ?? "auto") : "auto";
+                string vid = VoiceService.IsPiperVoiceId(sel) ? VoiceService.NormalizePiperId(sel) : "";
+                bool extraPiper = vid.Length > 0 && vid != VoiceService.DefaultPiperId;
+                string msg = extraPiper
+                    ? "Голос «" + VoiceService.PiperDisplayName(vid) + "» ещё не скачан (~13 МБ, а если движок Piper не установлен — сначала базовый пак ~37 МБ).\n\nСкачать бесплатно с GitHub прямо сейчас? Голос сохранится и будет работать офлайн."
+                    : "Русский голос для озвучки не найден (в Windows нет русского голоса SAPI, а голосовой пак Piper ещё не скачан).\n\nСкачать бесплатный голосовой пак (Piper + русская модель Ирина, ~37 МБ, один раз, работает офлайн)?";
+                DialogResult dr = MessageBox.Show(this, msg, "Голосовые подсказки", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (dr != DialogResult.Yes) return;
-                using (VoiceInstallForm vf = new VoiceInstallForm()) { vf.ShowDialog(this); }
+                using (VoiceInstallForm vf = new VoiceInstallForm(extraPiper ? vid : "")) { vf.ShowDialog(this); }
                 VoiceService.Reset();
                 if (!VoiceService.IsAvailable)
                 {
@@ -332,13 +361,14 @@ namespace DotaAssistant
             lblVoiceStatus.Text = "Сейчас: " + VoiceService.StatusText;
             try { VoiceService.Speak("Голосовые подсказки включены. Удачи в игре!"); } catch { }
             MessageBox.Show(this,
-                "Голос подключён: " + VoiceService.StatusText + "\n\nПроверочная фраза произнесена. Голос будет озвучивать события в игре (руны, золото на предмет, тайминги, смерть).",
+                "Голос подключён: " + VoiceService.StatusText + "\n\nПроверочная фраза произнесена. Голос будет озвучивать события в игре (руны, золото на предмет, тайминги, смерть, советы тренера).",
                 "Голосовые подсказки", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void ApplyTo(AppSettings s)
         {
             s.VoiceEnabled = chkVoice.Checked;
+            if (_settings != null) s.VoiceName = _settings.VoiceName;
             s.IntervalSeconds = (int)nudInterval.Value;
             s.CooldownSeconds = (int)nudCooldown.Value;
             s.OnlyWhenDota = chkOnlyDota.Checked;

@@ -21,6 +21,7 @@ namespace DotaAssistant
         public bool OverlayAutoAi { get; set; }
         public bool AiPromptShown { get; set; }
         public bool VoiceEnabled { get; set; }
+        public string VoiceName { get; set; }
         public int PreferredPosition { get; set; }
         public string OverlayMode { get; set; }
         public bool ScreenAutoAi { get; set; }
@@ -57,6 +58,7 @@ namespace DotaAssistant
             OverlayAutoAi = true;
             AiPromptShown = false;
             VoiceEnabled = true;
+            VoiceName = "auto";
             PreferredPosition = 0;
             OverlayMode = "full";
             ScreenAutoAi = true;
@@ -99,6 +101,7 @@ namespace DotaAssistant
             if (string.IsNullOrEmpty(s.AiModel)) s.AiModel = "gemma3:4b";
             if (s.SteamAccount == null) s.SteamAccount = "";
             if (s.LastUpdateNotified == null) s.LastUpdateNotified = "";
+            if (string.IsNullOrEmpty(s.VoiceName)) s.VoiceName = "auto";
             if (string.IsNullOrEmpty(s.OverlayPosition) || (s.OverlayPosition != "top-right" && s.OverlayPosition != "top-left" && s.OverlayPosition != "bottom-right" && s.OverlayPosition != "bottom-left"))
                 s.OverlayPosition = "top-right";
             if (s.OverlayMode != "full" && s.OverlayMode != "build") s.OverlayMode = "full";

@@ -72,6 +72,10 @@ namespace DotaAssistant
             btnOverlayAdvice.Margin = new Padding(0, 4, 6, 0);
             btnOverlayAdvice.Click += delegate { ToggleOverlay(); };
 
+            Button btnVoicesAdvice = MakeSmallButton("Голоса");
+            btnVoicesAdvice.Margin = new Padding(0, 4, 6, 0);
+            btnVoicesAdvice.Click += delegate { OnVoicesClick(); };
+
             btnInstallAi = MakeSmallButton("⬇ Установить бесплатный ИИ");
             btnInstallAi.Margin = new Padding(0, 4, 6, 0);
             btnInstallAi.Click += delegate { OnInstallAiClick(); };
@@ -87,6 +91,7 @@ namespace DotaAssistant
             top.Controls.Add(btnAdviceQuick);
             top.Controls.Add(btnAiRecheck);
             top.Controls.Add(btnOverlayAdvice);
+            top.Controls.Add(btnVoicesAdvice);
             top.Controls.Add(btnInstallAi);
             top.Controls.Add(lblAiState);
 

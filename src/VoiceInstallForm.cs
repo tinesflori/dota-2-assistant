@@ -12,10 +12,17 @@ namespace DotaAssistant
         private Label lblStatus;
         private TextBox txtLog;
         private Button btnClose;
+        private string _voiceId = "";
         public bool Success = false;
 
-        public VoiceInstallForm()
+        public VoiceInstallForm() : this("") { }
+
+        /// <summary>voiceId == "" — полный голосовой пак (Piper + Ирина, ~37 МБ); иначе — один голос (denis/dmitri/ruslan, ~13 МБ).</summary>
+        public VoiceInstallForm(string voiceId)
         {
+            _voiceId = (voiceId ?? "").Trim();
+            bool single = _voiceId.Length > 0;
+            string disp = single ? VoiceService.PiperDisplayName(_voiceId) : "Ирина (женский)";
             Text = "Установка русского голоса — Dota 2 Помощник";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -41,12 +48,14 @@ namespace DotaAssistant
             title.Font = new Font("Segoe UI", 12f, FontStyle.Bold);
             title.ForeColor = Color.FromArgb(28, 38, 70);
             title.TextAlign = ContentAlignment.MiddleLeft;
-            title.Text = "Бесплатный русский голос (Piper · Irina)";
+            title.Text = "Бесплатный русский голос (Piper · " + (single ? disp.Split(' ')[0] : "Ирина") + ")";
 
             Label info = new Label();
             info.Dock = DockStyle.Fill;
             info.ForeColor = Color.FromArgb(70, 80, 100);
-            info.Text = "Скачивается один раз (~37 МБ) с GitHub и работает полностью офлайн: озвучка рун, золота на предмет, таймингов покупок и смерти. Оплата и регистрация не нужны.";
+            info.Text = single
+                ? "Голос «" + disp + "» скачивается один раз (~13 МБ) с GitHub и работает полностью офлайн. Оплата и регистрация не нужны. Если движок Piper ещё не установлен, сначала скачается базовый пак (~37 МБ)."
+                : "Скачивается один раз (~37 МБ) с GitHub и работает полностью офлайн: озвучка рун, золота на предмет, таймингов покупок, смерти и подсказок тренера. Оплата и регистрация не нужны.";
 
             progress = new ProgressBar();
             progress.Dock = DockStyle.Fill;
@@ -99,10 +108,16 @@ namespace DotaAssistant
                     bool ok = false;
                     try
                     {
-                        ok = VoiceService.DownloadVoicePack(
-                            delegate(string msg) { UiLog(msg); },
-                            delegate(int p) { UiProgress(p); },
-                            out error);
+                        if (_voiceId.Length > 0)
+                            ok = VoiceService.DownloadVoice(_voiceId,
+                                delegate(string msg) { UiLog(msg); },
+                                delegate(int p) { UiProgress(p); },
+                                out error);
+                        else
+                            ok = VoiceService.DownloadVoicePack(
+                                delegate(string msg) { UiLog(msg); },
+                                delegate(int p) { UiProgress(p); },
+                                out error);
                     }
                     catch (Exception ex) { error = ex.Message; ok = false; }
                     try

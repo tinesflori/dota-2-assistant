@@ -171,6 +171,7 @@ namespace DotaAssistant
             _demo = demo;
             AppPaths.EnsureDirs();
             _settings = AppSettings.Load();
+            try { VoiceService.SetVoice(_settings.VoiceName); } catch { }
             _rules = RuleEngine.Load(AppPaths.RulesFile, out _rulesError);
 
             BuildUi();
@@ -1174,6 +1175,7 @@ namespace DotaAssistant
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Открыть", null, delegate { ShowFromTray(); });
             menu.Items.Add("Проверить экран сейчас", null, delegate { ShowFromTray(); RunCheck(true); });
+            menu.Items.Add("Голоса: выбрать / скачать", null, delegate { ShowFromTray(); OnVoicesClick(); });
             menu.Items.Add("↻ Проверить обновления", null, delegate { ShowFromTray(); OnUpdateClick(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход", null, delegate { Close(); });
@@ -3212,17 +3214,17 @@ namespace DotaAssistant
                     }
 
                     List<string> t = new List<string>();
+                    if (NeedsTpScroll(st)) t.Add("Нет ТП — купи Town Portal Scroll (50 зол.) или докупи, если кончился.");
+                    t.Add(BuildFarmZoneAdvice(st));
+                    if (d10 > 2.2 || diff <= -6) t.Add("Ты один — не выходи за реку и в туман без варда и ТП, фарми ближе к своей вышке.");
                     if (st.HeroMaxHealth > 0 && st.HeroHealth < st.HeroMaxHealth * 0.35) t.Add("HP ниже 35% — отойди на реген, не лезь в драку.");
-                    if (d10 > 2.2) t.Add("Много смертей — не ходи один в туман и за реку без вардов.");
                     if (min >= 4 && lhmin < 3.5) t.Add(string.Format(CultureInfo.InvariantCulture, "Фарм низкий ({0:0.0} LH/мин) — добивай волну/лес между событиями.", lhmin));
                     if (nextItem != null && nextItem.TargetMin > 0 && min > nextItem.TargetMin + 2) t.Add("Тайминг «" + nextItem.Name + "» уже прошёл — добери золото и купи предмет.");
                     if (diff <= -6) t.Add("Вы отстаёте: играйте от обороны, ловите врагов по одному, фармите безопасные линии.");
                     else if (diff >= 6) t.Add("Вы ведёте: после выигранной драки сразу забирайте башни/Рошана.");
                     string enemyShort = EnemyCountersShort();
                     if (enemyShort.Length > 0) t.Add("Против врагов из драфта: " + enemyShort + ".");
-                    if (st.ClockTime < 8 * 60) t.Add("Ранняя игра: last hits, руны 2:00/4:00/6:00, вард на линии, не лезь под чужую башню.");
-                    else if (st.ClockTime < 22 * 60) t.Add("Середина игры: фарми линию/лес между драками, участвуй в драках за объекты, смотри на миникарту каждые 3–5 сек.");
-                    else t.Add("Поздняя игра: держитесь группой, варды перед дракой, BKB/сейвы, после драки — объекты.");
+                    if (st.ClockTime >= 22 * 60) t.Add("Поздняя игра: держитесь группой, варды перед дракой, BKB/сейвы, после драки — объекты.");
 
                     string joined = "";
                     for (int i = 0; i < t.Count && i < 4; i++)
@@ -3251,6 +3253,26 @@ namespace DotaAssistant
         }
 
         // ============================ НАСТРОЙКИ И СЕРВИС ============================
+
+        // ============================ ГОЛОСА ОЗВУЧКИ ============================
+
+        private void OnVoicesClick()
+        {
+            try
+            {
+                using (VoiceManagerForm vf = new VoiceManagerForm(_settings))
+                {
+                    vf.ShowDialog(this);
+                }
+                try { VoiceService.SetVoice(_settings.VoiceName); VoiceService.Reset(); } catch { }
+                SetFoot("Голос: " + VoiceService.StatusText);
+                if (_overlay != null && _overlay.Visible) TryUpdateOverlay(LiveState());
+            }
+            catch (Exception ex)
+            {
+                SetFoot("Не удалось открыть окно голосов: " + ex.Message);
+            }
+        }
 
         // ============================ ОБНОВЛЕНИЯ С GITHUB ============================
 

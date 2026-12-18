@@ -38,6 +38,7 @@ namespace DotaAssistant
             _enemyHeroIds.Clear();
             _matchups.Clear();
             _matchupsHeroId = 0;
+            ResetSituationalReminders();
         }
 
         /// <summary>Все недостающие предметы по билду в порядке приоритета (первый — следующая цель, далее — «Далее: …»).</summary>
@@ -83,6 +84,10 @@ namespace DotaAssistant
         {
             if (st == null || !st.IsPlaying || st.ClockTime < 0 || st.HeroId <= 0) return;
             int clock = st.ClockTime;
+
+            // Ситуативные напоминания: нет ТП; где фармить; ты один (до базовых событий, чтобы руны/нейтральный предмет имели приоритет в строке события)
+            bool aliveNow = st.HeroAlive && !(st.HeroMaxHealth > 0 && st.HeroHealth <= 0);
+            try { EvaluateSituationalReminders(st, aliveNow, clock); } catch { }
 
             // Руны: каждый чётный минутный таймер (2:00, 4:00, ...), напоминание за 30 секунд
             for (int m = 2; m <= 90; m += 2)
