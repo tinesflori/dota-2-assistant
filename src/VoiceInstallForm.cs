@@ -46,7 +46,7 @@ namespace DotaAssistant
             Label info = new Label();
             info.Dock = DockStyle.Fill;
             info.ForeColor = Color.FromArgb(70, 80, 100);
-            info.Text = "Скачивается один раз (~79 МБ) с GitHub и работает полностью офлайн: озвучка рун, золота на предмет, таймингов покупок и смерти. Оплата и регистрация не нужны.";
+            info.Text = "Скачивается один раз (~37 МБ) с GitHub и работает полностью офлайн: озвучка рун, золота на предмет, таймингов покупок и смерти. Оплата и регистрация не нужны.";
 
             progress = new ProgressBar();
             progress.Dock = DockStyle.Fill;

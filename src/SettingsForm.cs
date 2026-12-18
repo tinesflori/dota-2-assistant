@@ -242,7 +242,7 @@ namespace DotaAssistant
             if (!VoiceService.IsAvailable)
             {
                 DialogResult dr = MessageBox.Show(this,
-                    "Русский голос для озвучки не найден (в Windows нет русского голоса SAPI, а голосовой пак Piper ещё не скачан).\n\nСкачать бесплатный голосовой пак (Piper + русская модель Irina, ~79 МБ, один раз, работает офлайн)?",
+                    "Русский голос для озвучки не найден (в Windows нет русского голоса SAPI, а голосовой пак Piper ещё не скачан).\n\nСкачать бесплатный голосовой пак (Piper + русская модель Irina, ~37 МБ, один раз, работает офлайн)?",
                     "Голосовые подсказки", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (dr != DialogResult.Yes) return;
                 using (VoiceInstallForm vf = new VoiceInstallForm()) { vf.ShowDialog(this); }

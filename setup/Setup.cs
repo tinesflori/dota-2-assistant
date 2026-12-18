@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -326,14 +327,14 @@ namespace DotaAssistantSetup
                 {
                     UiLog("Бесплатный ИИ не выбран — при желании его можно установить позже кнопкой «⬇ Установить бесплатный ИИ» на вкладке «Что делать?».");
                 }
-                // 4.5) Русский голос для озвучки событий (Piper + Irina, ~79 МБ) — бесплатно, офлайн
+                // 4.5) Русский голос для озвучки событий (Piper + Irina, ~37 МБ) — бесплатно, офлайн
                 try
                 {
                     string piperExe = Path.Combine(_targetDir, "tools", "piper", "piper.exe");
                     if (!File.Exists(piperExe))
                     {
                         UiLog("");
-                        UiLog("--- Русский голос для голосовых подсказок (Piper + Irina, ~79 МБ) ---");
+                        UiLog("--- Русский голос для голосовых подсказок (Piper + Irina, ~37 МБ) ---");
                         string vErr;
                         bool vOk = DownloadVoicePack(_targetDir,
                             delegate(string msg) { UiLog(msg); },
@@ -376,15 +377,18 @@ namespace DotaAssistantSetup
             string tmpZip = Path.Combine(Path.GetTempPath(), "DotaAssistant_voice_ru_setup.zip");
             try
             {
-                if (log != null) log("Скачиваю голосовой пак (~79 МБ, бесплатно, с GitHub)...");
+                if (log != null) log("Скачиваю голосовой пак (~37 МБ, бесплатно, с GitHub)...");
                 if (progress != null) progress(0);
+                Exception dlError = null;
                 using (WebClient wc = new WebClient())
                 {
                     wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant-Setup";
                     wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e) { if (progress != null) progress(e.ProgressPercentage); };
+                    wc.DownloadFileCompleted += delegate(object s, AsyncCompletedEventArgs e) { if (e.Error != null) dlError = e.Error; };
                     wc.DownloadFileAsync(new Uri(url), tmpZip);
                     while (wc.IsBusy) Thread.Sleep(120);
                 }
+                if (dlError != null) throw dlError;
             }
             catch (Exception ex)
             {

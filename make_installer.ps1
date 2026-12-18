@@ -16,6 +16,10 @@ foreach ($f in 'DotaAssistant.exe', 'rules.json', 'app.ico', 'README.md', 'run.b
 Copy-Item (Join-Path $root 'src') (Join-Path $stage 'src') -Recurse -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'tools') | Out-Null
 Copy-Item (Join-Path $root 'tools\tesseract') (Join-Path $stage 'tools\tesseract') -Recurse -Force
+# Russian voice (Piper + int8 model) is bundled too, so the installer needs no extra voice download
+if (Test-Path (Join-Path $root 'tools\piper')) {
+    Copy-Item (Join-Path $root 'tools\piper') (Join-Path $stage 'tools\piper') -Recurse -Force
+}
 
 # runtime junk should never ship
 foreach ($junk in 'settings.json', 'error.log', 'heroes_cache.json') {

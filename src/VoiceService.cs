@@ -15,7 +15,7 @@ namespace DotaAssistant
     /// <summary>
     /// Голосовые подсказки (офлайн, бесплатно):
     /// 1) русский голос Windows (SAPI), если он установлен в системе;
-    /// 2) иначе — локальный Piper с русской моделью ru_RU-irina (скачивается голосовым паком ~79 МБ).
+    /// 2) иначе — локальный Piper с русской моделью ru_RU-irina (скачивается голосовым паком ~37 МБ).
     /// </summary>
     public static class VoiceService
     {
@@ -61,7 +61,7 @@ namespace DotaAssistant
                 EnsureInit();
                 if (_usePiper) return "Piper · русский голос " + PiperModelName;
                 if (!string.IsNullOrEmpty(_sapiVoiceRu)) return "голос Windows: " + _sapiVoiceRu;
-                return "русский голос не найден — можно скачать бесплатный голосовой пак (~79 МБ)";
+                return "русский голос не найден — можно скачать бесплатный голосовой пак (~37 МБ)";
             }
         }
 
@@ -225,7 +225,7 @@ namespace DotaAssistant
             Action<int> P = delegate(int v) { if (progress != null) { try { progress(Math.Max(0, Math.Min(100, v))); } catch { } } };
             try
             {
-                L("Скачиваю голосовой пак (~79 МБ, бесплатно, с GitHub)...");
+                L("Скачиваю голосовой пак (~37 МБ, бесплатно, с GitHub)...");
                 P(0);
                 using (OllamaWebClient wc = new OllamaWebClient())
                 {
