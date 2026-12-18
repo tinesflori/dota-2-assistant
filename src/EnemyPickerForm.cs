@@ -47,7 +47,7 @@ namespace DotaAssistant
             info.Dock = DockStyle.Fill;
             info.ForeColor = Color.FromArgb(70, 80, 100);
             info.Font = new Font("Segoe UI", 8.5f);
-            info.Text = "Отметь врагов в этом матче — они появятся в окне «КД врагов» (клик по строке = враг применил способность). Если оставить пустым — враги берутся из драфта GSI автоматически.";
+            info.Text = "Отметь до 5 врагов в этом матче — они появятся в окне «КД врагов» (клик по строке = враг применил способность). Если оставить пустым — враги определяются автоматически по экрану/драфту GSI.";
 
             clb = new CheckedListBox();
             clb.Dock = DockStyle.Fill;
@@ -55,6 +55,14 @@ namespace DotaAssistant
             clb.Font = new Font("Segoe UI", 9.5f);
             clb.BackColor = Color.White;
             clb.IntegralHeight = false;
+            clb.ItemCheck += delegate(object sender, ItemCheckEventArgs e)
+            {
+                if (e.NewValue != CheckState.Checked) return;
+                int cnt = 0;
+                for (int i = 0; i < clb.Items.Count; i++)
+                    if (i != e.Index && clb.GetItemChecked(i)) cnt++;
+                if (cnt >= 5) e.NewValue = CheckState.Unchecked;
+            };
 
             HashSet<string> selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (!string.IsNullOrEmpty(selectedCsv))

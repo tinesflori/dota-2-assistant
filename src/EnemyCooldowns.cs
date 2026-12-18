@@ -385,6 +385,7 @@ namespace DotaAssistant
         {
             List<string> names = new List<string>();
             string manual = _settings != null ? (_settings.EnemyManualHeroes ?? "") : "";
+            List<string> manualNames = new List<string>();
             if (manual.Trim().Length > 0)
             {
                 foreach (string part in manual.Split(','))
@@ -393,9 +394,15 @@ namespace DotaAssistant
                     if (h.Length == 0) continue;
                     if (EnemyVisionCatalog.PrimaryForHero(h) == null) continue;
                     bool dup = false;
-                    foreach (string x in names) if (string.Equals(x, h, StringComparison.OrdinalIgnoreCase)) { dup = true; break; }
-                    if (!dup) names.Add(h);
+                    foreach (string x in manualNames) if (string.Equals(x, h, StringComparison.OrdinalIgnoreCase)) { dup = true; break; }
+                    if (!dup) manualNames.Add(h);
                 }
+            }
+            // Ручной выбор имеет смысл только для конкретных врагов (до 5). Если отмечено больше —
+            // это не пик, а «выбрать всех»: игнорируем ручной список и используем автоопределение.
+            if (manualNames.Count > 0 && manualNames.Count <= 5)
+            {
+                names = manualNames;
             }
             else if (st != null && !st.IsMainMenu && _enemyHeroIds != null && _enemyHeroIds.Count > 0)
             {
