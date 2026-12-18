@@ -21,6 +21,11 @@ namespace DotaAssistant
         private ComboBox cboOverlayPos;
         private ComboBox cboOverlayMode;
         private CheckBox chkScreenAutoAi;
+        private NumericUpDown nudOverlayOpacity;
+        private NumericUpDown nudOverlayScale;
+        private CheckBox chkOverlayTips;
+        private CheckBox chkOverlayAiBlock;
+        private CheckBox chkOverlayScrBlock;
         private CheckBox chkVoice;
         private Label lblVoiceStatus;
 
@@ -31,7 +36,7 @@ namespace DotaAssistant
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(620, 930);
+            ClientSize = new Size(620, 1000);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(245, 246, 250);
 
@@ -61,6 +66,62 @@ namespace DotaAssistant
             cboOverlayMode.Anchor = AnchorStyles.Left;
             t.Controls.Add(cboOverlayMode, 1, t.RowCount);
             t.RowCount++;
+            t.Controls.Add(MakeLabel("Прозрачность и масштаб:"), 0, t.RowCount);
+            FlowLayoutPanel flpOvNum = new FlowLayoutPanel();
+            flpOvNum.Dock = DockStyle.Fill;
+            flpOvNum.AutoSize = true;
+            flpOvNum.WrapContents = false;
+            flpOvNum.Margin = new Padding(0);
+            Label lOp = new Label();
+            lOp.Text = "Прозрачность, %:";
+            lOp.AutoSize = true;
+            lOp.Margin = new Padding(0, 6, 3, 0);
+            lOp.Font = new Font("Segoe UI", 8.5f);
+            nudOverlayOpacity = new NumericUpDown();
+            nudOverlayOpacity.Minimum = 40;
+            nudOverlayOpacity.Maximum = 100;
+            nudOverlayOpacity.Value = Math.Max(40, Math.Min(100, s.OverlayOpacity));
+            nudOverlayOpacity.Width = 52;
+            nudOverlayOpacity.Margin = new Padding(0, 3, 8, 0);
+            Label lSc = new Label();
+            lSc.Text = "Масштаб, %:";
+            lSc.AutoSize = true;
+            lSc.Margin = new Padding(0, 6, 3, 0);
+            lSc.Font = new Font("Segoe UI", 8.5f);
+            nudOverlayScale = new NumericUpDown();
+            nudOverlayScale.Minimum = 75;
+            nudOverlayScale.Maximum = 150;
+            nudOverlayScale.Increment = 5;
+            nudOverlayScale.Value = Math.Max(75, Math.Min(150, s.OverlayScale));
+            nudOverlayScale.Width = 52;
+            nudOverlayScale.Margin = new Padding(0, 3, 0, 0);
+            flpOvNum.Controls.Add(lOp);
+            flpOvNum.Controls.Add(nudOverlayOpacity);
+            flpOvNum.Controls.Add(lSc);
+            flpOvNum.Controls.Add(nudOverlayScale);
+            t.Controls.Add(flpOvNum, 1, t.RowCount);
+            t.RowCount++;
+            FlowLayoutPanel flpOvBlocks = new FlowLayoutPanel();
+            flpOvBlocks.Dock = DockStyle.Fill;
+            flpOvBlocks.AutoSize = true;
+            flpOvBlocks.WrapContents = true;
+            flpOvBlocks.Margin = new Padding(0, 2, 0, 0);
+            Label lBlk = new Label();
+            lBlk.Text = "Показывать в полном виде:";
+            lBlk.AutoSize = true;
+            lBlk.ForeColor = Color.FromArgb(70, 80, 100);
+            lBlk.Font = new Font("Segoe UI", 8.5f);
+            lBlk.Margin = new Padding(0, 5, 6, 0);
+            chkOverlayTips = new CheckBox(); chkOverlayTips.Text = "советы"; chkOverlayTips.Checked = s.OverlayShowTips; chkOverlayTips.AutoSize = true; chkOverlayTips.Font = new Font("Segoe UI", 8.5f); chkOverlayTips.Margin = new Padding(0, 3, 6, 0);
+            chkOverlayAiBlock = new CheckBox(); chkOverlayAiBlock.Text = "совет ИИ"; chkOverlayAiBlock.Checked = s.OverlayShowAi; chkOverlayAiBlock.AutoSize = true; chkOverlayAiBlock.Font = new Font("Segoe UI", 8.5f); chkOverlayAiBlock.Margin = new Padding(0, 3, 6, 0);
+            chkOverlayScrBlock = new CheckBox(); chkOverlayScrBlock.Text = "ИИ-взгляд на экран"; chkOverlayScrBlock.Checked = s.OverlayShowScreenAi; chkOverlayScrBlock.AutoSize = true; chkOverlayScrBlock.Font = new Font("Segoe UI", 8.5f); chkOverlayScrBlock.Margin = new Padding(0, 3, 6, 0);
+            flpOvBlocks.Controls.Add(lBlk);
+            flpOvBlocks.Controls.Add(chkOverlayTips);
+            flpOvBlocks.Controls.Add(chkOverlayAiBlock);
+            flpOvBlocks.Controls.Add(chkOverlayScrBlock);
+            t.Controls.Add(flpOvBlocks, 0, t.RowCount);
+            t.SetColumnSpan(flpOvBlocks, 2);
+            t.RowCount++;
             t.Controls.Add(MakeLabel("Положение оверлея на экране:"), 0, t.RowCount);
             cboOverlayPos = new ComboBox();
             cboOverlayPos.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -74,7 +135,7 @@ namespace DotaAssistant
             ovHint.AutoSize = true;
             ovHint.MaximumSize = new Size(580, 0);
             ovHint.ForeColor = Color.DimGray;
-            ovHint.Text = "Включение: кнопка «🖥 Оверлей» на вкладках «Герой и билд» / «Что делать?» или Ctrl+Shift+O. Ctrl+Shift+A — спросить ИИ прямо в игре. Оверлей не забирает фокус и пропускает клики мыши. Чтобы он был виден поверх игры, используй режим «окно без рамки» или оконный (в эксклюзивном полноэкранном режиме Windows может его скрывать).";
+            ovHint.Text = "Включение: кнопка «🖥 Оверлей» или Ctrl+Shift+O. Ctrl+Shift+E — режим настройки оверлея: его можно перетаскивать мышью и нажать «✅ Я купил: …» прямо в оверлее; там же кнопка «✓ Готово». Ctrl+Shift+A — спросить ИИ, Ctrl+Shift+Q — ИИ-взгляд на экран. Обычно оверлей не забирает фокус и пропускает клики. Для отображения поверх игры используй режим «окно без рамки» или оконный.";
             t.Controls.Add(ovHint, 0, t.RowCount);
             t.SetColumnSpan(ovHint, 2);
             t.RowCount++;
@@ -287,6 +348,11 @@ namespace DotaAssistant
             s.ScreenAutoAi = chkScreenAutoAi.Checked;
             s.OverlayMode = cboOverlayMode.SelectedIndex == 1 ? "build" : "full";
             s.OverlayPosition = IndexToPos(cboOverlayPos.SelectedIndex);
+            s.OverlayOpacity = (int)nudOverlayOpacity.Value;
+            s.OverlayScale = (int)nudOverlayScale.Value;
+            s.OverlayShowTips = chkOverlayTips.Checked;
+            s.OverlayShowAi = chkOverlayAiBlock.Checked;
+            s.OverlayShowScreenAi = chkOverlayScrBlock.Checked;
         }
 
         private static int PosToIndex(string pos)

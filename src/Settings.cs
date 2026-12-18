@@ -24,6 +24,14 @@ namespace DotaAssistant
         public int PreferredPosition { get; set; }
         public string OverlayMode { get; set; }
         public bool ScreenAutoAi { get; set; }
+        public int OverlayOpacity { get; set; }
+        public int OverlayScale { get; set; }
+        public bool OverlayShowTips { get; set; }
+        public bool OverlayShowAi { get; set; }
+        public bool OverlayShowScreenAi { get; set; }
+        public bool OverlayUseCustomPos { get; set; }
+        public int OverlayLeft { get; set; }
+        public int OverlayTop { get; set; }
 
         public AppSettings()
         {
@@ -50,6 +58,14 @@ namespace DotaAssistant
             PreferredPosition = 0;
             OverlayMode = "full";
             ScreenAutoAi = true;
+            OverlayOpacity = 86;
+            OverlayScale = 100;
+            OverlayShowTips = true;
+            OverlayShowAi = true;
+            OverlayShowScreenAi = true;
+            OverlayUseCustomPos = false;
+            OverlayLeft = 0;
+            OverlayTop = 0;
         }
 
         public static AppSettings Load()
@@ -82,6 +98,8 @@ namespace DotaAssistant
                 s.OverlayPosition = "top-right";
             if (s.OverlayMode != "full" && s.OverlayMode != "build") s.OverlayMode = "full";
             if (s.PreferredPosition < 0 || s.PreferredPosition > 5) s.PreferredPosition = 0;
+            if (s.OverlayOpacity < 30 || s.OverlayOpacity > 100) s.OverlayOpacity = 86;
+            if (s.OverlayScale < 75 || s.OverlayScale > 150) s.OverlayScale = 100;
             if (s.IntervalSeconds < 2) s.IntervalSeconds = 8;
             if (s.IntervalSeconds > 600) s.IntervalSeconds = 600;
             if (s.CooldownSeconds < 10) s.CooldownSeconds = 120;

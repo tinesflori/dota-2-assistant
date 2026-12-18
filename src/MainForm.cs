@@ -29,6 +29,7 @@ namespace DotaAssistant
         private const int HOTKEY_ID_OVERLAY = 0x1448;
         private const int HOTKEY_ID_ASK = 0x1449;
         private const int HOTKEY_ID_SCREEN = 0x144A;
+        private const int HOTKEY_ID_EDIT = 0x144B;
         private const uint MOD_CONTROL = 0x0002;
         private const uint MOD_SHIFT = 0x0004;
         private const int WM_HOTKEY = 0x0312;
@@ -1179,6 +1180,7 @@ namespace DotaAssistant
             try { RegisterHotKey(Handle, HOTKEY_ID_OVERLAY, MOD_CONTROL | MOD_SHIFT, (uint)Keys.O); } catch { }
             try { RegisterHotKey(Handle, HOTKEY_ID_ASK, MOD_CONTROL | MOD_SHIFT, (uint)Keys.A); } catch { }
             try { RegisterHotKey(Handle, HOTKEY_ID_SCREEN, MOD_CONTROL | MOD_SHIFT, (uint)Keys.Q); } catch { }
+            try { RegisterHotKey(Handle, HOTKEY_ID_EDIT, MOD_CONTROL | MOD_SHIFT, (uint)Keys.E); } catch { }
         }
 
         protected override void WndProc(ref Message m)
@@ -1204,6 +1206,11 @@ namespace DotaAssistant
                 if (id == HOTKEY_ID_SCREEN)
                 {
                     OnScreenAiHotkey();
+                    return;
+                }
+                if (id == HOTKEY_ID_EDIT)
+                {
+                    ToggleOverlayInteractive();
                     return;
                 }
             }
@@ -2697,20 +2704,117 @@ namespace DotaAssistant
         {
             try
             {
-                if (_overlay == null) _overlay = new OverlayForm();
-                _overlay.SetBuildOnly(_settings.OverlayMode == "build");
-                _overlay.SetCorner(_settings.OverlayPosition, Screen.PrimaryScreen.Bounds);
+                if (_overlay == null)
+                {
+                    _overlay = new OverlayForm();
+                    _overlay.BuyClicked += delegate { OnOverlayBuyNext(); };
+                    _overlay.DoneClicked += delegate { OnOverlayDone(); };
+                    _overlay.MovedByUser += delegate { SaveOverlayCustomPosition(); };
+                }
                 _settings.OverlayEnabled = true;
-                UpdateOverlayContent(LiveState());
+                ApplyOverlaySettings();
                 if (!_overlay.Visible) _overlay.Show();
+                ApplyOverlaySettings();
                 _overlay.KeepOnTop();
                 UpdateOverlayButtons();
-                SetFoot("Оверлей включён · Ctrl+Shift+O — вкл/выкл · Ctrl+Shift+A — спросить ИИ");
+                SetFoot("Оверлей включён · Ctrl+Shift+O — вкл/выкл · Ctrl+Shift+E — настройка · Ctrl+Shift+A — спросить ИИ");
             }
             catch (Exception ex)
             {
                 SetFoot("Не удалось показать оверлей: " + ex.Message);
             }
+        }
+
+        /// <summary>Применить настройки оверлея: масштаб, прозрачность, видимые блоки, вид и позицию (угол или своё место).</summary>
+        private void ApplyOverlaySettings()
+        {
+            if (_overlay == null) return;
+            try
+            {
+                _overlay.ApplySettings(_settings.OverlayScale / 100f, _settings.OverlayOpacity,
+                    _settings.OverlayShowTips, _settings.OverlayShowAi, _settings.OverlayShowScreenAi,
+                    _settings.OverlayMode == "build");
+                Rectangle scr = Screen.PrimaryScreen.Bounds;
+                if (_settings.OverlayUseCustomPos)
+                {
+                    int x = _settings.OverlayLeft;
+                    int y = _settings.OverlayTop;
+                    if (x < scr.Left - _overlay.Width + 80) x = scr.Left - _overlay.Width + 80;
+                    if (x > scr.Right - 80) x = scr.Right - 80;
+                    if (y < scr.Top) y = scr.Top;
+                    if (y > scr.Bottom - 40) y = scr.Bottom - 40;
+                    _overlay.Location = new Point(x, y);
+                }
+                else
+                {
+                    _overlay.SetCorner(_settings.OverlayPosition, scr);
+                }
+                if (_overlay.Visible) UpdateOverlayContent(LiveState());
+            }
+            catch { }
+        }
+
+        /// <summary>Режим настройки оверлея (Ctrl+Shift+E): окно кликабельно, перетаскивается мышью, видна кнопка «✅ Я купил».</summary>
+        private void ToggleOverlayInteractive()
+        {
+            if (_overlay == null || !_overlay.Visible) ShowOverlay();
+            if (_overlay == null) return;
+            bool on = !_overlay.IsInteractive;
+            _overlay.SetInteractive(on);
+            if (on)
+            {
+                _overlay.KeepOnTop();
+                SetFoot("Настройка оверлея: перетаскивай мышью, кнопка «✅ Я купил» активна. Ctrl+Shift+E или «✓ Готово» — выйти");
+                if (_tray != null && _settings.TrayNotifications)
+                {
+                    try { _tray.ShowBalloonTip(5000, "Настройка оверлея", "Перетаскивай оверлей мышью. Кнопка «✅ Я купил» отмечает следующий предмет. Размер, прозрачность и блоки — в настройках программы.", ToolTipIcon.Info); } catch { }
+                }
+            }
+            else
+            {
+                SaveOverlayCustomPosition();
+                _overlay.KeepOnTop();
+                SetFoot("Оверлей снова прозрачен для кликов · Ctrl+Shift+E — настройка");
+            }
+        }
+
+        private void SaveOverlayCustomPosition()
+        {
+            try
+            {
+                if (_overlay == null) return;
+                _settings.OverlayUseCustomPos = true;
+                _settings.OverlayLeft = _overlay.Location.X;
+                _settings.OverlayTop = _overlay.Location.Y;
+                _settings.Save();
+            }
+            catch { }
+        }
+
+        private void OnOverlayDone()
+        {
+            if (_overlay == null) return;
+            if (_overlay.IsInteractive)
+            {
+                _overlay.SetInteractive(false);
+                SaveOverlayCustomPosition();
+                _overlay.KeepOnTop();
+                SetFoot("Оверлей снова прозрачен для кликов · Ctrl+Shift+E — настройка");
+            }
+        }
+
+        /// <summary>Кнопка «✅ Я купил: …» в оверлее — отметить текущий следующий предмет купленным.</summary>
+        private void OnOverlayBuyNext()
+        {
+            GsiState st = LiveState();
+            BuildItem ni = FindNextBuildItem(st);
+            if (ni == null)
+            {
+                SetFoot("Все предметы билда уже куплены или отмечены");
+                return;
+            }
+            _manualOwned.Add(ni.ItemId);
+            RefreshAfterOwnershipChange("Отмечено: " + ni.Name + " куплен — цель и совет ИИ обновлены");
         }
 
         private void HideOverlay()
@@ -2944,6 +3048,7 @@ namespace DotaAssistant
             string next = "";
             string componentsText = "";
             string nextIconKey = "";
+            string nextItemName = "";
             string tips = "• Смотри на миникарту каждые 3–5 секунд\r\n• Не ходи в туман без вардов\r\n• После драки забирай волну или лагерь";
             Color accent = Color.FromArgb(90, 110, 150);
 
@@ -2979,6 +3084,7 @@ namespace DotaAssistant
                     }
                     if (nextItem != null)
                     {
+                        nextItemName = nextItem.Name;
                         nextIconKey = nextItem.Key;
                         ItemImages.EnsureAsync(nextItem.Key, OnItemIconReady);
                         List<ItemInfo> missLeaves;
@@ -3022,16 +3128,19 @@ namespace DotaAssistant
             string evText = (DateTime.Now - _lastEventAt).TotalSeconds <= 10 ? _lastEventText : "";
             _overlay.SetContent(title, evText, stats, next, componentsText, tips, accent, _overlayAiText, _screenAiText);
             _overlay.SetNextIcon(nextIconKey);
+            _overlay.SetBuyText(nextItemName);
         }
 
         // ============================ НАСТРОЙКИ И СЕРВИС ============================
 
         private void OnSettingsClick()
         {
+            string oldCorner = _settings.OverlayPosition;
             using (SettingsForm sf = new SettingsForm(_settings))
             {
                 if (sf.ShowDialog(this) == DialogResult.OK)
                 {
+                    if (oldCorner != _settings.OverlayPosition) _settings.OverlayUseCustomPos = false;
                     _settings.Save();
                     if (_monitoring)
                     {
@@ -3042,9 +3151,7 @@ namespace DotaAssistant
                     CheckAiAsync(false);
                     if (_overlay != null && _overlay.Visible)
                     {
-                        _overlay.SetBuildOnly(_settings.OverlayMode == "build");
-                        _overlay.SetCorner(_settings.OverlayPosition, Screen.PrimaryScreen.Bounds);
-                        UpdateOverlayContent(LiveState());
+                        ApplyOverlaySettings();
                     }
                 }
             }

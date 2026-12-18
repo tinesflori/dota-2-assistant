@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -6,30 +7,48 @@ using System.Windows.Forms;
 namespace DotaAssistant
 {
     /// <summary>
-    /// Полупрозрачное окно-оверлей поверх игры. Не забирает фокус (WS_EX_NOACTIVATE),
-    /// не появляется на панели задач (WS_EX_TOOLWINDOW) и пропускает клики мыши (WS_EX_TRANSPARENT).
-    /// Два режима: полный (герой, статистика, сборка, советы, ИИ) и компактный «только сборка».
+    /// Полупрозрачное окно-оверлей поверх игры.
+    /// Обычный режим: не забирает фокус (WS_EX_NOACTIVATE) и пропускает клики мыши (WS_EX_TRANSPARENT).
+    /// Режим настройки (SetInteractive(true)): клики проходят, окно можно перетаскивать мышью,
+    /// появляется панель с кнопками «✅ Я купил: …» и «✓ Готово».
+    /// Поддерживает масштаб, прозрачность, выбор отображаемых блоков и два вида (полный / только сборка).
     /// </summary>
     public class OverlayForm : Form
     {
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll")]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_FRAMECHANGED = 0x0020;
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_TRANSPARENT = 0x00000020;
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
 
-        private const int FULL_HEIGHT = 468;
-        private const int BUILD_HEIGHT = 168;
-        private const int ROW_STATS = 2;
-        private const int ROW_TIPS = 5;
-        private const int ROW_AI_TITLE = 6;
-        private const int ROW_AI = 7;
-        private const int ROW_SCR_TITLE = 8;
-        private const int ROW_SCR = 9;
+        private const float BASE_WIDTH = 452f;
+        private const float BASE_TIPS = 120f;
+        private const float BASE_PAD_BOTTOM = 8f;
 
+        // 0 title, 1 event, 2 stats, 3 next, 4 components, 5 tips (percent), 6 aiTitle, 7 ai, 8 scrTitle, 9 scr, 10 toolbar
+        private static readonly float[] RowBase = new float[] { 26f, 22f, 38f, 42f, 40f, 0f, 20f, 72f, 20f, 54f, 44f };
+
+        private float _scale = 1f;
+        private bool _buildOnly = false;
+        private bool _interactive = false;
+        private bool _showTips = true;
+        private bool _showAi = true;
+        private bool _showScreenAi = true;
+
+        private Panel root;
         private Panel pnlAccent;
         private TableLayoutPanel table;
+        private TableLayoutPanel pNextRow;
         private Label lblTitle;
         private Label lblEvent;
         private Label lblStats;
@@ -41,8 +60,24 @@ namespace DotaAssistant
         private Label lblScreenAiTitle;
         private Label lblScreenAi;
         private PictureBox picNext;
+        private FlowLayoutPanel flpInteractive;
+        private Button btnBuy;
+        private Button btnDone;
+        private Label lblDragHint;
         private Image _nextImg = null;
-        private bool _buildOnly = false;
+
+        private readonly List<Control> _fontControls = new List<Control>();
+        private readonly List<float> _fontSizes = new List<float>();
+        private readonly List<FontStyle> _fontStyles = new List<FontStyle>();
+
+        /// <summary>Нажата кнопка «✅ Я купил: …» (отметить текущий следующий предмет купленным).</summary>
+        public event Action BuyClicked;
+        /// <summary>Нажата кнопка «✓ Готово» — выйти из режима настройки оверлея.</summary>
+        public event Action DoneClicked;
+        /// <summary>Пользователь перетащил оверлей мышью (нужно сохранить новую позицию).</summary>
+        public event Action MovedByUser;
+
+        public bool IsInteractive { get { return _interactive; } }
 
         public OverlayForm()
         {
@@ -53,11 +88,11 @@ namespace DotaAssistant
             StartPosition = FormStartPosition.Manual;
             BackColor = Color.FromArgb(16, 20, 30);
             Opacity = 0.86;
-            Size = new Size(452, FULL_HEIGHT);
+            Size = new Size(452, 468);
             Font = new Font("Segoe UI", 9.5f);
             AutoScaleMode = AutoScaleMode.None;
 
-            Panel root = new Panel();
+            root = new Panel();
             root.Dock = DockStyle.Fill;
             root.BackColor = Color.FromArgb(16, 20, 30);
             root.Padding = new Padding(12, 0, 12, 8);
@@ -70,53 +105,46 @@ namespace DotaAssistant
             table = new TableLayoutPanel();
             table.Dock = DockStyle.Fill;
             table.ColumnCount = 1;
-            table.RowCount = 10;
+            table.RowCount = 11;
             table.BackColor = Color.FromArgb(16, 20, 30);
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));   // 0 title
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));   // 1 event
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));   // 2 stats
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));   // 3 next (goal + icon)
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));   // 4 components
-            table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));   // 5 tips
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));   // 6 ai title
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));   // 7 ai text
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));   // 8 screen ai title
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));   // 9 screen ai text
+            for (int i = 0; i < 11; i++) table.RowStyles.Add(new RowStyle(SizeType.Absolute, RowBase[i]));
+            table.RowStyles[5] = new RowStyle(SizeType.Percent, 100);
 
-            lblTitle = MakeLabel(12.5f, FontStyle.Bold, Color.White, ContentAlignment.MiddleLeft);
-            lblTitle.Margin = new Padding(0, 4, 0, 0);
+            lblTitle = MakeLabel(12.5f, FontStyle.Bold, Color.White, ContentAlignment.MiddleLeft, true);
+            lblTitle.AutoEllipsis = true;
+            lblTitle.Margin = new Padding(0, 3, 0, 0);
             lblTitle.Text = "Dota 2 Помощник";
 
-            lblEvent = MakeLabel(9.5f, FontStyle.Bold, Color.FromArgb(255, 196, 84), ContentAlignment.MiddleLeft);
+            lblEvent = MakeLabel(9.5f, FontStyle.Bold, Color.FromArgb(255, 196, 84), ContentAlignment.MiddleLeft, true);
             lblEvent.AutoEllipsis = true;
 
-            lblStats = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(202, 210, 228), ContentAlignment.TopLeft);
+            lblStats = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(202, 210, 228), ContentAlignment.TopLeft, true);
             lblStats.Text = "Ожидание данных из игры...";
 
-            lblNext = MakeLabel(9.5f, FontStyle.Bold, Color.FromArgb(255, 214, 102), ContentAlignment.TopLeft);
+            lblNext = MakeLabel(9.5f, FontStyle.Bold, Color.FromArgb(255, 214, 102), ContentAlignment.TopLeft, true);
             lblNext.Text = "";
 
-            lblComponents = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(190, 230, 200), ContentAlignment.TopLeft);
+            lblComponents = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(190, 230, 200), ContentAlignment.TopLeft, true);
             lblComponents.Text = "";
 
-            lblTips = MakeLabel(9.5f, FontStyle.Regular, Color.FromArgb(240, 243, 250), ContentAlignment.TopLeft);
+            lblTips = MakeLabel(9.5f, FontStyle.Regular, Color.FromArgb(240, 243, 250), ContentAlignment.TopLeft, true);
             lblTips.Margin = new Padding(0, 2, 0, 2);
             lblTips.Text = "";
 
-            lblAiTitle = MakeLabel(8.5f, FontStyle.Bold, Color.FromArgb(140, 195, 255), ContentAlignment.MiddleLeft);
+            lblAiTitle = MakeLabel(8.5f, FontStyle.Bold, Color.FromArgb(140, 195, 255), ContentAlignment.MiddleLeft, true);
             lblAiTitle.Text = "Совет ИИ (Ctrl+Shift+A — спросить сейчас):";
 
-            lblAi = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(225, 232, 245), ContentAlignment.TopLeft);
+            lblAi = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(225, 232, 245), ContentAlignment.TopLeft, true);
             lblAi.Text = "";
 
-            lblScreenAiTitle = MakeLabel(8.5f, FontStyle.Bold, Color.FromArgb(150, 230, 200), ContentAlignment.MiddleLeft);
+            lblScreenAiTitle = MakeLabel(8.5f, FontStyle.Bold, Color.FromArgb(150, 230, 200), ContentAlignment.MiddleLeft, true);
             lblScreenAiTitle.Text = "ИИ-взгляд на экран (Ctrl+Shift+Q — посмотреть сейчас):";
 
-            lblScreenAi = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(225, 232, 245), ContentAlignment.TopLeft);
+            lblScreenAi = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(225, 232, 245), ContentAlignment.TopLeft, true);
             lblScreenAi.Text = "";
 
             // строка цели покупки: иконка предмета + текст
-            TableLayoutPanel pNextRow = new TableLayoutPanel();
+            pNextRow = new TableLayoutPanel();
             pNextRow.Dock = DockStyle.Fill;
             pNextRow.ColumnCount = 2;
             pNextRow.RowCount = 1;
@@ -135,6 +163,55 @@ namespace DotaAssistant
             pNextRow.Controls.Add(picNext, 0, 0);
             pNextRow.Controls.Add(lblNext, 1, 0);
 
+            // интерактивная панель (видна только в режиме настройки оверлея)
+            flpInteractive = new FlowLayoutPanel();
+            flpInteractive.Dock = DockStyle.Fill;
+            flpInteractive.WrapContents = false;
+            flpInteractive.AutoScroll = false;
+            flpInteractive.BackColor = Color.FromArgb(24, 30, 44);
+            flpInteractive.Padding = new Padding(4, 4, 4, 2);
+            flpInteractive.Margin = new Padding(0, 4, 0, 0);
+            flpInteractive.Visible = false;
+
+            btnBuy = new Button();
+            btnBuy.Text = "✅ Я купил: —";
+            btnBuy.AutoSize = true;
+            btnBuy.Height = 30;
+            btnBuy.FlatStyle = FlatStyle.Flat;
+            btnBuy.FlatAppearance.BorderColor = Color.FromArgb(46, 160, 67);
+            btnBuy.BackColor = Color.FromArgb(46, 130, 66);
+            btnBuy.ForeColor = Color.White;
+            btnBuy.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            btnBuy.Cursor = Cursors.Hand;
+            btnBuy.Margin = new Padding(0, 0, 6, 0);
+            btnBuy.Padding = new Padding(4, 1, 4, 1);
+            btnBuy.Click += delegate { if (BuyClicked != null) { try { BuyClicked(); } catch { } } };
+
+            btnDone = new Button();
+            btnDone.Text = "✓ Готово";
+            btnDone.AutoSize = true;
+            btnDone.Height = 30;
+            btnDone.FlatStyle = FlatStyle.Flat;
+            btnDone.FlatAppearance.BorderColor = Color.FromArgb(110, 130, 170);
+            btnDone.BackColor = Color.FromArgb(55, 66, 92);
+            btnDone.ForeColor = Color.White;
+            btnDone.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            btnDone.Cursor = Cursors.Hand;
+            btnDone.Margin = new Padding(0, 0, 6, 0);
+            btnDone.Padding = new Padding(4, 1, 4, 1);
+            btnDone.Click += delegate { if (DoneClicked != null) { try { DoneClicked(); } catch { } } };
+
+            lblDragHint = new Label();
+            lblDragHint.Text = "↔ Перетащи мышью";
+            lblDragHint.AutoSize = true;
+            lblDragHint.ForeColor = Color.FromArgb(170, 182, 205);
+            lblDragHint.Margin = new Padding(2, 7, 0, 0);
+            RegisterFont(lblDragHint, 8.5f, FontStyle.Regular);
+
+            flpInteractive.Controls.Add(btnBuy);
+            flpInteractive.Controls.Add(btnDone);
+            flpInteractive.Controls.Add(lblDragHint);
+
             table.Controls.Add(lblTitle, 0, 0);
             table.Controls.Add(lblEvent, 0, 1);
             table.Controls.Add(lblStats, 0, 2);
@@ -145,57 +222,207 @@ namespace DotaAssistant
             table.Controls.Add(lblAi, 0, 7);
             table.Controls.Add(lblScreenAiTitle, 0, 8);
             table.Controls.Add(lblScreenAi, 0, 9);
+            table.Controls.Add(flpInteractive, 0, 10);
 
             root.Controls.Add(table);
             root.Controls.Add(pnlAccent);
             Controls.Add(root);
+            LayoutRows();
         }
 
-        private static Label MakeLabel(float size, FontStyle style, Color color, ContentAlignment align)
+        private Label MakeLabel(float size, FontStyle style, Color color, ContentAlignment align, bool fill)
         {
             Label l = new Label();
-            l.Dock = DockStyle.Fill;
+            if (fill) l.Dock = DockStyle.Fill;
             l.AutoSize = false;
             l.AutoEllipsis = false;
-            l.Font = new Font("Segoe UI", size, style);
             l.ForeColor = color;
             l.TextAlign = align;
             l.Margin = new Padding(0);
+            RegisterFont(l, size, style);
             return l;
         }
 
-        protected override bool ShowWithoutActivation { get { return true; } }
+        private void RegisterFont(Control c, float size, FontStyle style)
+        {
+            _fontControls.Add(c);
+            _fontSizes.Add(size);
+            _fontStyles.Add(style);
+            c.Font = new Font("Segoe UI", size, style);
+        }
+
+        private void ApplyFonts()
+        {
+            for (int i = 0; i < _fontControls.Count; i++)
+            {
+                try
+                {
+                    // старые шрифты не освобождаем вручную: WinForms может ещё использовать их при пересчёте размеров
+                    Font nf = new Font("Segoe UI", Math.Max(6f, _fontSizes[i] * _scale), _fontStyles[i]);
+                    _fontControls[i].Font = nf;
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>Пересчитать высоты строк, видимость блоков и размеры окна под текущие настройки.</summary>
+        private void LayoutRows()
+        {
+            float s = _scale;
+            bool full = !_buildOnly;
+            bool visStats = full;
+            bool visTips = full && _showTips;
+            bool visAi = full && _showAi;
+            bool visScr = full && _showScreenAi;
+            bool visTools = _interactive;
+
+            lblStats.Visible = visStats;
+            lblTips.Visible = visTips;
+            lblAiTitle.Visible = visAi;
+            lblAi.Visible = visAi;
+            lblScreenAiTitle.Visible = visScr;
+            lblScreenAi.Visible = visScr;
+            flpInteractive.Visible = visTools;
+
+            table.SuspendLayout();
+            table.RowStyles.Clear();
+            float fixedSum = 0;
+            for (int i = 0; i < 11; i++)
+            {
+                if (i == 5)
+                {
+                    table.RowStyles.Add(visTips ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, 0));
+                    continue;
+                }
+                bool vis = true;
+                switch (i)
+                {
+                    case 2: vis = visStats; break;
+                    case 6: case 7: vis = visAi; break;
+                    case 8: case 9: vis = visScr; break;
+                    case 10: vis = visTools; break;
+                }
+                float h = vis ? RowBase[i] * s : 0;
+                table.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
+                fixedSum += h;
+            }
+            float tipsH = visTips ? BASE_TIPS * s : 0;
+            float padBottom = BASE_PAD_BOTTOM * s;
+            root.Padding = new Padding((int)Math.Round(12 * s), 0, (int)Math.Round(12 * s), (int)Math.Round(padBottom));
+            int newW = (int)Math.Round(BASE_WIDTH * s);
+            int newH = (int)Math.Round(4 + padBottom + fixedSum + tipsH);
+            if (newW < 200) newW = 200;
+            if (newH < 60) newH = 60;
+            Size = new Size(newW, newH);
+            try
+            {
+                pNextRow.ColumnStyles[0].Width = (float)Math.Round(56 * s);
+                picNext.Margin = new Padding(0, (int)Math.Round(3 * s), (int)Math.Round(8 * s), (int)Math.Round(3 * s));
+                lblTitle.Margin = new Padding(0, (int)Math.Round(3 * s), 0, 0);
+                lblTips.Margin = new Padding(0, (int)Math.Round(2 * s), 0, (int)Math.Round(2 * s));
+                flpInteractive.Margin = new Padding(0, (int)Math.Round(4 * s), 0, 0);
+                flpInteractive.Padding = new Padding((int)Math.Round(4 * s), (int)Math.Round(4 * s), (int)Math.Round(4 * s), (int)Math.Round(2 * s));
+                btnBuy.Margin = new Padding(0, 0, (int)Math.Round(6 * s), 0);
+                btnDone.Margin = new Padding(0, 0, (int)Math.Round(6 * s), 0);
+            }
+            catch { }
+            ApplyFonts();
+            table.ResumeLayout(true);
+        }
+
+        /// <summary>Применить пользовательские настройки оверлея (масштаб, прозрачность, блоки, режим).</summary>
+        public void ApplySettings(float scale, int opacityPercent, bool showTips, bool showAi, bool showScreenAi, bool buildOnly)
+        {
+            if (scale < 0.5f) scale = 0.5f;
+            if (scale > 2.0f) scale = 2.0f;
+            if (opacityPercent < 20) opacityPercent = 20;
+            if (opacityPercent > 100) opacityPercent = 100;
+            _scale = scale;
+            try { Opacity = opacityPercent / 100.0; } catch { }
+            _showTips = showTips;
+            _showAi = showAi;
+            _showScreenAi = showScreenAi;
+            _buildOnly = buildOnly;
+            LayoutRows();
+        }
+
+        /// <summary>Совместимость: компактный режим «только сборка».</summary>
+        public void SetBuildOnly(bool buildOnly)
+        {
+            if (_buildOnly == buildOnly) return;
+            _buildOnly = buildOnly;
+            LayoutRows();
+        }
+
+        protected override bool ShowWithoutActivation { get { return !_interactive; } }
 
         protected override CreateParams CreateParams
         {
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x08000000 /* WS_EX_NOACTIVATE */ | 0x00000080 /* WS_EX_TOOLWINDOW */ | 0x00000020 /* WS_EX_TRANSPARENT */;
+                cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT;
                 return cp;
             }
         }
 
-        /// <summary>Компактный режим «только сборка»: скрывает статистику, советы и блоки ИИ.</summary>
-        public void SetBuildOnly(bool buildOnly)
+        protected override void OnHandleCreated(EventArgs e)
         {
-            if (_buildOnly == buildOnly) return;
-            _buildOnly = buildOnly;
-            bool full = !buildOnly;
-            lblStats.Visible = full;
-            lblTips.Visible = full;
-            lblAiTitle.Visible = full;
-            lblAi.Visible = full;
-            lblScreenAiTitle.Visible = full;
-            lblScreenAi.Visible = full;
-            table.RowStyles[ROW_STATS] = new RowStyle(SizeType.Absolute, full ? 38 : 0);
-            table.RowStyles[ROW_TIPS] = full ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, 0);
-            table.RowStyles[ROW_AI_TITLE] = new RowStyle(SizeType.Absolute, full ? 20 : 0);
-            table.RowStyles[ROW_AI] = new RowStyle(SizeType.Absolute, full ? 72 : 0);
-            table.RowStyles[ROW_SCR_TITLE] = new RowStyle(SizeType.Absolute, full ? 20 : 0);
-            table.RowStyles[ROW_SCR] = new RowStyle(SizeType.Absolute, full ? 54 : 0);
-            int newHeight = buildOnly ? BUILD_HEIGHT : FULL_HEIGHT;
-            if (Height != newHeight) Height = newHeight;
+            base.OnHandleCreated(e);
+            ApplyExStyle();
+        }
+
+        private void ApplyExStyle()
+        {
+            try
+            {
+                if (!IsHandleCreated) return;
+                int ex = GetWindowLong(Handle, GWL_EXSTYLE);
+                if (_interactive)
+                {
+                    ex &= ~WS_EX_NOACTIVATE;
+                    ex &= ~WS_EX_TRANSPARENT;
+                }
+                else
+                {
+                    ex |= WS_EX_NOACTIVATE;
+                    ex |= WS_EX_TRANSPARENT;
+                }
+                SetWindowLong(Handle, GWL_EXSTYLE, ex);
+                SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
+            catch { }
+        }
+
+        /// <summary>Включить/выключить режим настройки: окно становится кликабельным и перетаскиваемым мышью.</summary>
+        public void SetInteractive(bool on)
+        {
+            if (_interactive == on) return;
+            _interactive = on;
+            ApplyExStyle();
+            LayoutRows();
+            if (on)
+            {
+                try { Activate(); } catch { }
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (_interactive)
+            {
+                if (m.Msg == 0x0084 /* WM_NCHITTEST */)
+                {
+                    base.WndProc(ref m);
+                    if (m.Result.ToInt32() == 1 /* HTCLIENT */) m.Result = (IntPtr)2 /* HTCAPTION: перетаскивание за любую свободную область */;
+                    return;
+                }
+                if (m.Msg == 0x0232 /* WM_EXITSIZEMOVE */)
+                {
+                    if (MovedByUser != null) { try { MovedByUser(); } catch { } }
+                }
+            }
+            base.WndProc(ref m);
         }
 
         public void SetContent(string title, string eventText, string stats, string next, string components, string tips, Color accent, string aiText, string screenAiText)
@@ -209,6 +436,26 @@ namespace DotaAssistant
             lblAi.Text = !string.IsNullOrEmpty(aiText) ? aiText : "Пока нет совета ИИ. Нажми Ctrl+Shift+A во время игры — ИИ подскажет, что делать прямо сейчас.";
             lblScreenAi.Text = !string.IsNullOrEmpty(screenAiText) ? screenAiText : "Нажми Ctrl+Shift+Q — ИИ посмотрит на экран игры и подскажет, что происходит и что делать.";
             pnlAccent.BackColor = accent;
+        }
+
+        /// <summary>Текст кнопки «✅ Я купил: <следующий предмет>».</summary>
+        public void SetBuyText(string nextName)
+        {
+            try
+            {
+                if (btnBuy == null) return;
+                if (!string.IsNullOrEmpty(nextName))
+                {
+                    btnBuy.Text = "✅ Я купил: " + (nextName.Length > 20 ? nextName.Substring(0, 20) + "…" : nextName);
+                    btnBuy.Enabled = true;
+                }
+                else
+                {
+                    btnBuy.Text = "✅ Все предметы куплены";
+                    btnBuy.Enabled = false;
+                }
+            }
+            catch { }
         }
 
         /// <summary>Показывает иконку следующего предмета (из кэша cache\items_img). Пустой ключ — скрыть иконку.</summary>
