@@ -36,7 +36,7 @@ namespace DotaAssistant
         private const float BASE_PAD_BOTTOM = 8f;
 
         // 0 title, 1 event, 2 stats, 3 next, 4 components, 5 tips (percent), 6 aiTitle, 7 ai, 8 scrTitle, 9 scr, 10 toolbar
-        private static readonly float[] RowBase = new float[] { 26f, 22f, 38f, 42f, 40f, 0f, 20f, 72f, 20f, 54f, 44f };
+        private static readonly float[] RowBase = new float[] { 26f, 22f, 38f, 60f, 40f, 0f, 20f, 72f, 20f, 54f, 44f };
 
         private float _scale = 1f;
         private bool _buildOnly = false;

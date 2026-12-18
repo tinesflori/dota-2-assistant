@@ -614,6 +614,7 @@ namespace DotaAssistant
             sb.AppendLine("3. На что смотреть в ближайшие 2–3 минуты — тайминги, карта, варды, драки.");
             sb.AppendLine("Если данных мало — дай советы по сути вопроса и честно скажи, чего не хватает для точного ответа.");
             sb.AppendLine("ВАЖНО: не советуй покупать предметы, которые у игрока уже есть (в инвентаре, в составе собранных предметов или отмечены купленными) — предлагай только то, чего ещё нет.");
+            sb.AppendLine("Не советуй вторые ботинки: если в инвентаре уже есть обувь (Boots of Speed, Power Treads, Phase Boots, Arcane Boots, Tranquil Boots, Boots of Travel и их улучшения), предлагай только улучшение той же линии (например, Guardian Greaves к Arcane Boots или Boots of Bearing к Tranquil Boots), но не другие ботинки.");
             return sb.ToString();
         }
 

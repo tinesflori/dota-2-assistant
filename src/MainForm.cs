@@ -2239,6 +2239,13 @@ namespace DotaAssistant
             {
                 BuildItem bi = li.Tag as BuildItem;
                 if (bi == null || li.SubItems.Count < 6) continue;
+                string bootConflict = GetConflictingBootName(owned, bi.ItemId);
+                if (bootConflict != null)
+                {
+                    string shortName = bootConflict.Length > 13 ? bootConflict.Substring(0, 13) + "…" : bootConflict;
+                    li.SubItems[5].Text = "↷ уже: " + shortName;
+                    continue;
+                }
                 bool manual = _manualOwned.Contains(bi.ItemId);
                 bool has = IsItemOwnedEx(owned, bi.ItemId);
                 if (bi.PhaseOrder == 0)
@@ -2456,6 +2463,7 @@ namespace DotaAssistant
                     if (!isCustom) plan = OpenDota.BuildPlan(reqHero, resolvedPos, out hero, out err);
                 }
                 catch (Exception ex) { err = ex.Message; }
+                try { OpenDota.DeduplicateBootLines(plan); } catch { }
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
@@ -3152,7 +3160,8 @@ namespace DotaAssistant
                         st.RadiantScore, st.DireScore, diffStr, st.Xpm,
                         st.Gpm >= 550 ? "отлично" : (st.Gpm >= 400 ? "нормально" : "низковато"));
 
-                    BuildItem nextItem = FindNextBuildItem(st);
+                    List<BuildItem> upcoming = GetMissingBuildCandidates(st);
+                    BuildItem nextItem = upcoming.Count > 0 ? upcoming[0] : null;
 
                     if (nextItem != null)
                     {
@@ -3160,6 +3169,16 @@ namespace DotaAssistant
                         if (need == 0) next = "Цель: " + nextItem.Name + " (" + nextItem.Cost + " зол.) — хватает, покупай!  ·  ориентир " + nextItem.TargetLabel;
                         else next = string.Format(CultureInfo.InvariantCulture, "Цель: {0} ({1} зол.) — не хватает {2} ≈ {3:0} мин  ·  ориентир {4}",
                             nextItem.Name, nextItem.Cost, need, need / Math.Max(150.0, st.Gpm), nextItem.TargetLabel);
+                        if (upcoming.Count > 1)
+                        {
+                            string later = "";
+                            for (int k = 1; k < upcoming.Count && k <= 2; k++)
+                            {
+                                if (later.Length > 0) later += " → ";
+                                later += upcoming[k].Name;
+                            }
+                            if (later.Length > 0) next += "\r\nДалее: " + later;
+                        }
                     }
                     else if (st.HeroId == _buildHeroId && _buildItems.Count > 0)
                     {

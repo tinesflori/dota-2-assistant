@@ -963,7 +963,48 @@ namespace DotaAssistant
             AddPhaseRole(result, pop.Mid, "mid", "Середина", 2, support ? 6 : 8, pos);
             AddPhaseRole(result, pop.Late, "late", "Поздняя игра", 3, support ? 5 : 6, pos);
             if (support) EnsureSupportExtras(result, pos);
+            DeduplicateBootLines(result);
             return result;
+        }
+
+        /// <summary>
+        /// Линия ботинок: 0 — не ботинки, 1 — базовые Boots of Speed, 2 — Power Treads, 3 — Phase Boots,
+        /// 4 — Arcane Boots / Guardian Greaves, 5 — Tranquil Boots / Boots of Bearing, 6 — Boots of Travel.
+        /// </summary>
+        public static int BootLineKey(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return 0;
+            switch (key.ToLowerInvariant())
+            {
+                case "boots": return 1;
+                case "power_treads": return 2;
+                case "phase_boots": return 3;
+                case "arcane_boots": case "guardian_greaves": return 4;
+                case "tranquil_boots": case "boots_of_bearing": return 5;
+                case "travel_boots": case "travel_boots_2": return 6;
+                default: return 0;
+            }
+        }
+
+        /// <summary>
+        /// Оставляет в сборке только одну линию ботинок (самую приоритетную по весу/фазе) и убирает
+        /// альтернативные ботинки и их улучшения — чтобы программа никогда не советовала «вторые ботинки».
+        /// </summary>
+        public static void DeduplicateBootLines(List<BuildItem> result)
+        {
+            if (result == null || result.Count == 0) return;
+            int chosen = 0;
+            foreach (BuildItem b in result)
+            {
+                int line = BootLineKey(b.Key);
+                if (line >= 2) { chosen = line; break; }
+            }
+            if (chosen == 0) return;
+            result.RemoveAll(delegate(BuildItem b)
+            {
+                int line = BootLineKey(b.Key);
+                return line >= 2 && line != chosen;
+            });
         }
 
         /// <summary>Винрейт героя против каждого врага (heroId врага → % побед героя), кэш 7 дней.</summary>

@@ -236,10 +236,39 @@ namespace DotaAssistant
         /// Считается ли предмет «уже купленным»: он в инвентаре/рюкзаке/тайнике, отмечен вручную
         /// или входит в состав уже собранного улучшенного предмета (например, Boots of Speed при собранных Power Treads).
         /// </summary>
+        private static int GetBootLineByItemId(int itemId)
+        {
+            try
+            {
+                ItemInfo info = OpenDota.FindItem(itemId);
+                if (info != null) return OpenDota.BootLineKey(info.Key);
+            }
+            catch { }
+            return 0;
+        }
+
         private bool IsItemOwnedEx(HashSet<int> ownedIds, int itemId)
         {
             if (ownedIds != null && ownedIds.Contains(itemId)) return true;
             if (_manualOwned.Contains(itemId)) return true;
+            // правило ботинок: одновременно может быть только одна линия обуви
+            int itemLine = GetBootLineByItemId(itemId);
+            if (itemLine >= 1)
+            {
+                if (ownedIds != null)
+                {
+                    foreach (int oid in ownedIds)
+                    {
+                        int ol = GetBootLineByItemId(oid);
+                        if (ol >= 2 && (itemLine == 1 || ol != itemLine)) return true;
+                    }
+                }
+                foreach (int mid in _manualOwned)
+                {
+                    int ol = GetBootLineByItemId(mid);
+                    if (ol >= 2 && (itemLine == 1 || ol != itemLine)) return true;
+                }
+            }
             if (ownedIds != null)
             {
                 foreach (int oid in ownedIds)
@@ -248,6 +277,26 @@ namespace DotaAssistant
             foreach (int mid in _manualOwned)
                 if (ItemContainsComponent(mid, itemId, 0)) return true;
             return false;
+        }
+
+        /// <summary>Если предмет — ботинки другой линии, возвращает название уже имеющейся обуви (для подсказки «уже: …»).</summary>
+        private string GetConflictingBootName(HashSet<int> ownedIds, int itemId)
+        {
+            int itemLine = GetBootLineByItemId(itemId);
+            if (itemLine < 1) return null;
+            HashSet<int> all = CurrentOwnedSet(null);
+            if (ownedIds != null) foreach (int id in ownedIds) all.Add(id);
+            foreach (int oid in all)
+            {
+                if (oid == itemId) continue;
+                int ol = GetBootLineByItemId(oid);
+                if (ol >= 2 && (itemLine == 1 || ol != itemLine))
+                {
+                    ItemInfo info = OpenDota.FindItem(oid);
+                    return info != null && !string.IsNullOrEmpty(info.Name) ? info.Name : ("предмет #" + oid);
+                }
+            }
+            return null;
         }
 
         private HashSet<int> CurrentOwnedSet(GsiState st)
@@ -374,7 +423,7 @@ namespace DotaAssistant
                 sb.AppendLine("Враги из драфта: " + string.Join(", ", names.ToArray()) + ".");
             }
             sb.AppendLine("Если на экране таблица счёта или магазин — назови ключевые предметы/героев и что с этим делать. Если экран смерти — что успеть сделать. Если идёт игра — что делать прямо сейчас.");
-            sb.AppendLine("Не советуй покупать предметы, которые уже есть у игрока (в инвентаре или отмечены купленными).");
+            sb.AppendLine("Не советуй покупать предметы, которые уже есть у игрока (в инвентаре или отмечены купленными), и не советуй вторые ботинки — только улучшение уже имеющейся обуви.");
             sb.AppendLine("Ответ: максимум 3 пункта, не длиннее 260 символов, без markdown-разметки — он показывается в маленьком оверлее.");
             string prompt = sb.ToString();
             AppSettings snapshot = _settings;

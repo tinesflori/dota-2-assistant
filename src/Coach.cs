@@ -40,13 +40,13 @@ namespace DotaAssistant
             _matchupsHeroId = 0;
         }
 
-        /// <summary>Следующий недостающий предмет по билду (с учётом текущей фазы игры).</summary>
-        private BuildItem FindNextBuildItem(GsiState st)
+        /// <summary>Все недостающие предметы по билду в порядке приоритета (первый — следующая цель, далее — «Далее: …»).</summary>
+        private List<BuildItem> GetMissingBuildCandidates(GsiState st)
         {
-            if (st == null || st.HeroId <= 0 || st.HeroId != _buildHeroId || _buildItems.Count == 0) return null;
+            List<BuildItem> cand = new List<BuildItem>();
+            if (st == null || st.HeroId <= 0 || st.HeroId != _buildHeroId || _buildItems.Count == 0) return cand;
             HashSet<int> owned = CurrentOwnedSet(st);
             int curOrder = st.ClockTime < 8 * 60 ? 1 : (st.ClockTime < 22 * 60 ? 2 : 3);
-            List<BuildItem> cand = new List<BuildItem>();
             Dictionary<BuildItem, int> order = new Dictionary<BuildItem, int>();
             int idx = 0;
             foreach (BuildItem bi in _buildItems)
@@ -59,7 +59,7 @@ namespace DotaAssistant
                 cand.Add(bi);
                 order[bi] = my;
             }
-            if (cand.Count == 0) return null;
+            if (cand.Count == 0) return cand;
             cand.Sort(delegate(BuildItem a, BuildItem b)
             {
                 int pa = a.PhaseOrder <= curOrder ? 0 : 1;
@@ -68,7 +68,14 @@ namespace DotaAssistant
                 if (a.PhaseOrder != b.PhaseOrder) return a.PhaseOrder.CompareTo(b.PhaseOrder);
                 return order[a].CompareTo(order[b]);
             });
-            return cand[0];
+            return cand;
+        }
+
+        /// <summary>Следующий недостающий предмет по билду (с учётом текущей фазы игры).</summary>
+        private BuildItem FindNextBuildItem(GsiState st)
+        {
+            List<BuildItem> cand = GetMissingBuildCandidates(st);
+            return cand.Count > 0 ? cand[0] : null;
         }
 
         /// <summary>Таймеры и события матча: руны, нейтральный предмет, смерть, «хватает золота на предмет».</summary>
