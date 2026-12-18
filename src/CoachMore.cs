@@ -157,6 +157,12 @@ namespace DotaAssistant
                 owned.TryGetValue(it.Id, out c);
                 owned[it.Id] = c + 1;
             }
+            foreach (int mid in _manualOwned)
+            {
+                int c;
+                owned.TryGetValue(mid, out c);
+                owned[mid] = c + 1;
+            }
             int ro;
             if (owned.TryGetValue(root.Id, out ro) && ro > 0) return "";
             Dictionary<int, int> need = new Dictionary<int, int>();
@@ -207,6 +213,94 @@ namespace DotaAssistant
                 need.TryGetValue(item.Id, out n);
                 need[item.Id] = n + 1;
             }
+        }
+
+        // ----- «Я купил предмет»: ручная отметка и учёт улучшений -----
+
+        private static bool ItemContainsComponent(int rootItemId, int compId, int depth)
+        {
+            if (depth > 6) return false;
+            ItemInfo root = OpenDota.FindItem(rootItemId);
+            if (root == null || root.Components == null || root.Components.Length == 0) return false;
+            foreach (string k in root.Components)
+            {
+                ItemInfo sub = OpenDota.FindItemByKey(k);
+                if (sub == null) continue;
+                if (sub.Id == compId) return true;
+                if (ItemContainsComponent(sub.Id, compId, depth + 1)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Считается ли предмет «уже купленным»: он в инвентаре/рюкзаке/тайнике, отмечен вручную
+        /// или входит в состав уже собранного улучшенного предмета (например, Boots of Speed при собранных Power Treads).
+        /// </summary>
+        private bool IsItemOwnedEx(HashSet<int> ownedIds, int itemId)
+        {
+            if (ownedIds != null && ownedIds.Contains(itemId)) return true;
+            if (_manualOwned.Contains(itemId)) return true;
+            if (ownedIds != null)
+            {
+                foreach (int oid in ownedIds)
+                    if (ItemContainsComponent(oid, itemId, 0)) return true;
+            }
+            foreach (int mid in _manualOwned)
+                if (ItemContainsComponent(mid, itemId, 0)) return true;
+            return false;
+        }
+
+        private HashSet<int> CurrentOwnedSet(GsiState st)
+        {
+            HashSet<int> owned = new HashSet<int>();
+            if (st != null) foreach (GsiItem it in st.Items) owned.Add(it.Id);
+            foreach (int mid in _manualOwned) owned.Add(mid);
+            return owned;
+        }
+
+        private BuildItem SelectedBuildRow()
+        {
+            if (lvBuild == null || lvBuild.SelectedItems.Count == 0) return null;
+            return lvBuild.SelectedItems[0].Tag as BuildItem;
+        }
+
+        private void RefreshAfterOwnershipChange(string footText)
+        {
+            GsiState st = LiveState();
+            try { UpdateBuildOwnership(st); } catch { }
+            try { UpdateFarmAdvice(st); } catch { }
+            try { UpdateAdviceContext(st); } catch { }
+            if (_overlay != null && _overlay.Visible) TryUpdateOverlay(st);
+            ScheduleOverlayAiRefresh(1);
+            if (footText != null) SetFoot(footText);
+        }
+
+        /// <summary>Кнопка «Я купил предмет»: вручную отметить выбранный в списке билда предмет как купленный.</summary>
+        private void OnMarkBoughtClick()
+        {
+            BuildItem bi = SelectedBuildRow();
+            if (bi == null)
+            {
+                MessageBox.Show(this, "Выбери предмет в таблице билда (кликни по строке) и нажми «✅ Я купил предмет» — программа перестанет его советовать и сразу покажет следующую цель.", "Я купил предмет", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            _manualOwned.Add(bi.ItemId);
+            RefreshAfterOwnershipChange("Отмечено: " + bi.Name + " куплен — цель и совет ИИ обновлены");
+        }
+
+        /// <summary>Снять ручную отметку «куплено» с выбранного предмета.</summary>
+        private void OnUnmarkBoughtClick()
+        {
+            BuildItem bi = SelectedBuildRow();
+            if (bi == null)
+            {
+                MessageBox.Show(this, "Выбери предмет в таблице билда, с которого нужно снять отметку.", "Снять отметку", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (_manualOwned.Remove(bi.ItemId))
+                RefreshAfterOwnershipChange("Отметка снята: " + bi.Name);
+            else
+                SetFoot("«" + bi.Name + "» не был отмечен вручную");
         }
 
         // ----- локальное определение состояния экрана -----
@@ -280,6 +374,7 @@ namespace DotaAssistant
                 sb.AppendLine("Враги из драфта: " + string.Join(", ", names.ToArray()) + ".");
             }
             sb.AppendLine("Если на экране таблица счёта или магазин — назови ключевые предметы/героев и что с этим делать. Если экран смерти — что успеть сделать. Если идёт игра — что делать прямо сейчас.");
+            sb.AppendLine("Не советуй покупать предметы, которые уже есть у игрока (в инвентаре или отмечены купленными).");
             sb.AppendLine("Ответ: максимум 3 пункта, не длиннее 260 символов, без markdown-разметки — он показывается в маленьком оверлее.");
             string prompt = sb.ToString();
             AppSettings snapshot = _settings;

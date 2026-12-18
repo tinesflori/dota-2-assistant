@@ -27,6 +27,7 @@ namespace DotaAssistant
         private void ResetCoachForNewMatch()
         {
             _announced.Clear();
+            _manualOwned.Clear();
             _lastEventText = "";
             _lastEventAt = DateTime.MinValue;
             _wasAlive = true;
@@ -43,8 +44,7 @@ namespace DotaAssistant
         private BuildItem FindNextBuildItem(GsiState st)
         {
             if (st == null || st.HeroId <= 0 || st.HeroId != _buildHeroId || _buildItems.Count == 0) return null;
-            HashSet<int> owned = new HashSet<int>();
-            foreach (GsiItem it in st.Items) owned.Add(it.Id);
+            HashSet<int> owned = CurrentOwnedSet(st);
             int curOrder = st.ClockTime < 8 * 60 ? 1 : (st.ClockTime < 22 * 60 ? 2 : 3);
             List<BuildItem> cand = new List<BuildItem>();
             Dictionary<BuildItem, int> order = new Dictionary<BuildItem, int>();
@@ -52,7 +52,7 @@ namespace DotaAssistant
             foreach (BuildItem bi in _buildItems)
             {
                 int my = idx++;
-                if (bi.PhaseOrder == 0 || owned.Contains(bi.ItemId)) continue;
+                if (bi.PhaseOrder == 0 || IsItemOwnedEx(owned, bi.ItemId)) continue;
                 bool dup = false;
                 foreach (BuildItem x in cand) if (x.ItemId == bi.ItemId) { dup = true; break; }
                 if (dup) continue;

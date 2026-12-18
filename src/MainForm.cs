@@ -111,6 +111,7 @@ namespace DotaAssistant
         private DateTime _screenAiAskedAt = DateTime.MinValue;
         private int _lastNextItemId = -1;
         private DateTime _overlayAiRefreshDue = DateTime.MinValue;
+        private HashSet<int> _manualOwned = new HashSet<int>();
         private ImageList _invIcons;
         private ImageList _buildIcons;
         private Dictionary<string, int> _invIconMap = new Dictionary<string, int>();
@@ -802,9 +803,10 @@ namespace DotaAssistant
             TableLayoutPanel tr = new TableLayoutPanel();
             tr.Dock = DockStyle.Fill;
             tr.ColumnCount = 1;
-            tr.RowCount = 4;
+            tr.RowCount = 5;
             tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
             tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+            tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             tr.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 138));
             tr.BackColor = Color.White;
@@ -850,10 +852,33 @@ namespace DotaAssistant
             txtBuildAdvice.Font = new Font("Segoe UI", 9.5f);
             txtBuildAdvice.Text = "Здесь появится план покупок: что купить дальше, сколько не хватает золота и как твои тайминги соотносятся с ориентиром.";
 
+            FlowLayoutPanel flpBuildTools = new FlowLayoutPanel();
+            flpBuildTools.Dock = DockStyle.Fill;
+            flpBuildTools.WrapContents = false;
+            flpBuildTools.AutoScroll = false;
+            flpBuildTools.BackColor = Color.White;
+            flpBuildTools.Padding = new Padding(0, 2, 0, 0);
+            Button btnMarkBought = MakeSmallButton("✅ Я купил предмет");
+            btnMarkBought.Margin = new Padding(0, 1, 5, 1);
+            btnMarkBought.Click += delegate { OnMarkBoughtClick(); };
+            Button btnUnmarkBought = MakeSmallButton("↩ Снять отметку");
+            btnUnmarkBought.Margin = new Padding(0, 1, 6, 1);
+            btnUnmarkBought.Click += delegate { OnUnmarkBoughtClick(); };
+            Label lMarkHint = new Label();
+            lMarkHint.Text = "← выбери предмет в списке";
+            lMarkHint.AutoSize = true;
+            lMarkHint.ForeColor = Color.DimGray;
+            lMarkHint.Font = new Font("Segoe UI", 8f);
+            lMarkHint.Margin = new Padding(0, 7, 0, 0);
+            flpBuildTools.Controls.Add(btnMarkBought);
+            flpBuildTools.Controls.Add(btnUnmarkBought);
+            flpBuildTools.Controls.Add(lMarkHint);
+
             tr.Controls.Add(lblBuildTitle, 0, 0);
             tr.Controls.Add(lblBuildHero, 0, 1);
-            tr.Controls.Add(lvBuild, 0, 2);
-            tr.Controls.Add(txtBuildAdvice, 0, 3);
+            tr.Controls.Add(flpBuildTools, 0, 2);
+            tr.Controls.Add(lvBuild, 0, 3);
+            tr.Controls.Add(txtBuildAdvice, 0, 4);
             pRightInner.Controls.Add(tr);
             pRight.Controls.Add(pRightInner);
             split.Panel2.Controls.Add(pRight);
@@ -2200,18 +2225,20 @@ namespace DotaAssistant
         private void UpdateBuildOwnership(GsiState st)
         {
             if (st != null && _buildHeroId > 0 && st.HeroId != _buildHeroId) st = null;
-            HashSet<int> owned = new HashSet<int>();
-            if (st != null) foreach (GsiItem it in st.Items) owned.Add(it.Id);
+            HashSet<int> owned = CurrentOwnedSet(st);
             foreach (ListViewItem li in lvBuild.Items)
             {
                 BuildItem bi = li.Tag as BuildItem;
                 if (bi == null || li.SubItems.Count < 6) continue;
+                bool manual = _manualOwned.Contains(bi.ItemId);
+                bool has = IsItemOwnedEx(owned, bi.ItemId);
                 if (bi.PhaseOrder == 0)
                 {
-                    li.SubItems[5].Text = owned.Contains(bi.ItemId) ? "✅ есть" : "—";
+                    li.SubItems[5].Text = has ? "✅ есть" : "—";
                     continue;
                 }
-                if (!owned.Contains(bi.ItemId)) { li.SubItems[5].Text = "—"; continue; }
+                if (!has) { li.SubItems[5].Text = "—"; continue; }
+                if (manual) { li.SubItems[5].Text = "✅ куплено"; continue; }
                 double t;
                 if (_itemTimes.TryGetValue(bi.ItemId, out t))
                 {
@@ -2254,9 +2281,8 @@ namespace DotaAssistant
                 return;
             }
             StringBuilder sb = new StringBuilder();
-            HashSet<int> owned = new HashSet<int>();
+            HashSet<int> owned = CurrentOwnedSet(st);
             bool inGame = st != null && st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0;
-            if (st != null) foreach (GsiItem it in st.Items) owned.Add(it.Id);
 
             if (!inGame)
             {
@@ -2292,7 +2318,7 @@ namespace DotaAssistant
             {
                 int my = candIdx++;
                 if (bi.PhaseOrder == 0) continue;
-                if (owned.Contains(bi.ItemId)) continue;
+                if (IsItemOwnedEx(owned, bi.ItemId)) continue;
                 if (!candidateIds.Add(bi.ItemId)) continue; // один предмет может встречаться в нескольких фазах — не дублируем
                 candidates.Add(bi);
                 candOrder[bi] = my;

@@ -456,11 +456,20 @@ namespace DotaAssistant
                 if (st.HeroMaxHealth > 0) sb.Append(string.Format(CultureInfo.InvariantCulture, " · HP {0}/{1}", st.HeroHealth, st.HeroMaxHealth));
                 sb.Append("\r\nПредметы: ");
                 List<string> names = new List<string>();
+                HashSet<int> listed = new HashSet<int>();
                 foreach (GsiItem it in st.Items)
                 {
                     if (it.Id == 46) continue;
                     ItemInfo info = OpenDota.FindItem(it.Id);
                     names.Add(info != null && !string.IsNullOrEmpty(info.Name) ? info.Name : it.Key);
+                    listed.Add(it.Id);
+                }
+                foreach (int mid in _manualOwned)
+                {
+                    if (listed.Contains(mid)) continue;
+                    ItemInfo info = OpenDota.FindItem(mid);
+                    names.Add((info != null && !string.IsNullOrEmpty(info.Name) ? info.Name : ("предмет #" + mid)) + " (отмечено купленным)");
+                    listed.Add(mid);
                 }
                 sb.Append(names.Count > 0 ? string.Join(", ", names.ToArray()) : "(пока пусто)");
             }
@@ -469,13 +478,12 @@ namespace DotaAssistant
 
             if (includeBuild && st.HeroId == _buildHeroId && _buildItems.Count > 0)
             {
-                HashSet<int> owned = new HashSet<int>();
-                foreach (GsiItem it in st.Items) owned.Add(it.Id);
+                HashSet<int> owned = CurrentOwnedSet(st);
                 List<string> next = new List<string>();
                 HashSet<int> added = new HashSet<int>();
                 foreach (BuildItem bi in _buildItems)
                 {
-                    if (bi.PhaseOrder == 0 || owned.Contains(bi.ItemId) || !added.Add(bi.ItemId)) continue;
+                    if (bi.PhaseOrder == 0 || IsItemOwnedEx(owned, bi.ItemId) || !added.Add(bi.ItemId)) continue;
                     next.Add(bi.Name + " (" + bi.Cost + " зол., " + bi.Phase + ", цель " + bi.TargetLabel + ")");
                     if (next.Count >= 4) break;
                 }
@@ -605,6 +613,7 @@ namespace DotaAssistant
             sb.AppendLine("2. Что купить и почему — 1–3 предмета (если в вопросе или контексте есть враги — контр-предметы против них).");
             sb.AppendLine("3. На что смотреть в ближайшие 2–3 минуты — тайминги, карта, варды, драки.");
             sb.AppendLine("Если данных мало — дай советы по сути вопроса и честно скажи, чего не хватает для точного ответа.");
+            sb.AppendLine("ВАЖНО: не советуй покупать предметы, которые у игрока уже есть (в инвентаре, в составе собранных предметов или отмечены купленными) — предлагай только то, чего ещё нет.");
             return sb.ToString();
         }
 
@@ -634,13 +643,12 @@ namespace DotaAssistant
                 // предметы по билду
                 if (st.HeroId == _buildHeroId && _buildItems.Count > 0)
                 {
-                    HashSet<int> owned = new HashSet<int>();
-                    foreach (GsiItem it in st.Items) owned.Add(it.Id);
+                    HashSet<int> owned = CurrentOwnedSet(st);
                     BuildItem next = null;
                     HashSet<int> seenIds = new HashSet<int>();
                     foreach (BuildItem bi in _buildItems)
                     {
-                        if (bi.PhaseOrder == 0 || owned.Contains(bi.ItemId) || !seenIds.Add(bi.ItemId)) continue;
+                        if (bi.PhaseOrder == 0 || IsItemOwnedEx(owned, bi.ItemId) || !seenIds.Add(bi.ItemId)) continue;
                         next = bi;
                         break;
                     }
