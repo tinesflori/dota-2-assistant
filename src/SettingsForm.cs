@@ -27,6 +27,7 @@ namespace DotaAssistant
         private CheckBox chkOverlayAiBlock;
         private CheckBox chkOverlayScrBlock;
         private CheckBox chkOverlayBar;
+        private CheckBox chkCooldownPanel;
         private CheckBox chkVoice;
         private Label lblVoiceStatus;
         private AppSettings _settings;
@@ -127,6 +128,8 @@ namespace DotaAssistant
             t.RowCount++;
             chkOverlayBar = AddCheck(t, "Панель кнопок под оверлеем во время матча (✅ Я купил, ↔ Двигать, − / + масштаб)", s.OverlayShowBar);
             chkOverlayBar.Font = new Font("Segoe UI", 8.5f);
+            chkCooldownPanel = AddCheck(t, "Отдельное окошко «КД способностей» поверх игры (что на перезарядке; двигать — Ctrl+Shift+E)", s.CooldownPanelEnabled);
+            chkCooldownPanel.Font = new Font("Segoe UI", 8.5f);
             t.Controls.Add(MakeLabel("Положение оверлея на экране:"), 0, t.RowCount);
             cboOverlayPos = new ComboBox();
             cboOverlayPos.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -140,7 +143,7 @@ namespace DotaAssistant
             ovHint.AutoSize = true;
             ovHint.MaximumSize = new Size(580, 0);
             ovHint.ForeColor = Color.DimGray;
-            ovHint.Text = "Включение: кнопка «🖥 Оверлей» или Ctrl+Shift+O. Ctrl+Shift+E — режим настройки оверлея: его можно перетаскивать мышью и нажать «✅ Я купил: …» прямо в оверлее; там же кнопка «✓ Готово». Ctrl+Shift+A — спросить ИИ, Ctrl+Shift+Q — ИИ-взгляд на экран. Обычно оверлей не забирает фокус и пропускает клики. Для отображения поверх игры используй режим «окно без рамки» или оконный.";
+            ovHint.Text = "Оверлей: Ctrl+Shift+O или кнопка «Оверлей». Ctrl+Shift+E — двигать оверлей и окошко «КД способностей» мышью, кнопка «✅ Я купил» внутри оверлея. Ctrl+Shift+A — ИИ, Ctrl+Shift+Q — взгляд на экран. Для игры поверх используй режим «окно без рамки».";
             t.Controls.Add(ovHint, 0, t.RowCount);
             t.SetColumnSpan(ovHint, 2);
             t.RowCount++;
@@ -387,6 +390,7 @@ namespace DotaAssistant
             s.OverlayShowAi = chkOverlayAiBlock.Checked;
             s.OverlayShowScreenAi = chkOverlayScrBlock.Checked;
             s.OverlayShowBar = chkOverlayBar.Checked;
+            s.CooldownPanelEnabled = chkCooldownPanel.Checked;
         }
 
         private static int PosToIndex(string pos)

@@ -1241,6 +1241,7 @@ namespace DotaAssistant
             try { _timer.Stop(); _timer.Dispose(); } catch { }
             try { if (_liveTimer != null) { _liveTimer.Stop(); _liveTimer.Dispose(); } } catch { }
             try { if (_gsi != null) _gsi.Stop(); } catch { }
+            try { if (_cooldownForm != null) { _cooldownForm.Close(); _cooldownForm.Dispose(); _cooldownForm = null; } } catch { }
             try { if (_overlayBar != null) { _overlayBar.Close(); _overlayBar.Dispose(); _overlayBar = null; } } catch { }
             try { if (_overlay != null) { _overlay.Close(); _overlay.Dispose(); _overlay = null; } } catch { }
             try { if (_hotkeyOk) UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
@@ -2030,6 +2031,7 @@ namespace DotaAssistant
         private void OnLiveTick(object sender, EventArgs e)
         {
             GsiState st = LiveState();
+            try { UpdateCooldownPanel(st); } catch { }
             if (st == null)
             {
                 if (_lastGsi != null)
@@ -2860,14 +2862,15 @@ namespace DotaAssistant
             if (_overlay == null) return;
             bool on = !_overlay.IsInteractive;
             _overlay.SetInteractive(on);
+            SetCooldownPanelInteractive(on);
             UpdateOverlayBarLayout();
             if (on)
             {
                 _overlay.KeepOnTop();
-                SetFoot("Настройка оверлея: перетаскивай мышью, кнопка «✅ Я купил» активна. Ctrl+Shift+E или «✓ Готово» — выйти");
+                SetFoot("Настройка оверлея: перетаскивай мышью оверлей и панель КД, кнопка «✅ Я купил» активна. Ctrl+Shift+E или «✓ Готово» — выйти");
                 if (_tray != null && _settings.TrayNotifications)
                 {
-                    try { _tray.ShowBalloonTip(5000, "Настройка оверлея", "Перетаскивай оверлей мышью. Кнопка «✅ Я купил» отмечает следующий предмет. Размер, прозрачность и блоки — в настройках программы.", ToolTipIcon.Info); } catch { }
+                    try { _tray.ShowBalloonTip(5000, "Настройка оверлея", "Перетаскивай оверлей и панель «КД способностей» мышью. Кнопка «✅ Я купил» отмечает следующий предмет. Размер, прозрачность и блоки — в настройках программы.", ToolTipIcon.Info); } catch { }
                 }
             }
             else
@@ -2897,6 +2900,7 @@ namespace DotaAssistant
             if (_overlay.IsInteractive)
             {
                 _overlay.SetInteractive(false);
+                SetCooldownPanelInteractive(false);
                 SaveOverlayCustomPosition();
                 UpdateOverlayBarLayout();
                 _overlay.KeepOnTop();
@@ -3381,6 +3385,8 @@ namespace DotaAssistant
                     {
                         ApplyOverlaySettings();
                     }
+                    ApplyCooldownPanelLookAndPosition();
+                    try { UpdateCooldownPanel(LiveState()); } catch { }
                 }
             }
         }

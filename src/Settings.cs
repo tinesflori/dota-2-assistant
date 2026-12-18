@@ -34,6 +34,10 @@ namespace DotaAssistant
         public int OverlayLeft { get; set; }
         public int OverlayTop { get; set; }
         public bool OverlayShowBar { get; set; }
+        public bool CooldownPanelEnabled { get; set; }
+        public bool CooldownPanelUseCustomPos { get; set; }
+        public int CooldownPanelLeft { get; set; }
+        public int CooldownPanelTop { get; set; }
         public string LastUpdateNotified { get; set; }
 
         public AppSettings()
@@ -71,6 +75,10 @@ namespace DotaAssistant
             OverlayLeft = 0;
             OverlayTop = 0;
             OverlayShowBar = true;
+            CooldownPanelEnabled = true;
+            CooldownPanelUseCustomPos = false;
+            CooldownPanelLeft = 0;
+            CooldownPanelTop = 0;
             LastUpdateNotified = "";
         }
 

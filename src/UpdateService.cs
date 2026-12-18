@@ -13,7 +13,7 @@ namespace DotaAssistant
     /// <summary>Версия и ссылки программы (используются для проверки обновлений на GitHub).</summary>
     public static class AppInfo
     {
-        public const string Version = "1.7.0";
+        public const string Version = "1.8.0";
         public const string Repo = "tinesflori/dota-2-assistant";
         public const string GitHubUrl = "https://github.com/" + Repo;
         public const string ReleasesPageUrl = "https://github.com/" + Repo + "/releases/latest";
@@ -157,6 +157,40 @@ namespace DotaAssistant
             return r;
         }
 
+        /// <summary>
+        /// Резервная проверка без GitHub API (если API вернул 403/лимит запросов): читает редирект
+        /// /releases/latest → /releases/tag/vX.Y.Z. Описание изменений и размер в этом режиме неизвестны.
+        /// </summary>
+        private static ReleaseInfo TryCheckViaRedirect(int timeoutMs)
+        {
+            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11; } catch { }
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://github.com/" + AppInfo.Repo + "/releases/latest");
+                req.UserAgent = "DotaAssistant/" + AppInfo.Version;
+                req.AllowAutoRedirect = false;
+                req.Timeout = Math.Max(4000, timeoutMs);
+                req.ReadWriteTimeout = Math.Max(4000, timeoutMs);
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    string loc = resp.Headers["Location"] ?? "";
+                    int idx = loc.LastIndexOf("/tag/", StringComparison.OrdinalIgnoreCase);
+                    if (idx < 0) return null;
+                    string tag = Uri.UnescapeDataString(loc.Substring(idx + 5)).Trim('/', ' ');
+                    int q = tag.IndexOf('?');
+                    if (q >= 0) tag = tag.Substring(0, q);
+                    if (tag.Length == 0) return null;
+                    ReleaseInfo r = new ReleaseInfo();
+                    r.Tag = tag;
+                    r.Name = "Dota 2 Assistant " + tag;
+                    r.HtmlUrl = loc.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? loc : ("https://github.com" + (loc.StartsWith("/") ? "" : "/") + loc);
+                    r.Notes = "";
+                    return r;
+                }
+            }
+            catch { return null; }
+        }
+
         /// <summary>Проверяет последний релиз на GitHub (без ключей и токенов).</summary>
         public static UpdateCheckResult CheckLatest(string currentVersion, int timeoutMs)
         {
@@ -191,6 +225,16 @@ namespace DotaAssistant
                     lastErr = ex.Message;
                     Thread.Sleep(700 * (attempt + 1));
                 }
+            }
+            // Если GitHub API вернул ошибку/лимит запросов — пробуем узнать последнюю версию по редиректу страницы релизов.
+            ReleaseInfo fallback = TryCheckViaRedirect(timeoutMs);
+            if (fallback != null)
+            {
+                res.Ok = true;
+                res.Error = "";
+                res.Latest = fallback;
+                res.UpdateAvailable = IsNewer(fallback.Tag, res.CurrentVersion);
+                return res;
             }
             res.Ok = false;
             res.Error = lastErr;

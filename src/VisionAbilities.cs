@@ -118,6 +118,7 @@ namespace DotaAssistant
         private void ResetVisionAbilityTracking()
         {
             _abilityStates.Clear();
+            _abilityMaxCooldown.Clear();
             _abilitiesHeroId = 0;
         }
 
