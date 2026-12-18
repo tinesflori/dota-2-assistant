@@ -33,6 +33,7 @@ namespace DotaAssistant
         public int OverlayLeft { get; set; }
         public int OverlayTop { get; set; }
         public bool OverlayShowBar { get; set; }
+        public string LastUpdateNotified { get; set; }
 
         public AppSettings()
         {
@@ -68,6 +69,7 @@ namespace DotaAssistant
             OverlayLeft = 0;
             OverlayTop = 0;
             OverlayShowBar = true;
+            LastUpdateNotified = "";
         }
 
         public static AppSettings Load()
@@ -96,6 +98,7 @@ namespace DotaAssistant
             if (string.IsNullOrEmpty(s.AiBaseUrl)) s.AiBaseUrl = "http://127.0.0.1:11434/v1";
             if (string.IsNullOrEmpty(s.AiModel)) s.AiModel = "gemma3:4b";
             if (s.SteamAccount == null) s.SteamAccount = "";
+            if (s.LastUpdateNotified == null) s.LastUpdateNotified = "";
             if (string.IsNullOrEmpty(s.OverlayPosition) || (s.OverlayPosition != "top-right" && s.OverlayPosition != "top-left" && s.OverlayPosition != "bottom-right" && s.OverlayPosition != "bottom-left"))
                 s.OverlayPosition = "top-right";
             if (s.OverlayMode != "full" && s.OverlayMode != "build") s.OverlayMode = "full";

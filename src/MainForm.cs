@@ -57,6 +57,8 @@ namespace DotaAssistant
         private Button btnToggle;
         private Button btnCheck;
         private Button btnSettings;
+        private Button btnUpdate;
+        private volatile bool _updateBusy = false;
 
         // нижняя строка
         private ToolStripStatusLabel lblFoot;
@@ -254,6 +256,12 @@ namespace DotaAssistant
                 PromptAiIfNeeded();
                 if (_settings.OverlayEnabled) ShowOverlay();
                 UpdateOverlayButtons();
+                // фоновая проверка обновлений на GitHub (не мешает работе; при наличии новой версии — кнопка и уведомление)
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try { Thread.Sleep(2500); } catch { }
+                    try { BeginInvoke((MethodInvoker)delegate { CheckUpdatesAsync(false); }); } catch { }
+                });
             };
         }
 
@@ -324,7 +332,7 @@ namespace DotaAssistant
 
             FlowLayoutPanel topButtons = new FlowLayoutPanel();
             topButtons.Dock = DockStyle.Right;
-            topButtons.Width = 525;
+            topButtons.Width = 695;
             topButtons.FlowDirection = FlowDirection.RightToLeft;
             topButtons.Padding = new Padding(0, 15, 10, 0);
             topButtons.BackColor = Color.Transparent;
@@ -332,12 +340,19 @@ namespace DotaAssistant
             btnSettings = MakeTopButton("⚙ Настройки", 110, Color.FromArgb(72, 80, 104));
             btnCheck = MakeTopButton("📸 Проверить сейчас", 165, Color.FromArgb(45, 110, 190));
             btnToggle = MakeTopButton("▶ Включить мониторинг", 200, Color.FromArgb(46, 160, 67));
+            btnUpdate = MakeTopButton("↻ Обновления", 160, Color.FromArgb(48, 58, 84));
+            btnUpdate.Click += delegate { OnUpdateClick(); };
             btnSettings.Click += delegate { OnSettingsClick(); };
             btnCheck.Click += delegate { RunCheck(true); };
             btnToggle.Click += delegate { ToggleMonitoring(); };
             topButtons.Controls.Add(btnToggle);
             topButtons.Controls.Add(btnCheck);
             topButtons.Controls.Add(btnSettings);
+            topButtons.Controls.Add(btnUpdate);
+            pnlTop.Resize += delegate
+            {
+                try { lblSub.Width = Math.Max(180, pnlTop.ClientSize.Width - topButtons.Width - 24); } catch { }
+            };
 
             pnlTop.Controls.Add(lblSub);
             pnlTop.Controls.Add(lblStatus);
@@ -1159,6 +1174,7 @@ namespace DotaAssistant
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Открыть", null, delegate { ShowFromTray(); });
             menu.Items.Add("Проверить экран сейчас", null, delegate { ShowFromTray(); RunCheck(true); });
+            menu.Items.Add("↻ Проверить обновления", null, delegate { ShowFromTray(); OnUpdateClick(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход", null, delegate { Close(); });
             _tray.ContextMenuStrip = menu;
@@ -3235,6 +3251,91 @@ namespace DotaAssistant
         }
 
         // ============================ НАСТРОЙКИ И СЕРВИС ============================
+
+        // ============================ ОБНОВЛЕНИЯ С GITHUB ============================
+
+        private void OnUpdateClick()
+        {
+            try
+            {
+                using (UpdateForm uf = new UpdateForm(true))
+                {
+                    uf.CheckCompleted += delegate(UpdateCheckResult res)
+                    {
+                        try { if (res != null && res.Ok) ApplyUpdateCheckResult(res, false); } catch { }
+                    };
+                    uf.ShowDialog(this);
+                }
+            }
+            catch (Exception ex)
+            {
+                SetFoot("Не удалось открыть окно обновлений: " + ex.Message);
+            }
+            CheckUpdatesAsync(false);
+        }
+
+        private void CheckUpdatesAsync(bool manual)
+        {
+            if (_updateBusy) return;
+            _updateBusy = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                UpdateCheckResult res = UpdateService.CheckLatest(AppInfo.Version, 12000);
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        _updateBusy = false;
+                        ApplyUpdateCheckResult(res, manual);
+                    });
+                }
+                catch { _updateBusy = false; }
+            });
+        }
+
+        private void ApplyUpdateCheckResult(UpdateCheckResult res, bool manual)
+        {
+            try
+            {
+                if (btnUpdate == null) return;
+                if (res == null || !res.Ok)
+                {
+                    btnUpdate.Text = "↻ Обновления";
+                    btnUpdate.BackColor = Color.FromArgb(48, 58, 84);
+                    if (manual) SetFoot("Не удалось проверить обновления (нужен интернет)");
+                    return;
+                }
+                if (res.UpdateAvailable && res.Latest != null)
+                {
+                    string tag = res.Latest.Tag;
+                    btnUpdate.Text = "⬆ Обновить " + tag;
+                    btnUpdate.BackColor = Color.FromArgb(230, 126, 34);
+                    SetFoot("Доступно обновление " + tag + " (у тебя " + AppInfo.VersionLabel + ") — нажми «⬆ Обновить " + tag + "»");
+                    if (!manual && _settings != null && _settings.LastUpdateNotified != tag)
+                    {
+                        _settings.LastUpdateNotified = tag;
+                        _settings.Save();
+                        if (_settings.TrayNotifications && _tray != null)
+                        {
+                            try
+                            {
+                                _tray.ShowBalloonTip(8000, "Доступно обновление Dota 2 Помощник " + tag,
+                                    "Нажми «⬆ Обновить " + tag + "» в окне программы или «↻ Проверить обновления» в трее — обновление установится само.",
+                                    ToolTipIcon.Info);
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                else
+                {
+                    btnUpdate.Text = "↻ Обновления";
+                    btnUpdate.BackColor = Color.FromArgb(48, 58, 84);
+                    if (manual) SetFoot("Установлена последняя версия: " + AppInfo.VersionLabel);
+                }
+            }
+            catch { }
+        }
 
         private void OnSettingsClick()
         {

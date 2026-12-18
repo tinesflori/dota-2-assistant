@@ -1,0 +1,413 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace DotaAssistant
+{
+    /// <summary>
+    /// Окно «Обновления»: проверяет последний релиз на GitHub, показывает список изменений
+    /// и по одной кнопке скачивает установщик и перезапускает программу уже в новой версии.
+    /// </summary>
+    public class UpdateForm : Form
+    {
+        private readonly bool _autoCheck;
+        private Label lblCur;
+        private Label lblStatus;
+        private TextBox txtNotes;
+        private ProgressBar bar;
+        private Label lblProgress;
+        private Button btnCheck;
+        private Button btnInstall;
+        private Button btnGitHub;
+        private Button btnClose;
+        private ReleaseInfo _latest;
+        private bool _available;
+        private bool _checking;
+        private bool _downloading;
+        private volatile bool _cancel;
+
+        /// <summary>Результат очередной проверки (чтобы главное окно могло сразу обновить кнопку).</summary>
+        public event Action<UpdateCheckResult> CheckCompleted;
+
+        public bool IsUpdateAvailable { get { return _available; } }
+        public ReleaseInfo LatestRelease { get { return _latest; } }
+
+        public UpdateForm() : this(true) { }
+
+        public UpdateForm(bool autoCheck)
+        {
+            _autoCheck = autoCheck;
+            Text = "Обновления — Dota 2 Помощник";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(660, 560);
+            Font = new Font("Segoe UI", 9.5f);
+            BackColor = Color.FromArgb(245, 246, 250);
+
+            TableLayoutPanel t = new TableLayoutPanel();
+            t.Dock = DockStyle.Fill;
+            t.Padding = new Padding(16, 12, 16, 12);
+            t.ColumnCount = 1;
+            t.RowCount = 7;
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+
+            Label title = new Label();
+            title.Dock = DockStyle.Fill;
+            title.Font = new Font("Segoe UI", 13.5f, FontStyle.Bold);
+            title.ForeColor = Color.FromArgb(24, 34, 64);
+            title.TextAlign = ContentAlignment.MiddleLeft;
+            title.Text = "Обновление Dota 2 Помощника";
+
+            lblCur = new Label();
+            lblCur.Dock = DockStyle.Fill;
+            lblCur.ForeColor = Color.FromArgb(80, 90, 110);
+            lblCur.TextAlign = ContentAlignment.MiddleLeft;
+            lblCur.Text = "Установлена версия: " + AppInfo.VersionLabel + "  ·  обновления скачиваются с GitHub бесплатно";
+
+            lblStatus = new Label();
+            lblStatus.Dock = DockStyle.Fill;
+            lblStatus.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            lblStatus.ForeColor = Color.FromArgb(45, 70, 120);
+            lblStatus.TextAlign = ContentAlignment.MiddleLeft;
+            lblStatus.Text = "Проверяю обновления на GitHub...";
+
+            txtNotes = new TextBox();
+            txtNotes.Dock = DockStyle.Fill;
+            txtNotes.Multiline = true;
+            txtNotes.ReadOnly = true;
+            txtNotes.ScrollBars = ScrollBars.Vertical;
+            txtNotes.BackColor = Color.White;
+            txtNotes.Font = new Font("Segoe UI", 9f);
+            txtNotes.Text = "Сейчас проверю, есть ли новая версия на GitHub. Если вышло обновление — здесь появится список изменений и кнопка «Скачать и установить».";
+
+            bar = new ProgressBar();
+            bar.Dock = DockStyle.Fill;
+            bar.Minimum = 0;
+            bar.Maximum = 100;
+            bar.Visible = false;
+
+            lblProgress = new Label();
+            lblProgress.Dock = DockStyle.Fill;
+            lblProgress.ForeColor = Color.FromArgb(90, 100, 120);
+            lblProgress.Font = new Font("Segoe UI", 8.5f);
+            lblProgress.TextAlign = ContentAlignment.MiddleLeft;
+            lblProgress.Text = "";
+
+            FlowLayoutPanel flp = new FlowLayoutPanel();
+            flp.Dock = DockStyle.Fill;
+            flp.FlowDirection = FlowDirection.RightToLeft;
+            flp.Padding = new Padding(0, 6, 0, 0);
+
+            btnClose = new Button();
+            btnClose.Text = "Закрыть";
+            btnClose.Width = 88;
+            btnClose.Height = 32;
+            btnClose.Font = new Font("Segoe UI", 9f);
+            btnClose.Click += delegate
+            {
+                if (_downloading)
+                {
+                    _cancel = true;
+                    btnClose.Enabled = false;
+                    lblStatus.ForeColor = Color.FromArgb(120, 90, 40);
+                    lblStatus.Text = "Отмена загрузки...";
+                    return;
+                }
+                Close();
+            };
+            flp.Controls.Add(btnClose);
+
+            btnInstall = new Button();
+            btnInstall.Text = "⬇ Скачать и установить";
+            btnInstall.Width = 195;
+            btnInstall.Height = 32;
+            btnInstall.BackColor = Color.FromArgb(46, 160, 67);
+            btnInstall.ForeColor = Color.White;
+            btnInstall.FlatStyle = FlatStyle.Flat;
+            btnInstall.FlatAppearance.BorderSize = 0;
+            btnInstall.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            btnInstall.Enabled = false;
+            btnInstall.Click += delegate { OnInstallClick(); };
+            flp.Controls.Add(btnInstall);
+
+            btnCheck = new Button();
+            btnCheck.Text = "↻ Проверить обновления";
+            btnCheck.Width = 170;
+            btnCheck.Height = 32;
+            btnCheck.Font = new Font("Segoe UI", 9f);
+            btnCheck.Click += delegate { StartCheck(); };
+            flp.Controls.Add(btnCheck);
+
+            btnGitHub = new Button();
+            btnGitHub.Text = "Открыть на GitHub";
+            btnGitHub.Width = 140;
+            btnGitHub.Height = 32;
+            btnGitHub.Font = new Font("Segoe UI", 9f);
+            btnGitHub.Click += delegate
+            {
+                string url = (_latest != null && !string.IsNullOrEmpty(_latest.HtmlUrl)) ? _latest.HtmlUrl : AppInfo.ReleasesPageUrl;
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+            };
+            flp.Controls.Add(btnGitHub);
+
+            t.Controls.Add(title, 0, 0);
+            t.Controls.Add(lblCur, 0, 1);
+            t.Controls.Add(lblStatus, 0, 2);
+            t.Controls.Add(txtNotes, 0, 3);
+            t.Controls.Add(bar, 0, 4);
+            t.Controls.Add(lblProgress, 0, 5);
+            t.Controls.Add(flp, 0, 6);
+            Controls.Add(t);
+
+            if (_autoCheck) Shown += delegate { StartCheck(); };
+        }
+
+        private void Ui(MethodInvoker action)
+        {
+            try
+            {
+                if (IsDisposed || !IsHandleCreated) return;
+                if (InvokeRequired) BeginInvoke(action);
+                else action();
+            }
+            catch { }
+        }
+
+        /// <summary>Запускает проверку последнего релиза на GitHub в фоне.</summary>
+        public void StartCheck()
+        {
+            if (_checking || _downloading) return;
+            _checking = true;
+            _available = false;
+            _latest = null;
+            btnCheck.Enabled = false;
+            btnInstall.Enabled = false;
+            btnClose.Text = "Закрыть";
+            btnClose.Enabled = true;
+            lblStatus.ForeColor = Color.FromArgb(45, 70, 120);
+            lblStatus.Text = "Проверяю обновления на GitHub...";
+            bar.Style = ProgressBarStyle.Marquee;
+            bar.Visible = true;
+            lblProgress.Text = "";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                UpdateCheckResult res = UpdateService.CheckLatest(AppInfo.Version, 15000);
+                try { BeginInvoke((MethodInvoker)delegate { if (!IsDisposed) ApplyResult(res); }); } catch { }
+            });
+        }
+
+        /// <summary>Показывает результат проверки в окне (вызывается в UI-потоке; также используется тестами).</summary>
+        public void ApplyResult(UpdateCheckResult res)
+        {
+            _checking = false;
+            bar.Style = ProgressBarStyle.Continuous;
+            bar.Value = 0;
+            bar.Visible = false;
+            lblProgress.Text = "";
+            btnCheck.Enabled = true;
+            btnClose.Text = "Закрыть";
+            btnClose.Enabled = true;
+            if (res == null || !res.Ok)
+            {
+                _latest = null;
+                _available = false;
+                lblStatus.ForeColor = Color.FromArgb(170, 70, 30);
+                lblStatus.Text = "⚠ Не удалось проверить обновления (нужен интернет)";
+                txtNotes.Text = "Проверь подключение к интернету и нажми «Проверить обновления» ещё раз.\r\n\r\n" +
+                    (res != null ? res.Error : "Нет ответа от GitHub.");
+                btnInstall.Enabled = false;
+                btnInstall.Text = "⬇ Скачать и установить";
+            }
+            else if (res.UpdateAvailable)
+            {
+                _latest = res.Latest;
+                _available = true;
+                lblStatus.ForeColor = Color.FromArgb(30, 120, 55);
+                lblStatus.Text = "⭐ Доступно обновление: " + _latest.Tag + " (у тебя " + AppInfo.VersionLabel + ")";
+                txtNotes.Text = string.IsNullOrEmpty(_latest.Notes)
+                    ? "Описание изменений не указано — открой страницу релиза на GitHub."
+                    : FormatNotes(_latest.Notes);
+                txtNotes.SelectionStart = 0;
+                txtNotes.ScrollToCaret();
+                btnInstall.Enabled = true;
+                btnInstall.Text = "⬇ Установить " + _latest.Tag;
+            }
+            else
+            {
+                _latest = res.Latest;
+                _available = false;
+                lblStatus.ForeColor = Color.FromArgb(45, 70, 120);
+                lblStatus.Text = "✅ У тебя последняя версия: " + AppInfo.VersionLabel;
+                txtNotes.Text = "Новых обновлений нет. Установлена версия " + AppInfo.VersionLabel + ".\r\n\r\n" +
+                    "Когда на GitHub выйдет новый релиз, здесь появится кнопка «Скачать и установить» — программа сама скачает установщик, обновит файлы и перезапустится. Настройки, сборки и матчи сохранятся.";
+                btnInstall.Enabled = false;
+                btnInstall.Text = "⬇ Скачать и установить";
+            }
+            if (CheckCompleted != null) { try { CheckCompleted(res); } catch { } }
+        }
+
+        /// <summary>Убирает markdown-разметку из описания релиза, чтобы список изменений читался в обычном текстовом поле.</summary>
+        public static string FormatNotes(string md)
+        {
+            if (string.IsNullOrEmpty(md)) return "";
+            string s = md.Replace("\r\n", "\n").Replace("\r", "\n");
+            s = s.Replace("**", "").Replace("__", "").Replace("`", "");
+            StringBuilder sb = new StringBuilder();
+            string[] lines = s.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                string t = line.TrimStart();
+                int hashes = 0;
+                while (hashes < t.Length && t[hashes] == '#') hashes++;
+                if (hashes > 0 && hashes < t.Length && t[hashes] == ' ') line = t.Substring(hashes + 1);
+                sb.Append(line);
+                if (i < lines.Length - 1) sb.Append("\r\n");
+            }
+            return sb.ToString().Trim();
+        }
+
+        private void RestoreButtons()
+        {
+            btnClose.Text = "Закрыть";
+            btnClose.Enabled = true;
+            btnCheck.Enabled = true;
+            btnInstall.Enabled = _available && _latest != null;
+            btnInstall.Text = (_available && _latest != null) ? ("⬇ Установить " + _latest.Tag) : "⬇ Скачать и установить";
+        }
+
+        private void OnInstallClick()
+        {
+            if (_downloading || _checking || _latest == null || !_available) return;
+            if (MessageBox.Show(this,
+                "Скачать обновление " + _latest.Tag + " и установить его?\r\n\r\n" +
+                "Программа закроется, установщик обновит файлы и снова запустит Dota 2 Помощник. " +
+                "Настройки, сборки, история и отчёты сохранятся.",
+                "Обновление", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            _downloading = true;
+            _cancel = false;
+            btnCheck.Enabled = false;
+            btnInstall.Enabled = false;
+            btnClose.Text = "Отмена";
+            btnClose.Enabled = true;
+            bar.Style = ProgressBarStyle.Continuous;
+            bar.Value = 0;
+            bar.Visible = true;
+            lblStatus.ForeColor = Color.FromArgb(45, 70, 120);
+            lblStatus.Text = "Скачиваю установщик...";
+            lblProgress.Text = "Не закрывай окно и не выключай интернет — после загрузки программа обновится сама.";
+            ReleaseInfo rel = _latest;
+            ThreadPool.QueueUserWorkItem(delegate { DownloadWorker(rel); });
+        }
+
+        private void DownloadWorker(ReleaseInfo rel)
+        {
+            string error;
+            string path = UpdateService.DownloadSetupFile(rel,
+                delegate(long done, long total)
+                {
+                    Ui(delegate
+                    {
+                        if (!_downloading || _cancel) return;
+                        int pct = total > 2 * 1024 * 1024 ? Math.Max(0, Math.Min(100, (int)(done * 100 / total))) : 0;
+                        if (total > 2 * 1024 * 1024) bar.Value = pct;
+                        string mb = (done / 1048576.0).ToString("0.0");
+                        string tot = total > 2 * 1024 * 1024 ? (" / " + (total / 1048576.0).ToString("0.0") + " МБ (" + pct + "%)") : " МБ";
+                        lblStatus.Text = "Скачиваю установщик: " + mb + tot;
+                    });
+                },
+                delegate { return _cancel; },
+                out error);
+            try { BeginInvoke((MethodInvoker)delegate { if (!IsDisposed) FinishDownload(path, error); }); } catch { }
+        }
+
+        private void FinishDownload(string path, string error)
+        {
+            if (path == null)
+            {
+                _downloading = false;
+                RestoreButtons();
+                bar.Style = ProgressBarStyle.Continuous;
+                bar.Value = 0;
+                bar.Visible = false;
+                lblProgress.Text = "";
+                if (_cancel)
+                {
+                    _cancel = false;
+                    lblStatus.ForeColor = Color.FromArgb(120, 90, 40);
+                    lblStatus.Text = "Загрузка отменена.";
+                    return;
+                }
+                lblStatus.ForeColor = Color.FromArgb(170, 70, 30);
+                lblStatus.Text = "⚠ Не удалось скачать установщик";
+                lblProgress.Text = error;
+                try
+                {
+                    MessageBox.Show(this, "Не удалось скачать обновление.\n" + error +
+                        "\n\nПопробуй нажать «Скачать и установить» ещё раз или скачай DotaAssistant_Setup.exe со страницы релизов на GitHub.",
+                        "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                catch { }
+                return;
+            }
+            string lerr;
+            int pid = Process.GetCurrentProcess().Id;
+            bool ok = UpdateService.LaunchInstaller(path, AppPaths.Root, pid, out lerr);
+            if (!ok)
+            {
+                _downloading = false;
+                RestoreButtons();
+                lblStatus.ForeColor = Color.FromArgb(170, 70, 30);
+                lblStatus.Text = "⚠ Не удалось запустить установщик";
+                lblProgress.Text = lerr;
+                try
+                {
+                    MessageBox.Show(this, "Не удалось запустить установщик обновления.\n" + lerr +
+                        "\n\nСкачай DotaAssistant_Setup.exe со страницы релизов и запусти вручную.",
+                        "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                catch { }
+                return;
+            }
+            bar.Style = ProgressBarStyle.Continuous;
+            bar.Value = 100;
+            lblStatus.ForeColor = Color.FromArgb(30, 120, 55);
+            lblStatus.Text = "Установщик запущен — программа обновляется и перезапускается...";
+            lblProgress.Text = "Установщик обновит файлы и снова запустит Dota 2 Помощник. Настройки, сборки и матчи сохранятся.";
+            btnClose.Enabled = false;
+            btnCheck.Enabled = false;
+            btnInstall.Enabled = false;
+            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+            t.Interval = 900;
+            t.Tick += delegate
+            {
+                t.Stop();
+                t.Dispose();
+                Application.Exit();
+            };
+            t.Start();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (_downloading)
+            {
+                e.Cancel = true;
+                _cancel = true;
+                return;
+            }
+            base.OnFormClosing(e);
+        }
+    }
+}

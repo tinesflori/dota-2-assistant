@@ -29,6 +29,7 @@ namespace DotaAssistantSetup
         private readonly bool _auto;
         private readonly bool _autoClose;
         private readonly string _logFile;
+        private readonly int _waitPid;
 
         private CheckBox chkAi;
         private CheckBox chkShortcut;
@@ -45,10 +46,15 @@ namespace DotaAssistantSetup
             string dir = null;
             string logFile = null;
             bool noShortcut = false, noLaunch = false, noAi = false, auto = false, autoClose = false;
+            int waitPid = 0;
             foreach (string a in args)
             {
                 if (a.StartsWith("/dir=", StringComparison.OrdinalIgnoreCase)) dir = a.Substring(5).Trim('"');
                 else if (a.StartsWith("/log=", StringComparison.OrdinalIgnoreCase)) logFile = a.Substring(5).Trim('"');
+                else if (a.StartsWith("/waitpid=", StringComparison.OrdinalIgnoreCase))
+                {
+                    int.TryParse(a.Substring(9).Trim('"'), out waitPid);
+                }
                 else if (a.Equals("/noshortcut", StringComparison.OrdinalIgnoreCase)) noShortcut = true;
                 else if (a.Equals("/nolaunch", StringComparison.OrdinalIgnoreCase)) noLaunch = true;
                 else if (a.Equals("/noai", StringComparison.OrdinalIgnoreCase)) noAi = true;
@@ -59,10 +65,10 @@ namespace DotaAssistantSetup
                 dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DotaAssistant");
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm(dir, noShortcut, noLaunch, noAi, auto, autoClose, logFile));
+            Application.Run(new SetupForm(dir, noShortcut, noLaunch, noAi, auto, autoClose, logFile, waitPid));
         }
 
-        public SetupForm(string targetDir, bool noShortcut, bool noLaunch, bool noAi, bool auto, bool autoClose, string logFile)
+        public SetupForm(string targetDir, bool noShortcut, bool noLaunch, bool noAi, bool auto, bool autoClose, string logFile, int waitPid)
         {
             _targetDir = targetDir;
             _noShortcut = noShortcut;
@@ -71,6 +77,7 @@ namespace DotaAssistantSetup
             _auto = auto;
             _autoClose = autoClose;
             _logFile = logFile;
+            _waitPid = waitPid;
 
             Text = "Установка Dota 2 Помощник";
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -183,7 +190,34 @@ namespace DotaAssistantSetup
             {
                 AppendLog("Установщик Dota 2 Помощник запущен.");
                 AppendLog("Папка установки: " + _targetDir);
-                if (_auto) StartInstall();
+                if (_auto)
+                {
+                    if (_waitPid > 0)
+                    {
+                        // Режим обновления из программы: ждём, пока старая версия закроется и освободит файлы.
+                        UiStatus("Ожидание закрытия программы...");
+                        AppendLog("Режим обновления: ждём закрытия программы (PID " + _waitPid + ")...");
+                        int wp = _waitPid;
+                        ThreadPool.QueueUserWorkItem(delegate
+                        {
+                            try
+                            {
+                                Process old = Process.GetProcessById(wp);
+                                old.WaitForExit(20000);
+                            }
+                            catch { }
+                            try
+                            {
+                                BeginInvoke((MethodInvoker)delegate
+                                {
+                                    if (!_installing && !_done) StartInstall();
+                                });
+                            }
+                            catch { }
+                        });
+                    }
+                    else StartInstall();
+                }
             };
         }
 
