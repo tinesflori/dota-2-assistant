@@ -47,6 +47,9 @@ namespace DotaAssistant
         public bool InvokerCooldownUseCustomPos { get; set; }
         public int InvokerCooldownLeft { get; set; }
         public int InvokerCooldownTop { get; set; }
+        public string InvokerComboData { get; set; }
+        public bool InvokerComboAutoSwitcher { get; set; }
+        public int InvokerComboSelected { get; set; }
         public bool LotusControllerEnabled { get; set; }
         public bool LotusTurboMode { get; set; }
         public bool LotusControllerUseCustomPos { get; set; }
@@ -119,6 +122,9 @@ namespace DotaAssistant
             InvokerCooldownUseCustomPos = false;
             InvokerCooldownLeft = 0;
             InvokerCooldownTop = 0;
+            InvokerComboData = "";
+            InvokerComboAutoSwitcher = true;
+            InvokerComboSelected = 0;
             LotusControllerEnabled = true;
             LotusTurboMode = false;
             LotusControllerUseCustomPos = false;
@@ -170,6 +176,8 @@ namespace DotaAssistant
             if (string.IsNullOrEmpty(s.AiBaseUrl)) s.AiBaseUrl = "http://127.0.0.1:11434/v1";
             if (string.IsNullOrEmpty(s.AiModel)) s.AiModel = "gemma3:4b";
             if (s.SteamAccount == null) s.SteamAccount = "";
+            if (s.InvokerComboData == null) s.InvokerComboData = "";
+            if (s.InvokerComboSelected < 0 || s.InvokerComboSelected >= InvokerComboModel.ComboCount) s.InvokerComboSelected = 0;
             if (s.LastUpdateNotified == null) s.LastUpdateNotified = "";
             if (s.EnemyManualHeroes == null) s.EnemyManualHeroes = "";
             if (string.IsNullOrEmpty(s.BuildSource) || (s.BuildSource != "opendota" && s.BuildSource != "dotabuff")) s.BuildSource = "opendota";

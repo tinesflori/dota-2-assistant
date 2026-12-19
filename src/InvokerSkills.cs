@@ -92,6 +92,7 @@ namespace DotaAssistant
         {
             public string Spell = "";
             public bool HadCooldown;
+            public double LastCooldown;
         }
 
         private readonly Dictionary<string, CooldownState> _cooldowns = new Dictionary<string, CooldownState>(StringComparer.OrdinalIgnoreCase);
@@ -101,6 +102,9 @@ namespace DotaAssistant
 
         public int CooldownCount { get { return _cooldowns.Count; } }
         public int TrackedSlots { get { return _slots.Count; } }
+
+        /// <summary>Событие при обнаружении каста invoked-способности (прямой КД GSI или опустевший слот).</summary>
+        public event Action<string> SpellCast;
 
         public void Reset()
         {
@@ -167,6 +171,7 @@ namespace DotaAssistant
             }
 
             Dictionary<string, SlotState> current = new Dictionary<string, SlotState>(StringComparer.Ordinal);
+            List<string> castEvents = new List<string>();
             foreach (GsiAbility ab in st.Abilities)
             {
                 if (ab == null || string.IsNullOrEmpty(ab.Name) || ab.Passive) continue;
@@ -182,8 +187,13 @@ namespace DotaAssistant
                     ss.Spell = key;
                     current[slot] = ss;
                 }
+                ss.LastCooldown = ab.Cooldown;
                 if (ab.Cooldown > 0.05)
                 {
+                    SlotState prevDirect;
+                    bool wasReadySame = _slots.TryGetValue(slot, out prevDirect) && prevDirect != null &&
+                                        string.Equals(prevDirect.Spell, key, StringComparison.OrdinalIgnoreCase) &&
+                                        prevDirect.LastCooldown <= 0.05;
                     ss.HadCooldown = true;
                     CooldownState cs = new CooldownState();
                     cs.Remaining = ab.Cooldown;
@@ -191,6 +201,7 @@ namespace DotaAssistant
                     cs.Total = Math.Max(info.Cooldown, ab.Cooldown);
                     cs.Approx = false;
                     _cooldowns[key] = cs;
+                    if (wasReadySame) castEvents.Add(key);
                 }
             }
 
@@ -225,10 +236,17 @@ namespace DotaAssistant
                 cs.Total = info.Cooldown;
                 cs.Approx = true;
                 _cooldowns[prev.Spell] = cs;
+                castEvents.Add(prev.Spell);
             }
 
             _slots.Clear();
             foreach (KeyValuePair<string, SlotState> kv in current) _slots[kv.Key] = kv.Value;
+            for (int i = 0; i < castEvents.Count; i++)
+            {
+                Action<string> ev = SpellCast;
+                if (ev == null) continue;
+                try { ev(castEvents[i]); } catch { }
+            }
         }
 
         /// <summary>Строки для верхней панели: активные КД (ближайшие к готовности сверху), затем готовые слоты и Invoke.</summary>

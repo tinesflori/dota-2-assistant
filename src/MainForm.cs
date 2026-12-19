@@ -3875,6 +3875,7 @@ namespace DotaAssistant
                         TryUpdateOverlay(LiveState());
                     }
                     ApplyCooldownPanelLookAndPosition();
+                    try { UpdateInvokerCooldownTrayText(); } catch { }
                     try { UpdateCooldownPanel(LiveState()); } catch { }
                     try { UpdateInvokerCooldownPanel(LiveState()); } catch { }
                     try { UpdateLotusControllerPanel(LiveState()); } catch { }

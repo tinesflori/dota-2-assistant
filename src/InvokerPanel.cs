@@ -6,12 +6,15 @@ using System.Windows.Forms;
 namespace DotaAssistant
 {
     /// <summary>
-    /// Верхняя панель скиллов Invoker: показывает активные кулдауны Invoke и invoked-способностей,
-    /// текущие заготовленные скиллы и готовность. Использует GSI abilities (блок уже включён в конфиге).
+    /// Комбо-панель скиллов Invoker: интерактивный конструктор комбо (список 10 вызванных способностей,
+    /// 6 комбо по 6 слотов, Eul/Refresher, авто-переключение по кастам GSI) и CD-панель.
+    /// Появляется в матче за Invoker; данные кулдаунов берутся из GSI abilities.
     /// </summary>
     public partial class MainForm
     {
-        private CooldownForm _invokerForm = null;
+        private InvokerComboForm _invokerForm = null;
+        private InvokerComboModel _invokerComboModel = null;
+        private bool _invokerComboEventsHooked = false;
         private ToolStripMenuItem _trayInvokerCooldownItem = null;
         private readonly InvokerSkillTracker _invokerSkills = new InvokerSkillTracker();
         private long _invokerLastSeq = 0;
@@ -38,8 +41,52 @@ namespace DotaAssistant
                 UpdateInvokerCooldownPanel(LiveState());
                 if (!_settings.InvokerCooldownPanelEnabled && _invokerForm != null && _invokerForm.Visible) _invokerForm.Hide();
                 SetFoot(_settings.InvokerCooldownPanelEnabled
-                    ? "Панель скиллов Invoker включена (появляется в матче за Invoker, двигать за заголовок)"
-                    : "Панель скиллов Invoker выключена");
+                    ? "Комбо-панель Invoker включена (появляется в матче за Invoker, двигать за заголовок)"
+                    : "Комбо-панель Invoker выключена");
+            }
+            catch { }
+        }
+
+        private InvokerComboModel EnsureInvokerComboModel()
+        {
+            if (_invokerComboModel == null)
+            {
+                _invokerComboModel = InvokerComboModel.FromSettings(
+                    _settings != null ? _settings.InvokerComboData : "",
+                    _settings == null || _settings.InvokerComboAutoSwitcher,
+                    _settings != null ? _settings.InvokerComboSelected : 0);
+            }
+            return _invokerComboModel;
+        }
+
+        private void SaveInvokerComboSettings()
+        {
+            try
+            {
+                if (_settings == null) return;
+                InvokerComboModel m = EnsureInvokerComboModel();
+                string data = m.Serialize();
+                if (string.Equals(_settings.InvokerComboData ?? "", data, StringComparison.Ordinal) &&
+                    _settings.InvokerComboAutoSwitcher == m.AutoSwitcher &&
+                    _settings.InvokerComboSelected == m.SelectedCombo) return;
+                _settings.InvokerComboData = data;
+                _settings.InvokerComboAutoSwitcher = m.AutoSwitcher;
+                _settings.InvokerComboSelected = m.SelectedCombo;
+                _settings.Save();
+            }
+            catch { }
+        }
+
+        /// <summary>Авто-переключение шагов комбо при касте invoked-способности (событие трекера GSI).</summary>
+        private void OnInvokerSpellCast(string key)
+        {
+            try
+            {
+                InvokerComboModel m = EnsureInvokerComboModel();
+                if (!m.OnSpellCast(key)) return;
+                SaveInvokerComboSettings();
+                if (_invokerForm != null) _invokerForm.RefreshFromModel();
+                SetFoot("Invoker: каст " + InvokerComboCatalog.DisplayName(key) + " · комбо #" + (m.SelectedCombo + 1) + ", шаг " + (m.ActiveSlot + 1));
             }
             catch { }
         }
@@ -96,6 +143,11 @@ namespace DotaAssistant
         {
             try
             {
+                if (!_invokerComboEventsHooked)
+                {
+                    _invokerSkills.SpellCast += OnInvokerSpellCast;
+                    _invokerComboEventsHooked = true;
+                }
                 bool fromGsi = _gsi != null && _gsi.Current != null;
                 GsiState useSt = st;
                 if (_gsi != null)
@@ -141,16 +193,15 @@ namespace DotaAssistant
                 }
                 if (_invokerForm == null)
                 {
-                    _invokerForm = new CooldownForm();
+                    _invokerForm = new InvokerComboForm(EnsureInvokerComboModel());
                     _invokerForm.ShowInTaskbar = false;
-                    _invokerForm.SetHeader("INVOKER — КД СПОСОБНОСТЕЙ", "Кулдауны Invoker · данные GSI", false);
                     _invokerForm.MovedByUser += delegate { SaveInvokerCooldownPanelCustomPosition(); };
+                    _invokerForm.Changed += delegate { SaveInvokerComboSettings(); };
                 }
                 List<CooldownForm.CooldownRow> rows = _invokerSkills.BuildRows(useSt, DateTime.Now);
                 _invokerForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
                 bool wasVisible = _invokerForm.Visible;
-                _invokerForm.SetEmptyText(_invokerSkills.GetEmptyText(useSt));
-                _invokerForm.SetRows(rows);
+                _invokerForm.UpdateLive(rows);
                 if (!wasVisible)
                 {
                     ApplyInvokerCooldownPanelPosition();
