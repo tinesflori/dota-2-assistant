@@ -182,11 +182,13 @@
 - **Быстрые касты не теряются:** GSI-приёмник хранит короткую историю последних 64 состояний, поэтому каст + мгновенный Invoke между секундными тиками интерфейса всё равно обрабатываются по порядку.
 - **Управление:** панель включена по умолчанию; в меню трея есть пункт **«Панель скиллов Invoker: вкл/выкл»**. Масштаб и прозрачность общие с окном «КД врагов» (`EnemyCooldownScale/Opacity`); строки не кликабельны (это информация, а не ручной трекер врагов).
 
-### 11. 🎯 Помощник ластхита (v1.18.0)
+### 11. 🎯 Помощник ластхита (v1.18.0 → v1.19.0)
 - В активном матче (когда герой жив и идёт игра; при alt-tab помощник спит) программа рисует **звёзды над лайновыми крипами**: **зелёная ★ — бей/денаить**, **красная ★ — ждать**.
-- **Урон героя читается с HUD** (число рядом с иконкой меча, например `54` или `72+7` → 79) через маленький кроп и встроенный Tesseract; обновляется при смене предметов/уровня/способностей и периодически, пока рядом есть крипы.
+- **Урон героя читается с HUD** (число рядом с иконкой меча, например `54`, `72+7` → 79 или `62+900` → 962) через узкий кроп 48×28 и встроенный Tesseract; обрезка ровно по ярким цифрам с полями делает OCR устойчивым к сдвигу HUD на 1–3 px и трёхзначным бонусам; обновляется при смене предметов/уровня/способностей и периодически, пока рядом есть крипы.
 - **Вражеские крипы:** зелёная звезда, если у крипа HP ≤ твоего среднего урона (добиваешь одним ударом). **Союзные крипы:** зелёная только если HP ≤ урона и крип уже ниже 50% здоровья (можно заденить); иначе красная.
 - **HP крипа** оценивается по доле заполнения полоски здоровья и таблице обычных лайновых крипов: melee/flagbearer 550 (+12 HP каждые 7:30), ranged 300 (+12 каждые 7:30), siege 935. Тип крипа определяется по модели (ranged — фиолетовый посох/мантия, siege — крупная повозка); при неуверенности считается обычный melee.
+- **Мягкие звёзды и плавный трекинг (v1.19.0):** звёзды уменьшены (26 px вместо 34 при 1080p), полупрозрачные (alpha ~88%) с тонкой обводкой — не «режут» глаза в бою. Трекер сглаживает движение крипа (65% к новому положению за кадр), удерживает звезду при кратковременном пропадании полоски на 1 кадр и не даёт цвету мигать у границы урона (гистерезис: зелёная не гаснет, если HP в пределах ~12% + 8 HP от урона, а для союзных — ещё и заполнение ≤ 50,5%).
+- **Партиклы на ластхит и денай (v1.19.0):** при успешном добивании/денае над крипом вспыхивают частицы. В матче момент определяется по счётчикам GSI `last_hits` / `denies` (частицы летят из места исчезнувшей зелёной звезды); без GSI (демо) — по исчезновению зелёной звезды. По умолчанию: стиль «Искры», зелёный цвет для ластхита, красный для деная, размер 100%, 12 частиц. Настройка — в трее **«Партиклы ластхита: настроить…»**: стиль (Искры / Звёздочки / Кольцо / Конфетти), цвет ластхита и деная (зелёный, золотой, голубой, розовый, фиолетовый, оранжевый, красный, синий, белый), размер 50–160%, количество 4–24, кнопка «✨ Проверить эффект». Каждый всплеск — маленькое click-through layered-окно, анимация ~30 к/с, автоматически останавливается через ~0,4–1 с (в покое окна спят, максимум 8 всплесков одновременно).
 - **Работает только по экрану** (без чтения памяти игры): сканирует область без HUD ~5 раз в секунду, переиспользует буфер пикселей, при отсутствии крипов переходит на редкий скан; звёзды — отдельные маленькие click-through layered-окна (не мешают кликам и не грузят ПК полноэкранным bitmap). Помощник активен, только когда окно Dota 2 на переднем плане (при alt-tab спит); при включённом GSI дополнительно учитывается время игры и герой не рисуется после смерти (без GSI время считается 0:00).
 - Включается/выключается в трее: **«Помощник ластхита: вкл/выкл»** (`LastHitHelperEnabled`, по умолчанию вкл). Рассчитано на стандартный HUD 16:9 (1920×1080).
 
@@ -214,7 +216,8 @@
 | Панель кнопок под оверлеем | вкл | Кнопки «✅ Я купил», «↔ Двигать», «− / +» под оверлеем во время матча |
 | Отдельное окно «КД врагов» | вкл | Независимая маленькая панель поверх игры: вражеские вижн-способности из драфта GSI (блок `draft` включён, состав запоминается на матч) или ручного выбора; «готово» → клик по строке = враг применил, КД запускается мгновенно («Bounty Hunter — Track ≈5с»), озвучка; если драфта нет — строка «Выбрать врагов вручную», а не бесконечное ожидание; свои масштаб/прозрачность/позиция; двигать за заголовок; авто-ИИ по экрану — отдельная галочка, по умолчанию выкл; вкл/выкл также в трее |
 | Панель скиллов Invoker | вкл | Верхняя панель кулдаунов Invoker (Invoke + invoked-способности; точный GSI-КД или `≈` по базовому КД), видна в матче за Invoker; двигать за заголовок; вкл/выкл в трее (`InvokerCooldownPanelEnabled`); масштаб/прозрачность общие с окном «КД врагов» |
-| Помощник ластхита | вкл | Звёзды над лайновыми крипами: зелёная — бить/денаить, красная — ждать; урон героя читается с HUD; вкл/выкл в трее (`LastHitHelperEnabled`); работает при открытой Dota 2 на переднем плане, GSI даёт время игры и скрывает звёзды после смерти |
+| Помощник ластхита | вкл | Мягкие звёзды над лайновыми крипами: зелёная — бить/денаить, красная — ждать; плавный трекинг, удержание при мерцании полоски, гистерезис цвета; урон героя читается с HUD (включая `62+900`); вкл/выкл в трее (`LastHitHelperEnabled`); работает при открытой Dota 2 на переднем плане, GSI даёт время игры и скрывает звёзды после смерти |
+| Партиклы ластхита | вкл | Вспышка частиц при ластхите/денае (по GSI `last_hits`/`denies`, без GSI — при исчезновении зелёной звезды); настраиваются в трее «Партиклы ластхита: настроить…»: стиль (искры/звёздочки/кольцо/конфетти), цвет ластхита и деная, размер 50–160%, количество 4–24 (`LastHitParticlesEnabled`, `LastHitParticleStyle`, `LastHitParticleColorHit/Deny`, `LastHitParticleSize`, `LastHitParticleCount`) |
 | Позиция (вкладка «Герой и билд») | авто | Авто по роли героя или 1–5 вручную; влияет на сборку, тайминги и оверлей |
 | Base URL | `http://127.0.0.1:11434/v1` | Локальный бесплатный Ollama (или любой OpenAI-совместимый API) |
 | Модель | `gemma3:4b` | Локальная модель Ollama (поддерживает текст и изображения) |
@@ -247,7 +250,7 @@ DotaAssistant\
 │   (MainForm, Coach / CoachMore — события, компоненты, враги из драфта, ИИ-взгляд, авторазбор,
 │    AdviceTab, OverlayForm, VoiceService, VoiceInstallForm, BuildStore, BuildEditorForm,
 │    AiSetupForm, OllamaInstaller, GsiServer, OpenDota, OcrService, RuleEngine, AiClient, Settings, SystemGuard,
-│    InvokerSkills, InvokerPanel, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, CooldownForm/CooldownPanel…) 
+│    InvokerSkills, InvokerPanel, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, CooldownForm/CooldownPanel…) 
 ├─ custom_builds.json       ← свои сборки героев по позициям (создаётся при сохранении, не в git)
 ├─ rules.json               ← база правил ошибок
 ├─ LICENSE                  ← лицензия MIT
@@ -301,7 +304,7 @@ powershell -ExecutionPolicy Bypass -File make_installer.ps1 # собрать Dot
 
 После `build.ps1` программу можно запускать: `run.bat` или `DotaAssistant.exe`. Готовый установщик появится в папке `DotaAssistant_Dist` рядом с папкой проекта.
 
-Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerPanel, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths) и `setup\Setup.cs`. Для голоса используется `System.Speech.dll` из .NET Framework (подключается в `build.ps1`) и локальный Piper.
+Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerPanel, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths) и `setup\Setup.cs`. Для голоса используется `System.Speech.dll` из .NET Framework (подключается в `build.ps1`) и локальный Piper.
 
 ## ⌨ Горячие клавиши
 

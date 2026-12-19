@@ -1318,6 +1318,7 @@ namespace DotaAssistant
             _trayLastHitItem = new ToolStripMenuItem("Помощник ластхита: вкл");
             _trayLastHitItem.Click += delegate { ToggleLastHitHelper(); };
             menu.Items.Add(_trayLastHitItem);
+            menu.Items.Add("Партиклы ластхита: настроить…", null, delegate { ShowFromTray(); OnLastHitParticlesClick(); });
             _trayMinimapItem = new ToolStripMenuItem("Метки врагов на мини-карте: вкл");
             _trayMinimapItem.Click += delegate { ToggleMinimapOverlay(); };
             menu.Items.Add(_trayMinimapItem);

@@ -23,11 +23,17 @@ namespace DotaAssistant
         public int VisibleCount { get { return _visible; } }
         public int PoolCount { get { return _pool.Count; } }
 
-        public LastHitOverlay()
+        public static int DefaultStarSize()
         {
             double s = Screen.PrimaryScreen.Bounds.Height / 1080.0;
             if (s < 0.5) s = 0.5;
-            _size = Math.Max(22, Math.Min(64, (int)Math.Round(34.0 * s)));
+            return Math.Max(18, Math.Min(48, (int)Math.Round(26.0 * s)));
+        }
+
+        public LastHitOverlay()
+        {
+            // Меньше и мягче, чем раньше (26 px вместо 34) — не «режет» глаза в бою.
+            _size = DefaultStarSize();
         }
 
         public void SetStars(List<LastHitStarInfo> stars)
@@ -182,7 +188,7 @@ namespace DotaAssistant
                         g.SmoothingMode = SmoothingMode.AntiAlias;
                         g.Clear(Color.Transparent);
                         float cx = size / 2f, cy = size / 2f + size * 0.02f;
-                        float outer = size * 0.46f, inner = size * 0.20f;
+                        float outer = size * 0.44f, inner = size * 0.19f;
                         PointF[] pts = new PointF[10];
                         for (int i = 0; i < 10; i++)
                         {
@@ -190,13 +196,11 @@ namespace DotaAssistant
                             float rad = (i % 2 == 0) ? outer : inner;
                             pts[i] = new PointF(cx + (float)(Math.Cos(ang) * rad), cy + (float)(Math.Sin(ang) * rad));
                         }
-                        Color fill = green ? Color.FromArgb(255, 60, 238, 105) : Color.FromArgb(255, 255, 72, 62);
-                        Color outline = green ? Color.FromArgb(255, 0, 60, 15) : Color.FromArgb(255, 80, 0, 0);
-                        using (Pen dark = new Pen(Color.FromArgb(230, 0, 0, 0), Math.Max(2.4f, size * 0.16f)))
-                        using (Pen border = new Pen(outline, Math.Max(1.5f, size * 0.085f)))
+                        Color fill = green ? Color.FromArgb(224, 82, 214, 128) : Color.FromArgb(224, 232, 92, 92);
+                        Color outline = green ? Color.FromArgb(180, 14, 68, 32) : Color.FromArgb(180, 88, 18, 18);
+                        using (Pen border = new Pen(outline, Math.Max(1.3f, size * 0.095f)))
                         using (SolidBrush br = new SolidBrush(fill))
                         {
-                            dark.LineJoin = LineJoin.Round;
                             border.LineJoin = LineJoin.Round;
                             g.FillPolygon(br, pts);
                             g.DrawPolygon(border, pts);

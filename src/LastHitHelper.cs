@@ -11,12 +11,29 @@ namespace DotaAssistant
     /// <summary>
     /// Помощник ластхита: периодически снимает область экрана без HUD, находит полоски здоровья
     /// лайновых крипов и рисует над ними звёзды (зелёная — бить/денаить, красная — ждать).
+    /// Трекинг со сглаживанием удерживает звезду на крипе между кадрами и не даёт цвету мигать.
     /// Урон героя читается с HUD (маленький кроп + Tesseract) и обновляется при смене предметов/уровня.
+    /// На успешный ластхит/денай (по счётчикам GSI LastHits/Denies) запускаются настраиваемые партиклы.
     /// </summary>
     public partial class MainForm
     {
+        private class LastHitTrack
+        {
+            public double X, Y, Hp;
+            public bool Green, Ally, ParticleConsumed;
+            public int Missed;
+        }
+
+        private class LastHitPendingKill
+        {
+            public double X, Y;
+            public bool Ally;
+            public DateTime At;
+        }
+
         private System.Windows.Forms.Timer _lastHitTimer = null;
         private LastHitOverlay _lastHitOverlay = null;
+        private LastHitParticleOverlay _lastHitParticles = null;
         private ToolStripMenuItem _trayLastHitItem = null;
         private bool _lastHitBusy = false;
         private bool _lastHitActive = false;
@@ -33,6 +50,14 @@ namespace DotaAssistant
         private string _lastHitCurrentSig = "";
         private DateTime _lastHitNextIdleScanAt = DateTime.MinValue;
         private byte[] _lastHitScanBuffer = null;
+        private readonly List<LastHitTrack> _lastHitTracks = new List<LastHitTrack>();
+        private readonly List<LastHitPendingKill> _lastHitPendingKills = new List<LastHitPendingKill>();
+        private GsiState _lastHitCounterState = null;
+        private int _lastHitPrevLastHits = 0;
+        private int _lastHitPrevDenies = 0;
+        private int _lastHitPrevCounterHero = 0;
+        private string _lastHitPrevCounterMatch = "";
+        private DateTime _lastHitCounterSeenAt = DateTime.MinValue;
 
         private void InitLastHitHelper()
         {
@@ -50,7 +75,10 @@ namespace DotaAssistant
         {
             try { if (_lastHitTimer != null) { _lastHitTimer.Stop(); _lastHitTimer.Dispose(); _lastHitTimer = null; } } catch { }
             try { if (_lastHitOverlay != null) { _lastHitOverlay.Dispose(); _lastHitOverlay = null; } } catch { }
+            try { if (_lastHitParticles != null) { _lastHitParticles.Dispose(); _lastHitParticles = null; } } catch { }
             try { if (_lastHitCapture != null) { _lastHitCapture.Dispose(); _lastHitCapture = null; } } catch { }
+            _lastHitTracks.Clear();
+            _lastHitPendingKills.Clear();
         }
 
         private void UpdateLastHitTrayText()
@@ -72,10 +100,48 @@ namespace DotaAssistant
                 _settings.Save();
                 UpdateLastHitTrayText();
                 _lastHitEpoch++;
-                if (!_settings.LastHitHelperEnabled) HideLastHitStars();
+                if (!_settings.LastHitHelperEnabled)
+                {
+                    ClearLastHitTracks();
+                    HideLastHitStars();
+                }
                 SetFoot(_settings.LastHitHelperEnabled
                     ? "Помощник ластхита включён: зелёная ★ — бить/денаить, красная ★ — ждать"
                     : "Помощник ластхита выключен");
+            }
+            catch { }
+        }
+
+        private void OnLastHitParticlesClick()
+        {
+            try
+            {
+                using (LastHitParticleForm pf = new LastHitParticleForm(_settings, delegate(AppSettings snap) { PreviewLastHitParticles(snap); }))
+                {
+                    if (pf.ShowDialog(this) == DialogResult.OK)
+                    {
+                        _settings.Save();
+                        SetFoot("Настройки партиклов ластхита сохранены");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                SetFoot("Не удалось открыть настройки партиклов: " + ex.Message);
+            }
+        }
+
+        private void PreviewLastHitParticles(AppSettings snap)
+        {
+            try
+            {
+                if (snap == null) return;
+                if (_lastHitParticles == null) _lastHitParticles = new LastHitParticleOverlay();
+                Rectangle scr = Screen.PrimaryScreen.Bounds;
+                int cx = scr.Left + scr.Width / 2;
+                int cy = scr.Top + (int)Math.Round(scr.Height * 0.72);
+                _lastHitParticles.Trigger(cx - 95, cy, false, snap);
+                _lastHitParticles.Trigger(cx + 95, cy, true, snap);
             }
             catch { }
         }
@@ -120,11 +186,14 @@ namespace DotaAssistant
                 {
                     _lastHitActive = false;
                     _lastHitEpoch++;
+                    ClearLastHitTracks();
                     HideLastHitStars();
                 }
+                _lastHitCounterState = null;
                 return;
             }
             _lastHitActive = true;
+            UpdateLastHitCounters(st);
 
             if (!object.ReferenceEquals(st, _lastHitSigState))
             {
@@ -179,6 +248,100 @@ namespace DotaAssistant
             catch { _lastHitBusy = false; }
         }
 
+        /// <summary>Счётчики LastHits/Denies из GSI: надёжный сигнал, что ластхит/денай сделал именно игрок.</summary>
+        private void UpdateLastHitCounters(GsiState st)
+        {
+            if (st == null || st.HeroId <= 0 || !st.IsPlaying)
+            {
+                _lastHitCounterState = null;
+                return;
+            }
+            DateTime now = DateTime.Now;
+            _lastHitCounterSeenAt = now;
+            string mid = st.MatchId ?? "";
+            bool same = _lastHitCounterState != null && _lastHitPrevCounterHero == st.HeroId &&
+                        string.Equals(_lastHitPrevCounterMatch, mid, StringComparison.Ordinal);
+            if (!same)
+            {
+                _lastHitPrevCounterHero = st.HeroId;
+                _lastHitPrevCounterMatch = mid;
+                _lastHitPrevLastHits = st.LastHits;
+                _lastHitPrevDenies = st.Denies;
+                _lastHitCounterState = st;
+                return;
+            }
+            int dlh = st.LastHits - _lastHitPrevLastHits;
+            int dd = st.Denies - _lastHitPrevDenies;
+            if (dlh < 0) { _lastHitPrevLastHits = st.LastHits; dlh = 0; }
+            if (dd < 0) { _lastHitPrevDenies = st.Denies; dd = 0; }
+            if (dlh > 0)
+            {
+                _lastHitPrevLastHits = st.LastHits;
+                TriggerLastHitParticles(false, Math.Min(3, dlh));
+            }
+            if (dd > 0)
+            {
+                _lastHitPrevDenies = st.Denies;
+                TriggerLastHitParticles(true, Math.Min(3, dd));
+            }
+            _lastHitCounterState = st;
+        }
+
+        private bool GsiCountersActive()
+        {
+            return _lastHitCounterState != null && (DateTime.Now - _lastHitCounterSeenAt).TotalSeconds <= 3.0;
+        }
+
+        private void EnsureLastHitParticleOverlay()
+        {
+            if (_lastHitParticles == null) _lastHitParticles = new LastHitParticleOverlay();
+        }
+
+        private void TriggerLastHitParticles(bool ally, int count)
+        {
+            if (_settings == null || !_settings.LastHitParticlesEnabled) return;
+            EnsureLastHitParticleOverlay();
+            DateTime now = DateTime.Now;
+            for (int i = _lastHitPendingKills.Count - 1; i >= 0; i--)
+                if ((now - _lastHitPendingKills[i].At).TotalSeconds > 3.5) _lastHitPendingKills.RemoveAt(i);
+            for (int n = 0; n < count; n++)
+            {
+                double px = 0, py = 0;
+                bool found = false;
+                for (int i = _lastHitPendingKills.Count - 1; i >= 0; i--)
+                {
+                    LastHitPendingKill pk = _lastHitPendingKills[i];
+                    if (pk.Ally != ally) continue;
+                    px = pk.X; py = pk.Y;
+                    _lastHitPendingKills.RemoveAt(i);
+                    found = true;
+                    break;
+                }
+                if (!found)
+                {
+                    for (int i = 0; i < _lastHitTracks.Count; i++)
+                    {
+                        LastHitTrack t = _lastHitTracks[i];
+                        if (t.Ally == ally && t.Green && !t.ParticleConsumed)
+                        {
+                            t.ParticleConsumed = true;
+                            px = t.X;
+                            py = t.Y - 2.0 - LastHitOverlay.DefaultStarSize() / 2.0;
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                if (!found)
+                {
+                    Rectangle scr = Screen.PrimaryScreen.Bounds;
+                    px = scr.Left + scr.Width / 2;
+                    py = scr.Top + scr.Height / 2;
+                }
+                _lastHitParticles.Trigger((int)Math.Round(px), (int)Math.Round(py), ally, _settings);
+            }
+        }
+
         private void LastHitWorker(int epoch, Bitmap capBmp, Rectangle capRect, Rectangle screenRect,
             int fullScreenHeight, int clockSeconds, bool needRead, int oldDamage, string signature)
         {
@@ -220,6 +383,7 @@ namespace DotaAssistant
                         s.Y = b.Y;
                         s.IsAlly = b.IsAlly;
                         s.EstimatedHp = LastHitVision.EstimateHp(b, clockSeconds);
+                        s.Fill = b.Fill;
                         s.Green = LastHitVision.ShouldHit(b, damage, clockSeconds);
                         stars.Add(s);
                     }
@@ -259,8 +423,133 @@ namespace DotaAssistant
             }
             _lastHitBarsWereVisible = barCount > 0;
             _lastHitNextIdleScanAt = barCount > 0 ? DateTime.MinValue : now.AddMilliseconds(450);
-            if (stars != null && stars.Count > 0) ShowLastHitStars(stars);
-            else HideLastHitStars();
+            if (stars == null)
+            {
+                ClearLastHitTracks();
+                HideLastHitStars();
+                return;
+            }
+            UpdateLastHitTracks(stars, now);
+        }
+
+        private void ClearLastHitTracks()
+        {
+            _lastHitTracks.Clear();
+            _lastHitPendingKills.Clear();
+        }
+
+        private void UpdateLastHitTracks(List<LastHitStarInfo> raw, DateTime now)
+        {
+            double scale = Screen.PrimaryScreen.Bounds.Height / 1080.0;
+            double maxDist = 70.0 * scale;
+            if (maxDist < 42.0) maxDist = 42.0;
+            double maxDist2 = maxDist * maxDist;
+            bool[] used = new bool[raw.Count];
+            List<LastHitTrack> keep = new List<LastHitTrack>();
+
+            for (int ti = 0; ti < _lastHitTracks.Count; ti++)
+            {
+                LastHitTrack t = _lastHitTracks[ti];
+                int best = -1;
+                double bestD = maxDist2;
+                for (int i = 0; i < raw.Count; i++)
+                {
+                    if (used[i] || raw[i].IsAlly != t.Ally) continue;
+                    double dx = raw[i].X - t.X, dy = raw[i].Y - t.Y;
+                    double d = dx * dx + dy * dy;
+                    if (d < bestD) { bestD = d; best = i; }
+                }
+                if (best >= 0)
+                {
+                    used[best] = true;
+                    LastHitStarInfo r = raw[best];
+                    if (t.Missed > 0) { t.X = r.X; t.Y = r.Y; }
+                    else { t.X = t.X * 0.35 + r.X * 0.65; t.Y = t.Y * 0.35 + r.Y * 0.65; }
+                    bool ng = r.Green;
+                    if (t.Green && !ng && _lastHitDamage > 0)
+                    {
+                        // Гистерезис: не мигаем красным, если HP у самой границы урона (реген/округление пикселей).
+                        double limit = _lastHitDamage * 1.12 + 8.0;
+                        if (r.EstimatedHp <= limit && (!t.Ally || r.Fill <= 0.505)) ng = true;
+                    }
+                    t.Green = ng;
+                    t.Hp = r.EstimatedHp;
+                    t.Missed = 0;
+                    keep.Add(t);
+                }
+                else
+                {
+                    t.Missed++;
+                    if (t.Missed <= 1)
+                    {
+                        keep.Add(t); // короткое перекрытие/пропуск кадра — звезда остаётся на месте
+                    }
+                    else
+                    {
+                        if (t.Green && !t.ParticleConsumed) AddPendingLastHitKill(t);
+                    }
+                }
+            }
+            for (int i = 0; i < raw.Count; i++)
+            {
+                if (used[i]) continue;
+                LastHitTrack t = new LastHitTrack();
+                t.X = raw[i].X;
+                t.Y = raw[i].Y;
+                t.Hp = raw[i].EstimatedHp;
+                t.Green = raw[i].Green;
+                t.Ally = raw[i].IsAlly;
+                t.Missed = 0;
+                keep.Add(t);
+            }
+            _lastHitTracks.Clear();
+            _lastHitTracks.AddRange(keep);
+
+            for (int i = _lastHitPendingKills.Count - 1; i >= 0; i--)
+                if ((now - _lastHitPendingKills[i].At).TotalSeconds > 3.5) _lastHitPendingKills.RemoveAt(i);
+
+            if (_lastHitTracks.Count == 0)
+            {
+                HideLastHitStars();
+            }
+            else
+            {
+                List<LastHitStarInfo> display = new List<LastHitStarInfo>();
+                for (int i = 0; i < _lastHitTracks.Count; i++)
+                {
+                    LastHitTrack t = _lastHitTracks[i];
+                    LastHitStarInfo s = new LastHitStarInfo();
+                    s.X = (int)Math.Round(t.X);
+                    s.Y = (int)Math.Round(t.Y);
+                    s.Green = t.Green;
+                    s.IsAlly = t.Ally;
+                    s.EstimatedHp = t.Hp;
+                    display.Add(s);
+                }
+                ShowLastHitStars(display);
+            }
+        }
+
+        private void AddPendingLastHitKill(LastHitTrack t)
+        {
+            double sx = t.X;
+            double sy = t.Y - 2.0 - LastHitOverlay.DefaultStarSize() / 2.0;
+            if (GsiCountersActive())
+            {
+                LastHitPendingKill pk = new LastHitPendingKill();
+                pk.X = sx; pk.Y = sy; pk.Ally = t.Ally; pk.At = DateTime.Now;
+                _lastHitPendingKills.Add(pk);
+                if (_lastHitPendingKills.Count > 16) _lastHitPendingKills.RemoveAt(0);
+            }
+            else
+            {
+                // Без GSI (демо/нет счётчиков) показываем партиклы сразу при исчезновении зелёной звезды.
+                if (_settings != null && _settings.LastHitParticlesEnabled)
+                {
+                    EnsureLastHitParticleOverlay();
+                    _lastHitParticles.Trigger((int)Math.Round(sx), (int)Math.Round(sy), t.Ally, _settings);
+                }
+            }
         }
 
         private void ShowLastHitStars(List<LastHitStarInfo> stars)

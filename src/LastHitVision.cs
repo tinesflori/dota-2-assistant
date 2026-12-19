@@ -27,6 +27,7 @@ namespace DotaAssistant
         public bool Green;       // true = бить/денаить, false = ждать
         public bool IsAlly;
         public double EstimatedHp;
+        public double Fill;
     }
 
     /// <summary>

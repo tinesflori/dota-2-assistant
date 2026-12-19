@@ -48,6 +48,12 @@ namespace DotaAssistant
         public int InvokerCooldownLeft { get; set; }
         public int InvokerCooldownTop { get; set; }
         public bool LastHitHelperEnabled { get; set; }
+        public bool LastHitParticlesEnabled { get; set; }
+        public string LastHitParticleStyle { get; set; }
+        public string LastHitParticleColorHit { get; set; }
+        public string LastHitParticleColorDeny { get; set; }
+        public int LastHitParticleSize { get; set; }
+        public int LastHitParticleCount { get; set; }
         public string LastUpdateNotified { get; set; }
         public string BuildSource { get; set; }
         public bool OverlayShowCounters { get; set; }
@@ -101,6 +107,12 @@ namespace DotaAssistant
             InvokerCooldownLeft = 0;
             InvokerCooldownTop = 0;
             LastHitHelperEnabled = true;
+            LastHitParticlesEnabled = true;
+            LastHitParticleStyle = "sparks";
+            LastHitParticleColorHit = "green";
+            LastHitParticleColorDeny = "red";
+            LastHitParticleSize = 100;
+            LastHitParticleCount = 12;
             LastUpdateNotified = "";
             BuildSource = "opendota";
             OverlayShowCounters = true;
@@ -146,6 +158,11 @@ namespace DotaAssistant
             if (s.EnemyCooldownOpacity < 30 || s.EnemyCooldownOpacity > 100) s.EnemyCooldownOpacity = 86;
             if (s.IntervalSeconds < 6) s.IntervalSeconds = 8;
             if (s.IntervalSeconds > 600) s.IntervalSeconds = 600;
+            if (s.LastHitParticleStyle != "sparks" && s.LastHitParticleStyle != "stars" && s.LastHitParticleStyle != "ring" && s.LastHitParticleStyle != "confetti") s.LastHitParticleStyle = "sparks";
+            s.LastHitParticleColorHit = LastHitParticles.NormalizeColorKey(s.LastHitParticleColorHit, "green");
+            s.LastHitParticleColorDeny = LastHitParticles.NormalizeColorKey(s.LastHitParticleColorDeny, "red");
+            if (s.LastHitParticleSize < 50 || s.LastHitParticleSize > 160) s.LastHitParticleSize = 100;
+            if (s.LastHitParticleCount < 4 || s.LastHitParticleCount > 24) s.LastHitParticleCount = 12;
             if (s.CooldownSeconds < 10) s.CooldownSeconds = 120;
             return s;
         }

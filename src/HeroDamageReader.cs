@@ -8,22 +8,24 @@ namespace DotaAssistant
 {
     /// <summary>
     /// Чтение среднего урона героя с HUD Dota 2 (число рядом с иконкой меча):
-    /// «54» или «72+7» → 54 / 79. Кроп маленький (80×28 при 1080p), поэтому Tesseract
-    /// запускается редко (при смене предметов/уровня и периодически, только когда рядом крипы).
+    /// «54» или «72+7» → 54 / 79. Снимаем узкий кроп области между портретом и мечом
+    /// (48×28 при 1080p), затем обрезаем по ярким пикселям текста и увеличиваем в 6 раз.
+    /// Tesseract запускается редко (при смене предметов/уровня и периодически, только когда рядом крипы).
     /// </summary>
     public static class HeroDamageReader
     {
         // Координаты проверены на 1920×1080 (HUD по умолчанию):
-        // число урона x=642..722, y=938..966.
+        // число урона прижато вправо к иконке меча и занимает x≈632..679, y=948..956.
         // HUD привязан к низу по центру, поэтому считаем от центра экрана и низа.
         public static Rectangle GetDamageCrop(Rectangle screen)
         {
             double s = screen.Height / 1080.0;
             if (s < 0.4) s = 0.4;
-            int cw = Math.Max(40, (int)Math.Round(80 * s));
+            // Область только с цифрами/плюсом: портрет слева (до x≈630) и меч справа (с x≈681) исключены.
+            // Так Tesseract не сбивается на портрет при разной ширине кадра (1917–1920).
+            int cw = Math.Max(24, (int)Math.Round(48 * s));
             int ch = Math.Max(14, (int)Math.Round(28 * s));
-            int cx = screen.Left + screen.Width / 2 - (int)Math.Round(278 * s);
-            int x0 = cx - cw / 2;
+            int x0 = screen.Left + screen.Width / 2 - (int)Math.Round(328 * s);
             int y0 = screen.Top + screen.Height - (int)Math.Round(142 * s);
             return new Rectangle(x0, y0, cw, ch);
         }
@@ -58,18 +60,43 @@ namespace DotaAssistant
 
         private static int RecognizeCrop(Bitmap crop)
         {
-            if (crop == null) return 0;
+            if (crop == null || crop.Width < 8 || crop.Height < 6) return 0;
             try
             {
-                int w = crop.Width * 6;
-                int h = crop.Height * 6;
+                // Обрезаем кроп ровно по яркому тексту (+ поля 4 px): фиксированное поле вокруг
+                // глифов делает распознавание устойчивым к сдвигу HUD на 1–3 px.
+                int minX = crop.Width, maxX = -1, minY = crop.Height, maxY = -1;
+                for (int y = 0; y < crop.Height; y++)
+                {
+                    for (int x = 0; x < crop.Width; x++)
+                    {
+                        Color c = crop.GetPixel(x, y);
+                        int mx = Math.Max(c.R, Math.Max(c.G, c.B));
+                        if (mx < 120) continue;
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+                if (maxX < minX || maxY < minY) return 0;
+
+                int pad = 4;
+                int bx0 = Math.Max(0, minX - pad);
+                int by0 = Math.Max(0, minY - pad);
+                int bx1 = Math.Min(crop.Width - 1, maxX + pad);
+                int by1 = Math.Min(crop.Height - 1, maxY + pad);
+                int sw = bx1 - bx0 + 1;
+                int sh = by1 - by0 + 1;
+                int w = sw * 6;
+                int h = sh * 6;
                 using (Bitmap scaled = new Bitmap(w, h, PixelFormat.Format24bppRgb))
                 {
                     using (Graphics g = Graphics.FromImage(scaled))
                     {
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        g.DrawImage(crop, new Rectangle(0, 0, w, h), new Rectangle(0, 0, crop.Width, crop.Height), GraphicsUnit.Pixel);
+                        g.DrawImage(crop, new Rectangle(0, 0, w, h), new Rectangle(bx0, by0, sw, sh), GraphicsUnit.Pixel);
                     }
                     string text = OcrService.RecognizeDigits(scaled);
                     return ParseDamageText(text);
@@ -99,6 +126,7 @@ namespace DotaAssistant
             try
             {
                 Rectangle rc = GetDamageCrop(screen);
+                if (rc.Width < 10 || rc.Height < 6) return 0;
                 using (Bitmap crop = new Bitmap(rc.Width, rc.Height, PixelFormat.Format24bppRgb))
                 {
                     using (Graphics g = Graphics.FromImage(crop))
