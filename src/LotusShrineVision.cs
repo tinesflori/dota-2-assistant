@@ -12,6 +12,7 @@ namespace DotaAssistant
     public class LotusShrineDetection
     {
         public string PoolKey = "";   // "radiant" или "dire" (визуальная тема пула)
+        public string ScaleKey = "std"; // "std" (обычный масштаб) или "alt" (увеличенный ракурс)
         public double Score;          // надёжность совпадения (0..1)
         public int CenterX;           // центр пула в координатах экрана
         public int CenterY;
@@ -23,14 +24,15 @@ namespace DotaAssistant
 
     /// <summary>
     /// Поиск двух Lotus Pool на экране по шаблонам (Radiant/Dire темы) без чтения памяти игры.
-    /// Шаблоны — из реальных скриншотов, встроены в exe как ресурсы; сравнение идёт по карте
-    /// градиентов в уменьшенном в 8 раз кадре, по 6 плиткам на шаблон (устойчиво к перекрытию
-    /// героем/полоской HP и к смене дня/ночи). Возвращает до двух находок за ~15–25 мс.
+    /// Шаблоны — из реальных скриншотов, точки градиентов закодированы в LotusTemplatesData.cs.
+    /// Матчинг идёт по карте градиентов в уменьшенном в 8 раз кадре, по 6 плиткам на шаблон
+    /// (перекрытые героем/эффектом/HUD плитки не мешают, шаблон может уходить нижней частью
+    /// за HUD). Есть два набора масштаба (std и alt) и нормализация под 1080p/1440p.
     /// </summary>
     public static class LotusShrineVision
     {
         private const int K = 8; // коэффициент уменьшения (8 px -> 1 px)
-        private const double DefaultThreshold = 0.48;
+        public const double DefaultThreshold = 0.48;
 
         private class Tile
         {
@@ -44,8 +46,9 @@ namespace DotaAssistant
         {
             public string Key;
             public string Name;
+            public string ScaleKey;
             public int W, H;       // размер в уменьшенном виде
-            public int Rw, Rh;     // размер исходного шаблона при 1080p
+            public int Rw, Rh;     // размер в базовом 1080p (с учётом масштаба/сдвига)
             public Tile[] Tiles;
             public int[] X, Y;
             public float[] V;
@@ -62,17 +65,22 @@ namespace DotaAssistant
             {
                 if (_templates != null) return;
                 List<Template> list = new List<Template>();
-                // Шаблоны Radiant/Dire закодированы в LotusTemplatesData.cs (точки градиентов по 6 плиткам):
-                // у Radiant исключены пиксели героя/полоски HP вверху кадра.
-                Template rad = DecodeTemplate("radiant", "Radiant", LotusTemplatesData.Radiant);
-                if (rad != null) list.Add(rad);
-                Template dire = DecodeTemplate("dire", "Dire", LotusTemplatesData.Dire);
-                if (dire != null) list.Add(dire);
+                // Шаблоны Radiant/Dire в двух ракурсах камеры; у Radiant исключены пиксели героя/HP вверху кадра.
+                AddTemplate(list, "radiant", "Radiant", "std", LotusTemplatesData.Radiant);
+                AddTemplate(list, "dire", "Dire", "std", LotusTemplatesData.Dire);
+                AddTemplate(list, "radiant", "Radiant", "alt", LotusTemplatesData.RadiantAlt);
+                AddTemplate(list, "dire", "Dire", "alt", LotusTemplatesData.DireAlt);
                 _templates = list.ToArray();
             }
         }
 
-        private static Template DecodeTemplate(string key, string name, string base64)
+        private static void AddTemplate(List<Template> list, string key, string name, string scaleKey, string base64)
+        {
+            Template t = DecodeTemplate(key, name, scaleKey, base64);
+            if (t != null) list.Add(t);
+        }
+
+        private static Template DecodeTemplate(string key, string name, string scaleKey, string base64)
         {
             try
             {
@@ -81,12 +89,12 @@ namespace DotaAssistant
                 using (BinaryReader br = new BinaryReader(ms))
                 {
                     Template t = new Template();
-                    t.Key = key; t.Name = name;
+                    t.Key = key; t.Name = name; t.ScaleKey = scaleKey;
                     t.Rw = br.ReadInt32(); t.Rh = br.ReadInt32();
                     t.W = br.ReadInt32(); t.H = br.ReadInt32();
                     int tc = br.ReadInt32();
-                    float storedMean = br.ReadSingle();
-                    float storedNorm = br.ReadSingle();
+                    br.ReadSingle(); // общее среднее (контрольное значение)
+                    br.ReadSingle(); // общая норма (пересчитываем по декодированным значениям)
                     int total = br.ReadInt32();
                     if (tc <= 0 || total <= 0) return null;
                     t.Tiles = new Tile[tc];
@@ -117,7 +125,6 @@ namespace DotaAssistant
                         }
                         t.Tiles[k] = tile;
                     }
-                    // Полный набор точек: центрируем по общему среднему (как при построении шаблона).
                     double gm = 0;
                     for (int i = 0; i < total; i++) gm += raw[i];
                     gm /= total;
@@ -128,7 +135,6 @@ namespace DotaAssistant
                         gv += t.V[i] * t.V[i];
                     }
                     t.Norm = (float)Math.Sqrt(gv);
-                    // storedMean/storedNorm — контрольные значения исходного шаблона (не обязательны для матчинга).
                     if (t.Norm <= 0.001f) return null;
                     return t;
                 }
@@ -175,35 +181,6 @@ namespace DotaAssistant
             return down;
         }
 
-        private static float[] DownscaleGray(float[] src, int sw, int sh, int x0, int y0, int w, int h, int k)
-        {
-            int dw = w / k, dh = h / k;
-            float[] d = new float[dw * dh];
-            for (int y = 0; y < dh; y++)
-            {
-                for (int x = 0; x < dw; x++)
-                {
-                    float s = 0f;
-                    int n = 0;
-                    for (int yy = 0; yy < k; yy++)
-                    {
-                        int sy = y0 + y * k + yy;
-                        if (sy < 0 || sy >= sh) continue;
-                        int ro = sy * sw;
-                        for (int xx = 0; xx < k; xx++)
-                        {
-                            int sx = x0 + x * k + xx;
-                            if (sx < 0 || sx >= sw) continue;
-                            s += src[ro + sx];
-                            n++;
-                        }
-                    }
-                    d[y * dw + x] = n > 0 ? s / n : 0f;
-                }
-            }
-            return d;
-        }
-
         private static float[] Gradient(float[] g, int w, int h)
         {
             float[] m = new float[w * h];
@@ -223,16 +200,28 @@ namespace DotaAssistant
             return m;
         }
 
-        private static float TileNcc(Tile tile, float[] img, int dw, int ox, int oy)
+        /// <summary>NCC плитки; точки, ушедшие за нижний/боковой край кадра, игнорируются (перекрытие HUD).</summary>
+        private static float TileNcc(Tile tile, float[] img, int dw, int dh, int ox, int oy, out int inside)
         {
             int n = tile.X.Length;
             double mean = 0;
-            for (int i = 0; i < n; i++) mean += img[(oy + tile.Y[i]) * dw + ox + tile.X[i]];
-            mean /= n;
+            int cnt = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int x = ox + tile.X[i], y = oy + tile.Y[i];
+                if (x < 0 || y < 0 || x >= dw || y >= dh) continue;
+                mean += img[y * dw + x];
+                cnt++;
+            }
+            inside = cnt;
+            if (cnt < 20) return -1f;
+            mean /= cnt;
             double num = 0, var = 0;
             for (int i = 0; i < n; i++)
             {
-                double d = img[(oy + tile.Y[i]) * dw + ox + tile.X[i]] - mean;
+                int x = ox + tile.X[i], y = oy + tile.Y[i];
+                if (x < 0 || y < 0 || x >= dw || y >= dh) continue;
+                double d = img[y * dw + x] - mean;
                 num += tile.V[i] * d;
                 var += d * d;
             }
@@ -243,22 +232,41 @@ namespace DotaAssistant
             Rectangle regionScreenRect, double norm, double threshold)
         {
             if (t.W > dw || t.H > dh) return null;
-            int maxX = dw - t.W, maxY = dh - t.H;
+            int maxX = dw - t.W;
+            // Разрешаем шаблону уходить нижней частью за границу снятой области (за HUD):
+            // должно остаться видимым не менее ~60% высоты шаблона.
+            int minVisibleH = Math.Max(20, (int)Math.Round(t.H * 0.60));
+            int maxY = dh - minVisibleH;
+            if (maxY < 0) maxY = 0;
             int N = t.X.Length;
-            const int Cands = 60;
+            const int Cands = 100;
             int[] cx = new int[Cands], cy = new int[Cands];
             float[] cr = new float[Cands];
             int count = 0, minIdx = -1;
             float minR = float.MinValue;
             int[] tx = t.X, ty = t.Y;
             float[] tv = t.V;
+            int fullLastY = dh - t.H;
             for (int oy = 0; oy <= maxY; oy++)
             {
+                bool clipped = oy > fullLastY;
                 for (int ox = 0; ox <= maxX; ox++)
                 {
                     float sum = 0f;
                     int baseRow = oy * dw + ox;
-                    for (int i = 0; i < N; i++) sum += tv[i] * img[baseRow + ty[i] * dw + tx[i]];
+                    if (!clipped)
+                    {
+                        for (int i = 0; i < N; i++) sum += tv[i] * img[baseRow + ty[i] * dw + tx[i]];
+                    }
+                    else
+                    {
+                        for (int i = 0; i < N; i++)
+                        {
+                            int py = oy + ty[i];
+                            if (py >= dh) continue;
+                            sum += tv[i] * img[py * dw + ox + tx[i]];
+                        }
+                    }
                     if (count < Cands)
                     {
                         cx[count] = ox; cy[count] = oy; cr[count] = sum;
@@ -276,19 +284,32 @@ namespace DotaAssistant
             float bestAgg = float.MinValue;
             int bx = 0, by = 0;
             float[] tn = new float[t.Tiles.Length];
-            int take = Math.Min(4, t.Tiles.Length);
+            int tileCount = t.Tiles.Length;
+            int take = Math.Min(4, tileCount);
             for (int c = 0; c < count; c++)
             {
                 int ox = cx[c], oy = cy[c];
-                for (int ti = 0; ti < t.Tiles.Length; ti++) tn[ti] = TileNcc(t.Tiles[ti], img, dw, ox, oy);
-                // Берём 4 лучшие плитки из 6: перекрытые героем/эффектом плитки не мешают.
+                int valid = 0;
+                for (int ti = 0; ti < tileCount; ti++)
+                {
+                    int inside;
+                    float v = TileNcc(t.Tiles[ti], img, dw, dh, ox, oy, out inside);
+                    tn[ti] = v;
+                    if (v > -0.5f && inside * 2 >= t.Tiles[ti].X.Length) valid++;
+                }
+                if (valid < 4) continue;
+                // Берём 4 лучшие плитки из 6: перекрытые героем/эффектом/HUD плитки не мешают.
                 float agg = 0f;
+                int used = 0;
                 for (int k = 0; k < take; k++)
                 {
-                    int bi = -1; float bv = float.MinValue;
-                    for (int i = 0; i < tn.Length; i++) if (tn[i] > bv) { bv = tn[i]; bi = i; }
-                    agg += bv; tn[bi] = float.MinValue;
+                    int bi = -1; float bv = -1f;
+                    for (int i = 0; i < tileCount; i++) if (tn[i] > bv) { bv = tn[i]; bi = i; }
+                    if (bi < 0) break;
+                    agg += bv; tn[bi] = -2f;
+                    used++;
                 }
+                if (used < take) continue;
                 agg /= take;
                 if (agg > bestAgg) { bestAgg = agg; bx = ox; by = oy; }
             }
@@ -296,6 +317,7 @@ namespace DotaAssistant
 
             LotusShrineDetection d = new LotusShrineDetection();
             d.PoolKey = t.Key;
+            d.ScaleKey = t.ScaleKey;
             d.Score = bestAgg;
             double invNorm = 1.0 / norm;
             d.BoxLeft = regionScreenRect.Left + (int)Math.Round((bx * K) * invNorm);
@@ -307,14 +329,19 @@ namespace DotaAssistant
             return d;
         }
 
-        /// <summary>Найти Lotus Pool на снятой области экрана (regionScreenRect — куда она соответствует на экране).</summary>
-        public static List<LotusShrineDetection> DetectRegion(Bitmap region, Rectangle regionScreenRect, int fullScreenHeight, double threshold = DefaultThreshold)
+        /// <summary>
+        /// Найти Lotus Pool на снятой области экрана (regionScreenRect — куда она соответствует на экране).
+        /// preferredScale — выученный масштаб ("std"/"alt"), чтобы при видимом шрайне не сканировать все варианты;
+        /// stopAfterFirst — остановиться на первой уверенной находке (на карте виден максимум один пул).
+        /// </summary>
+        public static List<LotusShrineDetection> DetectRegion(Bitmap region, Rectangle regionScreenRect, int fullScreenHeight,
+            double threshold = DefaultThreshold, string preferredScale = null, bool stopAfterFirst = false)
         {
             List<LotusShrineDetection> result = new List<LotusShrineDetection>();
             if (region == null) return result;
             EnsureTemplates();
             if (_templates == null || _templates.Length == 0) return result;
-            double norm = fullScreenHeight > 0 ? 1080.0 / fullScreenHeight : 1.0; // к базовому 1080p
+            double norm = fullScreenHeight > 0 ? 1080.0 / fullScreenHeight : 1.0;
             int baseW = Math.Max(16, (int)Math.Round(region.Width * norm));
             int baseH = Math.Max(16, (int)Math.Round(region.Height * norm));
             Bitmap work = region;
@@ -336,10 +363,34 @@ namespace DotaAssistant
                 if (dw < 16 || dh < 16) return result;
                 float[] down = DownscaleGrayFromBitmap(work, dw, dh);
                 float[] img = Gradient(down, dw, dh);
-                for (int i = 0; i < _templates.Length; i++)
+
+                // Порядок: сначала предпочтительный масштаб, затем остальные.
+                List<Template> order = new List<Template>();
+                if (!string.IsNullOrEmpty(preferredScale))
                 {
-                    LotusShrineDetection d = FindBest(_templates[i], img, dw, dh, regionScreenRect, norm, threshold);
-                    if (d != null) result.Add(d);
+                    for (int i = 0; i < _templates.Length; i++)
+                        if (_templates[i].ScaleKey == preferredScale) order.Add(_templates[i]);
+                }
+                for (int i = 0; i < _templates.Length; i++)
+                    if (!order.Contains(_templates[i])) order.Add(_templates[i]);
+
+                for (int i = 0; i < order.Count; i++)
+                {
+                    Template t = order[i];
+                    LotusShrineDetection d = FindBest(t, img, dw, dh, regionScreenRect, norm, threshold);
+                    if (d == null) continue;
+                    bool replaced = false;
+                    for (int k = 0; k < result.Count; k++)
+                    {
+                        if (result[k].PoolKey == d.PoolKey)
+                        {
+                            if (d.Score > result[k].Score) result[k] = d;
+                            replaced = true;
+                            break;
+                        }
+                    }
+                    if (!replaced) result.Add(d);
+                    if (stopAfterFirst) break;
                 }
             }
             catch { }

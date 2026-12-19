@@ -40,6 +40,7 @@ namespace DotaAssistant
         private int _lotusSnapClock = 0;
         private bool _lotusSnapPaused = false;
         private bool _lotusSnapTurbo = false;
+        private string _lotusPreferredScale = null;
 
         private void InitLotusShrineTracker()
         {
@@ -280,8 +281,9 @@ namespace DotaAssistant
                     LotusShrineDetection d = _lotusDetections[i];
                     LotusShrineTag t = new LotusShrineTag();
                     t.AnchorX = d.CenterX;
-                    // Носик таблички — к верхнему краю шрайна (центр верхней дуги пула).
-                    t.AnchorY = d.BoxTop + (int)Math.Round(26.0 * baseScale);
+                    // Носик таблички — к верхнему краю шрайна (центр верхней дуги пула);
+                    // смещение пропорционально размеру найденного шаблона (масштабу камеры).
+                    t.AnchorY = d.BoxTop + (int)Math.Round(d.BoxHeight * 0.051);
                     t.Remaining = snap.Remaining;
                     t.Interval = snap.Interval;
                     t.NextSpawnAt = snap.NextSpawnAt;
@@ -416,7 +418,7 @@ namespace DotaAssistant
                 RefreshLotusShrineOverlay();
                 UpdateLotusControllerPanel(st);
             }
-            int intervalMs = haveFresh ? 200 : 800;
+            int intervalMs = haveFresh ? 200 : 1000;
             _lotusNextScanAt = now.AddMilliseconds(intervalMs);
 
             Rectangle scr = Screen.PrimaryScreen.Bounds;
@@ -437,6 +439,7 @@ namespace DotaAssistant
             Bitmap cap = _lotusCapture;
             Rectangle capR = capRect;
             Rectangle screenR = scr;
+            string preferredScale = _lotusPreferredScale;
             try
             {
                 ThreadPool.QueueUserWorkItem(delegate
@@ -446,7 +449,10 @@ namespace DotaAssistant
                     {
                         using (Graphics g = Graphics.FromImage(cap))
                             g.CopyFromScreen(capR.Left, capR.Top, 0, 0, capR.Size, CopyPixelOperation.SourceCopy);
-                        res = LotusShrineVision.DetectRegion(cap, capR, screenR.Height);
+                        // На карте в кадре бывает максимум один шрайн: останавливаемся на первой находке,
+                        // начиная с выученного масштаба камеры (std/alt).
+                        res = LotusShrineVision.DetectRegion(cap, capR, screenR.Height,
+                            LotusShrineVision.DefaultThreshold, preferredScale, true);
                     }
                     catch { res = null; }
                     try
@@ -472,6 +478,7 @@ namespace DotaAssistant
             {
                 if (res.Count > 0)
                 {
+                    _lotusPreferredScale = res[0].ScaleKey;
                     _lotusDetections = new List<LotusShrineDetection>(res);
                     _lotusLastDetectionAt = now;
                     _lotusHadTags = true;
