@@ -60,13 +60,18 @@ namespace DotaAssistant
                 ImageCodecInfo jpg = null;
                 foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders())
                     if (c.FormatID == ImageFormat.Jpeg.Guid) { jpg = c; break; }
-                EncoderParameters ep = new EncoderParameters(1);
-                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
-                using (MemoryStream ms = new MemoryStream())
+                using (EncoderParameters ep = new EncoderParameters(1))
                 {
-                    if (jpg != null) work.Save(ms, jpg, ep);
-                    else work.Save(ms, ImageFormat.Jpeg);
-                    return ms.ToArray();
+                    using (EncoderParameter q = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality))
+                    {
+                        ep.Param[0] = q;
+                        using (MemoryStream ms = new MemoryStream())
+                        {
+                            if (jpg != null) work.Save(ms, jpg, ep);
+                            else work.Save(ms, ImageFormat.Jpeg);
+                            return ms.ToArray();
+                        }
+                    }
                 }
             }
             finally

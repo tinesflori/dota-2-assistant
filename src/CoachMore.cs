@@ -416,14 +416,17 @@ namespace DotaAssistant
         {
             if (st == null || !st.InGame) return;
             if (!_settings.ScreenAutoAi || !AiClient.IsConfigured(_settings)) return;
-            if (_screenAiBusy || _busy) return;
+            if (_screenAiBusy || _busy || _enemyScanBusy || _overlayAiBusy || AiClient.IsBusy) return;
+            if (!AiClient.AutoGapElapsed()) return;
             if ((DateTime.Now - _screenAiAskedAt).TotalSeconds < 30) return;
+            if (SystemGuard.AutoPaused("ИИ-взгляд на экран")) return;
             AskScreenAi(true);
         }
 
         private void AskScreenAi(bool auto)
         {
             if (_screenAiBusy) return;
+            if (auto && (_enemyScanBusy || _overlayAiBusy || AiClient.IsBusy || _busy)) return;
             if (!AiClient.IsConfigured(_settings))
             {
                 if (!auto)
@@ -466,7 +469,7 @@ namespace DotaAssistant
                 try
                 {
                     Bitmap bmp = ScreenCapture.CaptureAll();
-                    try { jpeg = ScreenCapture.ToJpeg(bmp, 1600, 80); }
+                    try { jpeg = ScreenCapture.ToJpeg(bmp, auto ? 1280 : 1600, auto ? 75 : 80); }
                     finally { bmp.Dispose(); }
                 }
                 catch (Exception ex) { error = ex.Message; }

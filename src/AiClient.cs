@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace DotaAssistant
@@ -15,6 +16,8 @@ namespace DotaAssistant
         {
             WebRequest r = base.GetWebRequest(address);
             if (r != null) r.Timeout = TimeoutMs;
+            HttpWebRequest hr = r as HttpWebRequest;
+            if (hr != null) hr.ReadWriteTimeout = TimeoutMs;
             return r;
         }
     }
@@ -108,7 +111,68 @@ namespace DotaAssistant
             return true;
         }
 
+        private static readonly object _chatLock = new object();
+        private static int _chatActive = 0;
+        private static long _lastFinishedUtcTicks = 0;
+        private static long _lastDurationMs = 0;
+
+        /// <summary>Идёт ли сейчас запрос к ИИ (локальному или облачному) — авто-задачи не должны запускать второй одновременно.</summary>
+        public static bool IsBusy { get { return Thread.VolatileRead(ref _chatActive) > 0; } }
+
+        /// <summary>
+        /// Пауза перед следующим автоматическим запросом к ИИ: не меньше 8 сек и не меньше длительности
+        /// предыдущего ответа (до 45 сек). Так локальная модель/видеокарта и процессор успевают остыть,
+        /// а авто-задачи не запускаются впритык одна за другой. Ручные запросы эту паузу игнорируют.
+        /// </summary>
+        public static bool AutoGapElapsed()
+        {
+            long fin = Interlocked.Read(ref _lastFinishedUtcTicks);
+            if (fin == 0) return true;
+            double elapsed;
+            try { elapsed = (DateTime.UtcNow - new DateTime(fin, DateTimeKind.Utc)).TotalSeconds; }
+            catch { return true; }
+            long dur = Interlocked.Read(ref _lastDurationMs);
+            double gap = Math.Max(8.0, Math.Min(45.0, dur / 1000.0));
+            return elapsed >= gap;
+        }
+
+        /// <summary>
+        /// Запрос к ИИ. Все запросы выполняются строго по одному (локальная Ollama/видеокарта не захлёбывается
+        /// от параллельных запросов «экранный ИИ + ИИ оверлея + авто-сканирование кастов»).
+        /// Если предыдущий запрос всё ещё выполняется дольше 8 секунд, новый не ставится в бесконечную очередь.
+        /// </summary>
         public static string Chat(AppSettings s, string prompt, byte[] jpeg)
+        {
+            Interlocked.Increment(ref _chatActive);
+            try
+            {
+                bool entered = Monitor.TryEnter(_chatLock, 8000);
+                if (!entered)
+                    throw new Exception("ИИ ещё отвечает на предыдущий запрос — подождите несколько секунд и попробуйте снова.");
+                DateTime started = DateTime.UtcNow;
+                try
+                {
+                    return ChatCore(s, prompt, jpeg);
+                }
+                finally
+                {
+                    try
+                    {
+                        double dur = (DateTime.UtcNow - started).TotalSeconds;
+                        Interlocked.Exchange(ref _lastDurationMs, (long)Math.Max(0, Math.Round(dur * 1000.0)));
+                        Interlocked.Exchange(ref _lastFinishedUtcTicks, DateTime.UtcNow.Ticks);
+                    }
+                    catch { }
+                    Monitor.Exit(_chatLock);
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _chatActive);
+            }
+        }
+
+        private static string ChatCore(AppSettings s, string prompt, byte[] jpeg)
         {
             if (s == null || !IsConfigured(s))
                 throw new Exception("ИИ не настроен. Откройте «Настройки» → «ИИ-анализ»: укажите локальный бесплатный сервер (например Ollama: http://127.0.0.1:11434/v1) или API-ключ бесплатного/платного тарифа.");
@@ -163,7 +227,7 @@ namespace DotaAssistant
 
             using (WebClientEx wc = new WebClientEx())
             {
-                wc.TimeoutMs = IsLocalUrl(url) ? 300000 : 180000;
+                wc.TimeoutMs = IsLocalUrl(url) ? 150000 : 120000;
                 wc.Encoding = Encoding.UTF8;
                 if (!string.IsNullOrEmpty(s.AiApiKey) && s.AiApiKey.Trim().Length > 0)
                     wc.Headers[HttpRequestHeader.Authorization] = "Bearer " + s.AiApiKey.Trim();

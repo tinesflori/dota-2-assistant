@@ -41,6 +41,11 @@ namespace DotaAssistant
         private System.Windows.Forms.Timer _timer;
         private bool _monitoring = false;
         private volatile bool _busy = false;
+        private DateTime _lastAutoCheckStartedAt = DateTime.MinValue;
+        private DateTime _lastAutoCheckDoneAt = DateTime.MinValue;
+        // Минимальный интервал фонового OCR-мониторинга: даже если в настройках стоит меньше,
+        // чаще 6 секунд экран не сканируется (защита от непрерывной нагрузки на ПК).
+        private const int MinAutoCheckSeconds = 6;
         private byte[] _lastJpeg = null;
         private DateTime _lastShotTime = DateTime.MinValue;
         private string _lastOcrText = "";
@@ -187,6 +192,7 @@ namespace DotaAssistant
             _demo = demo;
             AppPaths.EnsureDirs();
             _settings = AppSettings.Load();
+            if (!_demo) CheckSessionSafety();
             try { VoiceService.SetVoice(_settings.VoiceName); } catch { }
             try { HeroPortraits.EnsureAllAsync(); } catch { }
             try { MinimapAssets.EnsureAllAsync(); } catch { }
@@ -214,6 +220,12 @@ namespace DotaAssistant
                 else
                 {
                     ShowDefaultDetails();
+                }
+                if (_safeModeNotice.Length > 0)
+                {
+                    SetStatus("⚠ Безопасный режим после сбоя", "Авто-ИИ и частое сканирование отключены; включить можно в «Настройках»");
+                    SetFoot(_safeModeNotice);
+                    try { if (_tray != null) _tray.ShowBalloonTip(7000, "Dota 2 Помощник — безопасный режим", _safeModeNotice, ToolTipIcon.Warning); } catch { }
                 }
                 if (_settings.SteamAccount.Length == 0)
                 {
@@ -282,6 +294,45 @@ namespace DotaAssistant
                     try { BeginInvoke((MethodInvoker)delegate { CheckUpdatesAsync(false); }); } catch { }
                 });
             };
+        }
+
+        private string _sessionLockFile = "";
+        private string _safeModeNotice = "";
+
+        /// <summary>
+        /// Если прошлый запуск не завершился штатно (зависание/перезагрузка ПК), при следующем старте
+        /// включаем безопасный режим: отключаем тяжёлые авто-функции ИИ и частый OCR, чтобы дать ПК стабильность.
+        /// </summary>
+        private void CheckSessionSafety()
+        {
+            try
+            {
+                Directory.CreateDirectory(AppPaths.ReportsDir);
+                _sessionLockFile = Path.Combine(AppPaths.ReportsDir, ".session.lock");
+                if (File.Exists(_sessionLockFile))
+                {
+                    bool changed = false;
+                    if (_settings.ScreenAutoAi) { _settings.ScreenAutoAi = false; changed = true; }
+                    if (_settings.EnemyAiScanEnabled) { _settings.EnemyAiScanEnabled = false; changed = true; }
+                    if (_settings.OverlayAutoAi) { _settings.OverlayAutoAi = false; changed = true; }
+                    if (_settings.IntervalSeconds < MinAutoCheckSeconds) { _settings.IntervalSeconds = MinAutoCheckSeconds; changed = true; }
+                    if (changed) _settings.Save();
+                    _safeModeNotice = "⚠ Прошлый запуск завершился аварийно (зависание/перезагрузка ПК). Авто-ИИ и частое сканирование отключены до включения в «Настройках». Если ПК снова зависает — проверь питание и охлаждение.";
+                    try
+                    {
+                        File.AppendAllText(Path.Combine(AppPaths.ReportsDir, "safety.log"),
+                            DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " обнаружено аварийное завершение прошлого запуска — включён безопасный режим (авто-ИИ выключен, OCR не чаще " + MinAutoCheckSeconds + " с)" + Environment.NewLine,
+                            new UTF8Encoding(false));
+                    }
+                    catch { }
+                }
+                File.WriteAllText(_sessionLockFile, DateTime.Now.ToString("o"));
+                FormClosed += delegate
+                {
+                    try { if (_sessionLockFile.Length > 0 && File.Exists(_sessionLockFile)) File.Delete(_sessionLockFile); } catch { }
+                };
+            }
+            catch { }
         }
 
         /// <summary>Демонстрационный режим (запуск с ключом --demo): показывает пример найденной ошибки без скриншота.</summary>
@@ -1269,10 +1320,18 @@ namespace DotaAssistant
             UpdateMinimapTrayText();
         }
 
+        private int EffectiveCheckSeconds()
+        {
+            int v = _settings != null ? _settings.IntervalSeconds : 8;
+            if (v < MinAutoCheckSeconds) v = MinAutoCheckSeconds;
+            if (v > 600) v = 600;
+            return v;
+        }
+
         private void InitTimer()
         {
             _timer = new System.Windows.Forms.Timer();
-            _timer.Interval = Math.Max(2, _settings.IntervalSeconds) * 1000;
+            _timer.Interval = EffectiveCheckSeconds() * 1000;
             _timer.Tick += OnTimerTick;
         }
 
@@ -1348,11 +1407,12 @@ namespace DotaAssistant
             _monitoring = !_monitoring;
             if (_monitoring)
             {
-                _timer.Interval = Math.Max(2, _settings.IntervalSeconds) * 1000;
+                int sec = EffectiveCheckSeconds();
+                _timer.Interval = sec * 1000;
                 _timer.Start();
                 btnToggle.Text = "■ Остановить мониторинг";
                 btnToggle.BackColor = Color.FromArgb(205, 72, 84);
-                SetStatus("● Мониторинг включён", string.Format("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу", _settings.IntervalSeconds));
+                SetStatus("● Мониторинг включён", string.Format("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу", sec));
                 OnTimerTick(null, EventArgs.Empty);
             }
             else
@@ -1398,7 +1458,20 @@ namespace DotaAssistant
                 SetStatus("○ Жду запуск Dota 2", "Dota 2 не запущена — проверки возобновятся автоматически");
                 return;
             }
+            if (!manual)
+            {
+                string cooling;
+                if (OcrService.IsCoolingDown(out cooling)) return;
+                if (AiClient.IsBusy || _screenAiBusy || _overlayAiBusy || _enemyScanBusy) return;
+                DateTime now = DateTime.Now;
+                int minSec = EffectiveCheckSeconds();
+                if (_lastAutoCheckStartedAt != DateTime.MinValue && (now - _lastAutoCheckStartedAt).TotalSeconds < minSec - 0.2) return;
+                // Даём ПК передышку после каждого автоматического OCR (не запускаем проверки впритык).
+                if (_lastAutoCheckDoneAt != DateTime.MinValue && (now - _lastAutoCheckDoneAt).TotalSeconds < 3.0) return;
+                if (SystemGuard.AutoPaused("OCR")) return;
+            }
             _busy = true;
+            if (!manual) _lastAutoCheckStartedAt = DateTime.Now;
             btnCheck.Enabled = false;
             SetStatus("⏳ Проверяю экран...", manual ? "Делаю скриншот и распознаю текст" : "Идёт плановая проверка экрана");
             ThreadPool.QueueUserWorkItem(delegate { CheckWorker(manual); });
@@ -1415,34 +1488,43 @@ namespace DotaAssistant
             List<RuleMatch> matches = null;
             try
             {
-                Stopwatch sw = Stopwatch.StartNew();
-                bmp = ScreenCapture.CaptureAll();
-                png = ScreenCapture.ToPng(bmp);
-                jpeg = ScreenCapture.ToJpeg(bmp, 1600, 80);
-                sw.Stop();
-                capSec = sw.Elapsed.TotalSeconds;
-            }
-            catch (Exception ex)
-            {
-                error = "Не удалось сделать скриншот: " + ex.Message;
+                try
+                {
+                    Stopwatch sw = Stopwatch.StartNew();
+                    bmp = ScreenCapture.CaptureAll();
+                    png = ScreenCapture.ToPng(bmp);
+                    sw.Stop();
+                    capSec = sw.Elapsed.TotalSeconds;
+                }
+                catch (Exception ex)
+                {
+                    error = "Не удалось сделать скриншот: " + ex.Message;
+                }
+
+                if (error == null)
+                {
+                    try
+                    {
+                        ocr = OcrService.Recognize(png, "rus+eng", !manual);
+                        if (ocr.Error.Length > 0) error = "Ошибка OCR: " + ocr.Error;
+                        else matches = _rules.Match(ocr.Text);
+                    }
+                    catch (Exception ex)
+                    {
+                        error = "Ошибка распознавания: " + ex.Message;
+                    }
+                }
+
+                // JPEG для сохранения найденной ошибки делаем только когда проблема реально найдена,
+                // а не на каждой плановой проверке (экономит заметную часть CPU).
+                if (error == null && matches != null && matches.Count > 0 && bmp != null)
+                {
+                    try { jpeg = ScreenCapture.ToJpeg(bmp, 1600, 80); } catch { }
+                }
             }
             finally
             {
                 if (bmp != null) bmp.Dispose();
-            }
-
-            if (error == null)
-            {
-                try
-                {
-                    ocr = OcrService.Recognize(png, "rus+eng");
-                    if (ocr.Error.Length > 0) error = "Ошибка OCR: " + ocr.Error;
-                    else matches = _rules.Match(ocr.Text);
-                }
-                catch (Exception ex)
-                {
-                    error = "Ошибка распознавания: " + ex.Message;
-                }
             }
 
             try
@@ -1458,6 +1540,7 @@ namespace DotaAssistant
         private void HandleCheckResult(bool manual, byte[] jpeg, OcrResult ocr, List<RuleMatch> matches, string error, double capSec)
         {
             _busy = false;
+            if (!manual) _lastAutoCheckDoneAt = DateTime.Now;
             btnCheck.Enabled = true;
             string timeStr = DateTime.Now.ToString("HH:mm:ss");
             if (error != null && error.Length > 0)
@@ -3235,22 +3318,24 @@ namespace DotaAssistant
         private void OverlayAutoAiTick(GsiState st)
         {
             if (st == null || !st.InGame) return;
+            if (_overlayAiBusy || _screenAiBusy || _enemyScanBusy || _busy || AiClient.IsBusy) return;
+            if (!AiClient.AutoGapElapsed()) return;
             // событие (куплен предмет / сменилась цель) — обновляем совет ИИ сразу, не дожидаясь таймера
             if (_overlayAiRefreshDue != DateTime.MinValue)
             {
                 if (DateTime.Now < _overlayAiRefreshDue) return;
-                if (_overlayAiBusy) return;
                 _overlayAiRefreshDue = DateTime.MinValue;
                 if (AiClient.IsConfigured(_settings))
                 {
+                    if (SystemGuard.AutoPaused("ИИ оверлея")) return;
                     _overlayAiAskedAt = DateTime.Now;
                     AskOverlayAi();
                     return;
                 }
             }
             if (!_settings.OverlayAutoAi || !AiClient.IsConfigured(_settings)) return;
-            if (_overlayAiBusy) return;
             if ((DateTime.Now - _overlayAiAskedAt).TotalSeconds < 45) return;
+            if (SystemGuard.AutoPaused("ИИ оверлея")) return;
             AskOverlayAi();
         }
 

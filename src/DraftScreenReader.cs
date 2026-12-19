@@ -45,7 +45,8 @@ namespace DotaAssistant
             if (st == null || !IsDraftPregameState(st.GameState)) return;
             if (!SteamLocator.IsDotaRunning()) return;
             if (_draftScanBusy) return;
-            if ((DateTime.Now - _draftScanLast).TotalMilliseconds < 350) return;
+            if ((DateTime.Now - _draftScanLast).TotalMilliseconds < 700) return;
+            if (SystemGuard.AutoPaused("распознавание драфта")) return;
             if (HeroPortraits.CachedCount() < 20)
             {
                 HeroPortraits.EnsureAllAsync();

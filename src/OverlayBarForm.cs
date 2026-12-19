@@ -30,6 +30,10 @@ namespace DotaAssistant
         private bool _buyEnabled = false;
         private bool _dragging = false;
         private Point _lastCursor;
+        private Font _fontBuy = null;
+        private Font _fontOther = null;
+        private float _fontScale = -1f;
+        private string _lastBuyText = null;
 
         public event Action BuyClicked;
         public event Action<int> ScaleStep;
@@ -100,7 +104,6 @@ namespace DotaAssistant
             l.TextAlign = ContentAlignment.MiddleCenter;
             l.ForeColor = Color.White;
             l.BackColor = Color.FromArgb(46, 130, 66);
-            l.Font = new Font("Segoe UI", 8.5f * _scale, bold ? FontStyle.Bold : FontStyle.Regular);
             l.Cursor = Cursors.Hand;
             l.MouseEnter += delegate { ApplyHover(l, true); };
             l.MouseLeave += delegate { ApplyHover(l, false); };
@@ -154,18 +157,30 @@ namespace DotaAssistant
 
         public void SetBuyText(string nextName)
         {
-            _buyEnabled = !string.IsNullOrEmpty(nextName);
-            if (_buyEnabled)
+            bool enabled = !string.IsNullOrEmpty(nextName);
+            string text;
+            if (enabled)
             {
                 string t = nextName.Length > 22 ? nextName.Substring(0, 22) + "…" : nextName;
-                lblBuy.Text = "✅ Я купил: " + t;
+                text = "✅ Я купил: " + t;
+            }
+            else
+            {
+                text = "✅ Все предметы куплены";
+            }
+            // UpdateOverlayContent вызывается каждый тик: не трогаем шрифты/разметку, если текст не изменился.
+            if (_lastBuyText == text && _buyEnabled == enabled) return;
+            _buyEnabled = enabled;
+            _lastBuyText = text;
+            lblBuy.Text = text;
+            if (enabled)
+            {
                 lblBuy.BackColor = Color.FromArgb(46, 130, 66);
                 lblBuy.ForeColor = Color.White;
                 lblBuy.Cursor = Cursors.Hand;
             }
             else
             {
-                lblBuy.Text = "✅ Все предметы куплены";
                 lblBuy.BackColor = Color.FromArgb(60, 66, 80);
                 lblBuy.ForeColor = Color.FromArgb(190, 196, 210);
                 lblBuy.Cursor = Cursors.Default;
@@ -173,10 +188,40 @@ namespace DotaAssistant
             LayoutControls();
         }
 
+        private void EnsureFonts()
+        {
+            if (lblBuy == null || lblDrag == null || lblMinus == null || lblPlus == null) return;
+            float s = _scale;
+            if (_fontBuy != null && _fontOther != null && Math.Abs(_fontScale - s) < 0.001f) return;
+            Font nb = new Font("Segoe UI", Math.Max(6.5f, 8.5f * s), FontStyle.Bold);
+            Font no = new Font("Segoe UI", Math.Max(6.5f, 8.5f * s), FontStyle.Regular);
+            Font oldB = _fontBuy, oldO = _fontOther;
+            _fontBuy = nb; _fontOther = no; _fontScale = s;
+            lblBuy.Font = nb;
+            lblDrag.Font = no;
+            lblMinus.Font = no;
+            lblPlus.Font = no;
+            // Старые шрифты больше не используются контролами — освобождаем GDI-хендлы (иначе утечка при смене масштаба).
+            try { if (oldB != null) oldB.Dispose(); } catch { }
+            try { if (oldO != null) oldO.Dispose(); } catch { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try { if (_fontBuy != null) _fontBuy.Dispose(); } catch { }
+                try { if (_fontOther != null) _fontOther.Dispose(); } catch { }
+                _fontBuy = null; _fontOther = null;
+            }
+            base.Dispose(disposing);
+        }
+
         private void LayoutControls()
         {
             try
             {
+                if (lblBuy == null || lblDrag == null || lblMinus == null || lblPlus == null) return;
                 float s = _scale;
                 int w = Math.Max(260, Width);
                 int h = Height;
@@ -196,12 +241,7 @@ namespace DotaAssistant
                 lblMinus.Bounds = new Rectangle(x, y, stepW, ctrlH);
                 x += stepW + gap;
                 lblPlus.Bounds = new Rectangle(x, y, stepW, ctrlH);
-                Font fBuy = new Font("Segoe UI", Math.Max(6.5f, 8.5f * s), FontStyle.Bold);
-                Font fOther = new Font("Segoe UI", Math.Max(6.5f, 8.5f * s), FontStyle.Regular);
-                lblBuy.Font = fBuy;
-                lblDrag.Font = fOther;
-                lblMinus.Font = fOther;
-                lblPlus.Font = fOther;
+                EnsureFonts();
                 // цвета обычных кнопок
                 lblDrag.BackColor = Color.FromArgb(48, 58, 84);
                 lblMinus.BackColor = Color.FromArgb(48, 58, 84);

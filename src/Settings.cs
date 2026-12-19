@@ -134,7 +134,7 @@ namespace DotaAssistant
             if (s.OverlayScale < 75 || s.OverlayScale > 150) s.OverlayScale = 100;
             if (s.EnemyCooldownScale < 75 || s.EnemyCooldownScale > 150) s.EnemyCooldownScale = 100;
             if (s.EnemyCooldownOpacity < 30 || s.EnemyCooldownOpacity > 100) s.EnemyCooldownOpacity = 86;
-            if (s.IntervalSeconds < 2) s.IntervalSeconds = 8;
+            if (s.IntervalSeconds < 6) s.IntervalSeconds = 8;
             if (s.IntervalSeconds > 600) s.IntervalSeconds = 600;
             if (s.CooldownSeconds < 10) s.CooldownSeconds = 120;
             return s;

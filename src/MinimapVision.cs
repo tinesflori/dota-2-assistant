@@ -316,9 +316,12 @@ namespace DotaAssistant
                 foreach (int baseSize in BaseScales) GetRef(id, Math.Max(8, (int)Math.Round(baseSize * scale)), W);
             }
             MinimapDetection[] results = new MinimapDetection[heroIds.Count];
+            // Не занимаем все ядра: два потока оставляем игре/системе, чтобы фоновая разметка не подвешивала ПК.
+            ParallelOptions po = new ParallelOptions();
+            po.MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount - 2);
             try
             {
-                Parallel.For(0, heroIds.Count, delegate(int i)
+                Parallel.For(0, heroIds.Count, po, delegate(int i)
                 {
                     int id = heroIds[i];
                     if (id <= 0) return;
@@ -450,7 +453,9 @@ namespace DotaAssistant
             try
             {
                 Peak[] peaks = new Peak[ids.Count];
-                Parallel.For(0, ids.Count, delegate(int idx)
+                ParallelOptions po = new ParallelOptions();
+                po.MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount - 2);
+                Parallel.For(0, ids.Count, po, delegate(int idx)
                 {
                     int id = ids[idx];
                     double best = -2; int bx = 0, by = 0, bsi = -1;
@@ -483,7 +488,7 @@ namespace DotaAssistant
                 cand.Sort(delegate(Peak a, Peak b) { return b.Score.CompareTo(a.Score); });
                 if (cand.Count > 90) cand.RemoveRange(90, cand.Count - 90);
                 MinimapDetection[] refined = new MinimapDetection[cand.Count];
-                Parallel.For(0, cand.Count, delegate(int ci)
+                Parallel.For(0, cand.Count, po, delegate(int ci)
                 {
                     Peak p = cand[ci];
                     double fine = -2; int fl = 0, ft = 0, fsz = 0;

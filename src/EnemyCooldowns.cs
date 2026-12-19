@@ -266,16 +266,18 @@ namespace DotaAssistant
             return sb.ToString();
         }
 
-        /// <summary>Запускает фоновое сканирование экрана локальным ИИ (не чаще раза в ~12 сек), если идёт матч Dota 2.</summary>
+        /// <summary>Запускает фоновое сканирование экрана локальным ИИ (не чаще раза в ~25 сек), если идёт матч Dota 2.</summary>
         private void EnemyScanTick(GsiState st)
         {
             if (_settings == null || !_settings.EnemyCooldownPanelEnabled || !_settings.EnemyAiScanEnabled) return;
             if (_enemyScanBusy) return;
-            if (_busy || _screenAiBusy) return;
+            if (_busy || _screenAiBusy || _overlayAiBusy || AiClient.IsBusy) return;
             if (!SteamLocator.IsDotaRunning()) return;
             if (st != null && (!st.IsPlaying || st.IsMenuState || st.ClockTime < 0)) return;
             if (!AiClient.IsConfigured(_settings)) return;
-            if ((DateTime.Now - _enemyScanLastStart).TotalSeconds < 12) return;
+            if ((DateTime.Now - _enemyScanLastStart).TotalSeconds < 25) return;
+            if (!AiClient.AutoGapElapsed()) return;
+            if (SystemGuard.AutoPaused("авто-сканирование кастов")) return;
 
             List<string> enemyNames = new List<string>();
             if (_enemyPanelNames != null) foreach (string n in _enemyPanelNames) if (!string.IsNullOrEmpty(n) && !enemyNames.Contains(n)) enemyNames.Add(n);
@@ -330,7 +332,7 @@ namespace DotaAssistant
                         OnEnemyScanDone(epoch, result, error, namesSnapshot);
                     });
                 }
-                catch { }
+                catch { _enemyScanBusy = false; }
             });
         }
 

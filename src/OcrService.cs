@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace DotaAssistant
 {
@@ -16,6 +17,57 @@ namespace DotaAssistant
     /// <summary>Распознавание текста со скриншота через Tesseract OCR (rus+eng).</summary>
     public static class OcrService
     {
+        // Один проход Tesseract обычно занимает 0.3–2 с; 20 с — аварийный предел, после которого процесс снимается.
+        private const int RunTimeoutMs = 20000;
+        // В автоматическом (фоновом) режиме не тратим время на дополнительные PSM-проходы, если первый был медленным.
+        private const long AutoFallbackBudgetMs = 3500;
+
+        private static readonly object _gate = new object();
+        private static int _consecutiveFailures = 0;
+        private static DateTime _lastFailureAt = DateTime.MinValue;
+        private static DateTime _backoffUntil = DateTime.MinValue;
+
+        /// <summary>Идёт ли сейчас пауза после сбоя OCR-движка (чтобы не запускать tesseract каждые пару секунд).</summary>
+        public static bool IsCoolingDown(out string message)
+        {
+            message = "";
+            try
+            {
+                if (DateTime.Now < _backoffUntil)
+                {
+                    int sec = Math.Max(1, (int)Math.Ceiling((_backoffUntil - DateTime.Now).TotalSeconds));
+                    message = "OCR временно на паузе после сбоя движка (ещё " + sec + " сек)";
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static void RecordFailure(string why)
+        {
+            DateTime now = DateTime.Now;
+            if ((now - _lastFailureAt).TotalMinutes > 2.0) _consecutiveFailures = 0;
+            _consecutiveFailures++;
+            _lastFailureAt = now;
+            int backoff = Math.Min(120, 20 * Math.Max(1, _consecutiveFailures));
+            _backoffUntil = now.AddSeconds(backoff);
+            try
+            {
+                Directory.CreateDirectory(AppPaths.ReportsDir);
+                File.AppendAllText(Path.Combine(AppPaths.ReportsDir, "safety.log"),
+                    now.ToString("yyyy-MM-dd HH:mm:ss") + " OCR: " + why + " — автопроверка приостановлена на " +
+                    backoff + " сек" + Environment.NewLine, new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        private static void RecordSuccess()
+        {
+            _consecutiveFailures = 0;
+            _backoffUntil = DateTime.MinValue;
+        }
+
         public static bool IsAvailable(out string error)
         {
             error = "";
@@ -38,43 +90,82 @@ namespace DotaAssistant
 
         public static OcrResult Recognize(byte[] pngBytes, string lang)
         {
+            return Recognize(pngBytes, lang, false);
+        }
+
+        /// <summary>
+        /// Распознать PNG. fast=true — щадящий автоматический режим: меньше дополнительных проходов Tesseract,
+        /// чтобы частая фоновая проверка не загружала ПК (ручная проверка по-прежнему пробует все режимы).
+        /// Все вызовы выполняются строго по одному: одновременно работает только один tesseract.exe.
+        /// </summary>
+        public static OcrResult Recognize(byte[] pngBytes, string lang, bool fast)
+        {
             OcrResult res = new OcrResult();
             Stopwatch sw = Stopwatch.StartNew();
-            string tmpBase = Path.Combine(Path.GetTempPath(), "dotaassistant_" + Guid.NewGuid().ToString("N"));
-            string tmpPng = tmpBase + ".png";
+            Monitor.Enter(_gate);
             try
             {
-                File.WriteAllBytes(tmpPng, pngBytes);
-
-                // 1) обычный режим: страница целиком
-                string best = RunTesseract(tmpPng, lang, 3, tmpBase);
-
-                // 2) если текста почти нет — пробуем разреженный и блочный режимы
-                //    (небольшой диалог на пустом тёмном фоне авто-сегментация иногда пропускает)
-                if (LettersInLongWords(best) < 6)
+                DateTime now = DateTime.Now;
+                if (now < _backoffUntil)
                 {
-                    string sparse = RunTesseract(tmpPng, lang, 11, tmpBase);
-                    if (Score(sparse) > Score(best)) best = sparse;
+                    int sec = Math.Max(1, (int)Math.Ceiling((_backoffUntil - now).TotalSeconds));
+                    res.Error = "OCR временно на паузе после сбоя движка (ещё " + sec + " сек)";
+                    return res;
+                }
+                string tmpBase = Path.Combine(Path.GetTempPath(), "dotaassistant_" + Guid.NewGuid().ToString("N"));
+                string tmpPng = tmpBase + ".png";
+                try
+                {
+                    File.WriteAllBytes(tmpPng, pngBytes);
 
+                    bool fatal; string fatalMsg;
+                    // 1) обычный режим: страница целиком
+                    Stopwatch firstSw = Stopwatch.StartNew();
+                    string best = RunTesseract(tmpPng, lang, 3, tmpBase, out fatal, out fatalMsg);
+                    firstSw.Stop();
+                    if (fatal)
+                    {
+                        res.Error = fatalMsg;
+                        return res;
+                    }
+
+                    // 2) если текста почти нет — пробуем разреженный (и в ручном режиме блочный) проходы.
+                    //    Небольшой диалог на пустом тёмном фоне авто-сегментация иногда пропускает.
                     if (LettersInLongWords(best) < 6)
                     {
-                        string block = RunTesseract(tmpPng, lang, 6, tmpBase);
-                        if (Score(block) > Score(best)) best = block;
+                        bool allowFallback = !fast || firstSw.ElapsedMilliseconds < AutoFallbackBudgetMs;
+                        if (allowFallback)
+                        {
+                            string sparse = RunTesseract(tmpPng, lang, 11, tmpBase, out fatal, out fatalMsg);
+                            if (fatal) { res.Error = fatalMsg; return res; }
+                            if (Score(sparse) > Score(best)) best = sparse;
+
+                            if (!fast && LettersInLongWords(best) < 6)
+                            {
+                                string block = RunTesseract(tmpPng, lang, 6, tmpBase, out fatal, out fatalMsg);
+                                if (fatal) { res.Error = fatalMsg; return res; }
+                                if (Score(block) > Score(best)) best = block;
+                            }
+                        }
                     }
+                    res.Text = (best ?? "").Trim();
                 }
-                res.Text = (best ?? "").Trim();
-            }
-            catch (Exception ex)
-            {
-                res.Error = ex.Message;
+                catch (Exception ex)
+                {
+                    res.Error = ex.Message;
+                }
+                finally
+                {
+                    try { File.Delete(tmpPng); } catch { }
+                    try { File.Delete(tmpBase + "_out.txt"); } catch { }
+                }
             }
             finally
             {
-                try { File.Delete(tmpPng); } catch { }
-                try { File.Delete(tmpBase + "_out.txt"); } catch { }
+                sw.Stop();
+                res.Seconds = sw.Elapsed.TotalSeconds;
+                Monitor.Exit(_gate);
             }
-            sw.Stop();
-            res.Seconds = sw.Elapsed.TotalSeconds;
             return res;
         }
 
@@ -105,8 +196,9 @@ namespace DotaAssistant
             return n;
         }
 
-        private static string RunTesseract(string imagePath, string lang, int psm, string tmpBase)
+        private static string RunTesseract(string imagePath, string lang, int psm, string tmpBase, out bool fatal, out string fatalMsg)
         {
+            fatal = false; fatalMsg = "";
             string outBase = tmpBase + "_out";
             string outTxt = outBase + ".txt";
             try { if (File.Exists(outTxt)) File.Delete(outTxt); } catch { }
@@ -118,14 +210,47 @@ namespace DotaAssistant
             psi.CreateNoWindow = true;
             psi.WorkingDirectory = AppPaths.TesseractDir;
 
-            using (Process p = Process.Start(psi))
+            try
             {
-                if (!p.WaitForExit(90000))
+                using (Process p = Process.Start(psi))
                 {
-                    try { p.Kill(); } catch { }
-                    return "";
+                    if (p == null)
+                    {
+                        fatal = true;
+                        fatalMsg = "Не удалось запустить OCR-движок";
+                        RecordFailure(fatalMsg);
+                        return "";
+                    }
+                    // OCR — фоновая задача: не даём ей забирать приоритет у игры и системы
+                    try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+                    if (!p.WaitForExit(RunTimeoutMs))
+                    {
+                        try { p.Kill(); } catch { }
+                        try { p.WaitForExit(2000); } catch { }
+                        fatal = true;
+                        fatalMsg = "OCR-движок не ответил за " + (RunTimeoutMs / 1000) + " сек (процесс остановлен)";
+                        RecordFailure(fatalMsg);
+                        return "";
+                    }
+                    p.WaitForExit();
+                    int code = 0;
+                    try { code = p.ExitCode; } catch { }
+                    if (code != 0)
+                    {
+                        fatal = true;
+                        fatalMsg = "OCR-движок аварийно завершился (код 0x" + code.ToString("X8") + ")";
+                        RecordFailure(fatalMsg);
+                        return "";
+                    }
                 }
-                p.WaitForExit();
+                RecordSuccess();
+            }
+            catch (Exception ex)
+            {
+                fatal = true;
+                fatalMsg = "Не удалось запустить OCR-движок: " + ex.Message;
+                RecordFailure(fatalMsg);
+                return "";
             }
             try
             {

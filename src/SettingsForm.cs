@@ -55,7 +55,7 @@ namespace DotaAssistant
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
             AddHeader(t, "Наблюдение за экраном");
-            nudInterval = AddNumeric(t, "Интервал проверки экрана (сек):", 2, 600, s.IntervalSeconds);
+            nudInterval = AddNumeric(t, "Интервал проверки экрана (сек):", 6, 600, s.IntervalSeconds);
             nudCooldown = AddNumeric(t, "Пауза между повторами одной ошибки (сек):", 10, 3600, s.CooldownSeconds);
             chkOnlyDota = AddCheck(t, "Проверять только когда запущена Dota 2", s.OnlyWhenDota);
             chkSound = AddCheck(t, "Звуковой сигнал при найденной ошибке", s.SoundEnabled);

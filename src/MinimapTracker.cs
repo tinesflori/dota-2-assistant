@@ -13,9 +13,10 @@ namespace DotaAssistant
         // ============================ МЕТКИ ПОСЛЕДНЕГО МЕСТОНАХОЖДЕНИЯ ВРАГОВ НА МИНИ-КАРТЕ ============================
 
         private const int ContactKey = -1;            // ключ метки «неизвестный враг вплотную/поверх нашей иконки»
-        private const int ScanIntervalMs = 200;       // таймер мини-карты тикает каждые 300 мс — успеваем каждый тик
-        private const int DiscoveryIntervalMs = 700;  // как часто пересканировать ВСЕХ героев, пока враги не найдены
-        private const double GeometryRefreshSeconds = 1.5;
+        private const int ScanIntervalMs = 500;       // таймер мини-карты тикает каждые 300 мс — фактически сканируем раз в ~600 мс
+        private const int DiscoveryIntervalMs = 2500; // как часто пересканировать ВСЕХ героев, пока враги не найдены (тяжёлый проход)
+        private const double GeometryRefreshSeconds = 1.5;      // пока геометрия мини-карты ещё не найдена/не стабильна
+        private const double GeometryStableRefreshSeconds = 5.0; // когда уже найдена — перепроверяем реже (меньше полных скриншотов)
 
         private class EnemyLastSeen
         {
@@ -265,15 +266,20 @@ namespace DotaAssistant
                 return;
             }
             DateTime nowUtc = DateTime.UtcNow;
-            if (!_minimapGeometryBusy && (nowUtc - _minimapGeometryLastUtc).TotalSeconds >= GeometryRefreshSeconds)
+            double geomInterval = (!_minimapMapRect.IsEmpty && _minimapGeometryStrong) ? GeometryStableRefreshSeconds : GeometryRefreshSeconds;
+            if (!_minimapGeometryBusy && (nowUtc - _minimapGeometryLastUtc).TotalSeconds >= geomInterval)
             {
-                try { StartMinimapGeometryCheck(st); } catch { _minimapGeometryBusy = false; }
+                if (!SystemGuard.AutoPaused("поиск мини-карты"))
+                {
+                    try { StartMinimapGeometryCheck(st); } catch { _minimapGeometryBusy = false; }
+                }
             }
             if (_minimapMapRect.IsEmpty || _minimapMapRect.Width < 40 || _minimapMapRect.Height < 40) return;
             EnsureMinimapOverlay();
             UpdateMinimapMarkers();
             if (_minimapScanBusy) return;
             if ((DateTime.Now - _minimapScanLast).TotalMilliseconds < ScanIntervalMs) return;
+            if (SystemGuard.AutoPaused("сканирование мини-карты")) return;
 
             List<int> known = EnemyIdsForMinimap(st);
             List<int> scanIds = new List<int>(known);

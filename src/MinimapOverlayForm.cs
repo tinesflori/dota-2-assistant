@@ -204,12 +204,16 @@ namespace DotaAssistant
                         g.Clear(Color.Transparent);
                         DrawMarkers(g, W, H);
                     }
-                    IntPtr screenDc = GetDC(IntPtr.Zero);
-                    IntPtr memDc = CreateCompatibleDC(screenDc);
-                    IntPtr hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
-                    IntPtr old = SelectObject(memDc, hBitmap);
+                    IntPtr screenDc = IntPtr.Zero;
+                    IntPtr memDc = IntPtr.Zero;
+                    IntPtr hBitmap = IntPtr.Zero;
+                    IntPtr old = IntPtr.Zero;
                     try
                     {
+                        screenDc = GetDC(IntPtr.Zero);
+                        memDc = CreateCompatibleDC(screenDc);
+                        hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
+                        old = SelectObject(memDc, hBitmap);
                         POINT pptDst = new POINT(); pptDst.X = Left; pptDst.Y = Top;
                         SIZE psize = new SIZE(); psize.cx = W; psize.cy = H;
                         POINT pptSrc = new POINT(); pptSrc.X = 0; pptSrc.Y = 0;
@@ -222,10 +226,10 @@ namespace DotaAssistant
                     }
                     finally
                     {
-                        SelectObject(memDc, old);
-                        DeleteObject(hBitmap);
-                        DeleteDC(memDc);
-                        ReleaseDC(IntPtr.Zero, screenDc);
+                        try { if (old != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, old); } catch { }
+                        try { if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap); } catch { }
+                        try { if (memDc != IntPtr.Zero) DeleteDC(memDc); } catch { }
+                        try { if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDc); } catch { }
                     }
                 }
             }
