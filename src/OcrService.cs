@@ -197,6 +197,38 @@ namespace DotaAssistant
             return res;
         }
 
+        /// <summary>
+        /// Распознать только цифры/плюс с маленького HUD-кропа (урон героя) в отдельном потоке-движке Tesseract.
+        /// Использует тот же single-flight замок, что и OCR ошибок, но не сбрасывает паузу после сбоя OCR.
+        /// </summary>
+        public static string RecognizeDigits(Bitmap crop)
+        {
+            if (crop == null) return "";
+            // Не ждём занятый OCR ошибок (иначе помощник ластхита подвисал бы на ~1 с): пробуем без ожидания.
+            if (!Monitor.TryEnter(_gate)) return "";
+            try
+            {
+                if (DateTime.Now < _backoffUntil) return "";
+                string tmpBase = Path.Combine(Path.GetTempPath(), "dotaassistant_dmg_" + Guid.NewGuid().ToString("N"));
+                string tmpImg = tmpBase + ".bmp";
+                try
+                {
+                    crop.Save(tmpImg, ImageFormat.Bmp);
+                    bool fatal; string fatalMsg;
+                    string txt = RunTesseract(tmpImg, "eng", 7, tmpBase, out fatal, out fatalMsg,
+                        "0123456789+", 8000, false);
+                    return (txt ?? "").Trim();
+                }
+                catch { return ""; }
+                finally
+                {
+                    try { File.Delete(tmpImg); } catch { }
+                    try { File.Delete(tmpBase + "_out.txt"); } catch { }
+                }
+            }
+            finally { Monitor.Exit(_gate); }
+        }
+
         private static int Score(string text)
         {
             // вес: буквы в длинных словах + небольшой бонус за общую длину
@@ -224,15 +256,18 @@ namespace DotaAssistant
             return n;
         }
 
-        private static string RunTesseract(string imagePath, string lang, int psm, string tmpBase, out bool fatal, out string fatalMsg)
+        private static string RunTesseract(string imagePath, string lang, int psm, string tmpBase, out bool fatal, out string fatalMsg,
+            string whitelist = null, int timeoutMs = RunTimeoutMs, bool trackFailure = true)
         {
             fatal = false; fatalMsg = "";
+            if (timeoutMs < 1000) timeoutMs = 1000;
             string outBase = tmpBase + "_out";
             string outTxt = outBase + ".txt";
             try { if (File.Exists(outTxt)) File.Delete(outTxt); } catch { }
 
             string args = string.Format("--tessdata-dir \"{0}\" \"{1}\" \"{2}\" -l {3} --psm {4}",
                 AppPaths.TessdataDir, imagePath, outBase, lang, psm);
+            if (!string.IsNullOrEmpty(whitelist)) args += " -c tessedit_char_whitelist=" + whitelist;
             ProcessStartInfo psi = new ProcessStartInfo(AppPaths.TesseractExe, args);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
@@ -246,18 +281,18 @@ namespace DotaAssistant
                     {
                         fatal = true;
                         fatalMsg = "Не удалось запустить OCR-движок";
-                        RecordFailure(fatalMsg);
+                        if (trackFailure) RecordFailure(fatalMsg);
                         return "";
                     }
                     // OCR — фоновая задача: не даём ей забирать приоритет у игры и системы
                     try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
-                    if (!p.WaitForExit(RunTimeoutMs))
+                    if (!p.WaitForExit(timeoutMs))
                     {
                         try { p.Kill(); } catch { }
                         try { p.WaitForExit(2000); } catch { }
                         fatal = true;
-                        fatalMsg = "OCR-движок не ответил за " + (RunTimeoutMs / 1000) + " сек (процесс остановлен)";
-                        RecordFailure(fatalMsg);
+                        fatalMsg = "OCR-движок не ответил за " + Math.Max(1, timeoutMs / 1000) + " сек (процесс остановлен)";
+                        if (trackFailure) RecordFailure(fatalMsg);
                         return "";
                     }
                     p.WaitForExit();
@@ -267,17 +302,17 @@ namespace DotaAssistant
                     {
                         fatal = true;
                         fatalMsg = "OCR-движок аварийно завершился (код 0x" + code.ToString("X8") + ")";
-                        RecordFailure(fatalMsg);
+                        if (trackFailure) RecordFailure(fatalMsg);
                         return "";
                     }
                 }
-                RecordSuccess();
+                if (trackFailure) RecordSuccess();
             }
             catch (Exception ex)
             {
                 fatal = true;
                 fatalMsg = "Не удалось запустить OCR-движок: " + ex.Message;
-                RecordFailure(fatalMsg);
+                if (trackFailure) RecordFailure(fatalMsg);
                 return "";
             }
             try

@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace DotaAssistant
+{
+    /// <summary>
+    /// Слой маленьких прозрачных окон-звёзд поверх крипов. Каждая звезда — отдельное
+    /// click-through layered-окно (per-pixel alpha), поэтому перерисовка дешёвая и не
+    /// нагружает ПК полноэкранным bitmap. Зелёная = бить/денаить, красная = ждать.
+    /// </summary>
+    public class LastHitOverlay : IDisposable
+    {
+        private readonly int _size;
+        private List<StarWindow> _pool = new List<StarWindow>();
+        private int _visible = 0;
+
+        public int StarSize { get { return _size; } }
+        public int VisibleCount { get { return _visible; } }
+        public int PoolCount { get { return _pool.Count; } }
+
+        public LastHitOverlay()
+        {
+            double s = Screen.PrimaryScreen.Bounds.Height / 1080.0;
+            if (s < 0.5) s = 0.5;
+            _size = Math.Max(22, Math.Min(64, (int)Math.Round(34.0 * s)));
+        }
+
+        public void SetStars(List<LastHitStarInfo> stars)
+        {
+            int n = stars != null ? stars.Count : 0;
+            if (n > 16) n = 16;
+            while (_pool.Count < n)
+            {
+                StarWindow w = new StarWindow(_size);
+                _pool.Add(w);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                LastHitStarInfo st = stars[i];
+                int cy = st.Y - 2 - _size / 2;
+                if (cy < _size / 2 + 2) cy = _size / 2 + 2;
+                _pool[i].ShowStar(st.X, cy, st.Green);
+            }
+            for (int i = n; i < _pool.Count; i++) _pool[i].HideStar();
+            _visible = n;
+        }
+
+        public void HideAll()
+        {
+            for (int i = 0; i < _pool.Count; i++) _pool[i].HideStar();
+            _visible = 0;
+        }
+
+        public void Dispose()
+        {
+            for (int i = 0; i < _pool.Count; i++)
+            {
+                try { _pool[i].Close(); _pool[i].Dispose(); } catch { }
+            }
+            _pool.Clear();
+            _visible = 0;
+        }
+
+        private class StarWindow : Form
+        {
+            [DllImport("user32.dll")] private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+            [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+            [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+            [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+            [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
+            [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+            [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
+
+            [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
+            [StructLayout(LayoutKind.Sequential)] private struct SIZE { public int cx, cy; }
+            [StructLayout(LayoutKind.Sequential, Pack = 1)] private struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+
+            private const int WS_EX_TRANSPARENT = 0x00000020;
+            private const int WS_EX_TOOLWINDOW = 0x00000080;
+            private const int WS_EX_LAYERED = 0x00080000;
+            private const int WS_EX_NOACTIVATE = 0x08000000;
+            private const int ULW_ALPHA = 2;
+            private const byte AC_SRC_OVER = 0, AC_SRC_ALPHA = 1;
+
+            private static readonly object _cacheLock = new object();
+            private static readonly Dictionary<string, Bitmap> _cache = new Dictionary<string, Bitmap>();
+            private readonly int _size;
+
+            public StarWindow(int size)
+            {
+                _size = size;
+                Text = "Dota 2 Помощник — ластхит";
+                FormBorderStyle = FormBorderStyle.None;
+                ShowInTaskbar = false;
+                TopMost = true;
+                StartPosition = FormStartPosition.Manual;
+                Size = new Size(size, size);
+                Location = new Point(-10000, -10000);
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            }
+
+            protected override bool ShowWithoutActivation { get { return true; } }
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    CreateParams cp = base.CreateParams;
+                    cp.ExStyle |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+                    return cp;
+                }
+            }
+
+            protected override void OnPaintBackground(PaintEventArgs e) { }
+            protected override void OnPaint(PaintEventArgs e) { }
+
+            public void ShowStar(int centerX, int centerY, bool green)
+            {
+                try
+                {
+                    Bitmap bmp = GetStarBitmap(green, _size);
+                    if (bmp == null) return;
+                    if (!IsHandleCreated || !Visible)
+                    {
+                        Location = new Point(-10000, -10000);
+                        Show();
+                    }
+                    Render(bmp, centerX - _size / 2, centerY - _size / 2);
+                }
+                catch { }
+            }
+
+            public void HideStar()
+            {
+                try { if (Visible) Hide(); } catch { }
+            }
+
+            private void Render(Bitmap bmp, int x, int y)
+            {
+                IntPtr screenDc = IntPtr.Zero, memDc = IntPtr.Zero, hBitmap = IntPtr.Zero, old = IntPtr.Zero;
+                try
+                {
+                    screenDc = GetDC(IntPtr.Zero);
+                    memDc = CreateCompatibleDC(screenDc);
+                    hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
+                    old = SelectObject(memDc, hBitmap);
+                    POINT dst = new POINT(); dst.X = x; dst.Y = y;
+                    SIZE size = new SIZE(); size.cx = _size; size.cy = _size;
+                    POINT src = new POINT(); src.X = 0; src.Y = 0;
+                    BLENDFUNCTION blend = new BLENDFUNCTION();
+                    blend.BlendOp = AC_SRC_OVER;
+                    blend.BlendFlags = 0;
+                    blend.SourceConstantAlpha = 255;
+                    blend.AlphaFormat = AC_SRC_ALPHA;
+                    UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, ULW_ALPHA);
+                }
+                catch { }
+                finally
+                {
+                    try { if (old != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, old); } catch { }
+                    try { if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap); } catch { }
+                    try { if (memDc != IntPtr.Zero) DeleteDC(memDc); } catch { }
+                    try { if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDc); } catch { }
+                }
+            }
+
+            private static Bitmap GetStarBitmap(bool green, int size)
+            {
+                string key = (green ? "g" : "r") + "|" + size;
+                lock (_cacheLock)
+                {
+                    Bitmap cached;
+                    if (_cache.TryGetValue(key, out cached)) return cached;
+                    Bitmap bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+                    using (Graphics g = Graphics.FromImage(bmp))
+                    {
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.Clear(Color.Transparent);
+                        float cx = size / 2f, cy = size / 2f + size * 0.02f;
+                        float outer = size * 0.46f, inner = size * 0.20f;
+                        PointF[] pts = new PointF[10];
+                        for (int i = 0; i < 10; i++)
+                        {
+                            double ang = -Math.PI / 2.0 + i * Math.PI / 5.0;
+                            float rad = (i % 2 == 0) ? outer : inner;
+                            pts[i] = new PointF(cx + (float)(Math.Cos(ang) * rad), cy + (float)(Math.Sin(ang) * rad));
+                        }
+                        Color fill = green ? Color.FromArgb(255, 60, 238, 105) : Color.FromArgb(255, 255, 72, 62);
+                        Color outline = green ? Color.FromArgb(255, 0, 60, 15) : Color.FromArgb(255, 80, 0, 0);
+                        using (Pen dark = new Pen(Color.FromArgb(230, 0, 0, 0), Math.Max(2.4f, size * 0.16f)))
+                        using (Pen border = new Pen(outline, Math.Max(1.5f, size * 0.085f)))
+                        using (SolidBrush br = new SolidBrush(fill))
+                        {
+                            dark.LineJoin = LineJoin.Round;
+                            border.LineJoin = LineJoin.Round;
+                            g.FillPolygon(br, pts);
+                            g.DrawPolygon(border, pts);
+                        }
+                    }
+                    _cache[key] = bmp;
+                    return bmp;
+                }
+            }
+        }
+    }
+}

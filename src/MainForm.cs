@@ -206,6 +206,7 @@ namespace DotaAssistant
             InitTray();
             InitTimer();
             StartGsi();
+            InitLastHitHelper();
 
             Load += delegate
             {
@@ -1314,6 +1315,9 @@ namespace DotaAssistant
             _trayInvokerCooldownItem = new ToolStripMenuItem("Панель скиллов Invoker: вкл");
             _trayInvokerCooldownItem.Click += delegate { ToggleInvokerCooldownPanel(); };
             menu.Items.Add(_trayInvokerCooldownItem);
+            _trayLastHitItem = new ToolStripMenuItem("Помощник ластхита: вкл");
+            _trayLastHitItem.Click += delegate { ToggleLastHitHelper(); };
+            menu.Items.Add(_trayLastHitItem);
             _trayMinimapItem = new ToolStripMenuItem("Метки врагов на мини-карте: вкл");
             _trayMinimapItem.Click += delegate { ToggleMinimapOverlay(); };
             menu.Items.Add(_trayMinimapItem);
@@ -1325,6 +1329,7 @@ namespace DotaAssistant
             _tray.Visible = true;
             UpdateEnemyCooldownTrayText();
             UpdateInvokerCooldownTrayText();
+            UpdateLastHitTrayText();
             UpdateMinimapTrayText();
         }
 
@@ -1397,6 +1402,7 @@ namespace DotaAssistant
             try { if (_minimapOverlay != null) { _minimapOverlay.Close(); _minimapOverlay.Dispose(); _minimapOverlay = null; } } catch { }
             try { if (_cooldownForm != null) { _cooldownForm.Close(); _cooldownForm.Dispose(); _cooldownForm = null; } } catch { }
             try { if (_invokerForm != null) { _invokerForm.Close(); _invokerForm.Dispose(); _invokerForm = null; } } catch { }
+            try { DisposeLastHitHelper(); } catch { }
             try { if (_overlayBar != null) { _overlayBar.Close(); _overlayBar.Dispose(); _overlayBar = null; } } catch { }
             try { if (_overlay != null) { _overlay.Close(); _overlay.Dispose(); _overlay = null; } } catch { }
             try { if (_hotkeyOk) UnregisterHotKey(Handle, HOTKEY_ID); } catch { }

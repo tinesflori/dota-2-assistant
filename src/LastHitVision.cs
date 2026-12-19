@@ -1,0 +1,280 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace DotaAssistant
+{
+    /// <summary>Одна полоска здоровья крипа, найденная на скриншоте (координаты экрана).</summary>
+    public class CreepBarInfo
+    {
+        public int X;
+        public int Y;
+        public int Width;
+        public int Height;
+        public double Fill;      // 0..1 — доля заполненной полоски
+        public bool IsAlly;      // зелёная полоска (союзный крип) или красная (вражеский)
+        public int CreepType;    // LastHitVision.CreepMelee / CreepRanged / CreepSiege
+        public int FilledPixels;
+        public int InnerWidth;
+    }
+
+    public class LastHitStarInfo
+    {
+        public int X;            // центр звезды по X (координата экрана)
+        public int Y;            // центр звезды по Y
+        public bool Green;       // true = бить/денаить, false = ждать
+        public bool IsAlly;
+        public double EstimatedHp;
+    }
+
+    /// <summary>
+    /// Распознавание полосок здоровья лайновых крипов и расчёт подсказки «бить / ждать».
+    /// Работает только по пикселям экрана (без чтения памяти игры).
+    /// </summary>
+    public static class LastHitVision
+    {
+        public const int CreepMelee = 0;
+        public const int CreepRanged = 1;
+        public const int CreepSiege = 2;
+
+        private static bool IsDark(int r, int g, int b)
+        {
+            return r < 62 && g < 62 && b < 62;
+        }
+
+        private static bool IsRedFill(int r, int g, int b)
+        {
+            return r > 65 && r > g + 18 && r > b + 20;
+        }
+
+        private static bool IsGreenFill(int r, int g, int b)
+        {
+            return g > 70 && g > r + 15 && g > b + 10;
+        }
+
+        private static bool IsBorderDark(int r, int g, int b)
+        {
+            return r < 62 && g < 62 && b < 62;
+        }
+
+        /// <summary>
+        /// Найти полоски здоровья лайновых крипов на изображении. region — снимок части экрана,
+        /// offsetX/offsetY — его положение на экране, fullScreenHeight — высота всего экрана (для масштаба HUD).
+        /// </summary>
+        public static List<CreepBarInfo> Detect(Bitmap region, int offsetX, int offsetY, int fullScreenHeight)
+        {
+            byte[] buffer = null;
+            return Detect(region, offsetX, offsetY, fullScreenHeight, ref buffer);
+        }
+
+        /// <summary>
+        /// То же, но с переиспользуемым буфером пикселей (reusableBuffer), чтобы не создавать
+        /// 4–5 МБ мусора на каждый кадр (~6 раз в секунду).
+        /// </summary>
+        public static List<CreepBarInfo> Detect(Bitmap region, int offsetX, int offsetY, int fullScreenHeight, ref byte[] reusableBuffer)
+        {
+            List<CreepBarInfo> result = new List<CreepBarInfo>();
+            if (region == null || region.Width < 30 || region.Height < 20) return result;
+            int W = region.Width, H = region.Height;
+            if (fullScreenHeight < 200) fullScreenHeight = 1080;
+            double scale = fullScreenHeight / 1080.0;
+            if (scale < 0.4) scale = 0.4;
+            if (scale > 4.0) scale = 4.0;
+
+            int expectedW = (int)Math.Round(80.0 * scale);
+            int minW = Math.Max(30, (int)Math.Round(expectedW * 0.82));
+            int maxW = Math.Max(minW + 2, (int)Math.Round(expectedW * 1.18));
+            int minH = Math.Max(4, (int)Math.Round(5.0 * scale));
+            int maxH = Math.Max(minH + 1, (int)Math.Round(12.0 * scale));
+
+            BitmapData bd = null;
+            byte[] data = null;
+            int absStride = 0;
+            bool invertRows = false;
+            try
+            {
+                bd = region.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                absStride = Math.Abs(bd.Stride);
+                invertRows = bd.Stride < 0;
+                int needed = absStride * H;
+                data = reusableBuffer;
+                if (data == null || data.Length < needed)
+                {
+                    data = new byte[needed];
+                    reusableBuffer = data;
+                }
+                Marshal.Copy(bd.Scan0, data, 0, needed);
+            }
+            catch { return result; }
+            finally { if (bd != null) { try { region.UnlockBits(bd); } catch { } } }
+            if (data == null) return result;
+
+            for (int y = 1; y + minH < H; y++)
+            {
+                int row = (invertRows ? (H - 1 - y) : y) * absStride;
+                int x = 1;
+                while (x < W - 1)
+                {
+                    int p = row + x * 3;
+                    if (!IsBorderDark(data[p + 2], data[p + 1], data[p])) { x++; continue; }
+                    int x0 = x;
+                    while (x < W - 1)
+                    {
+                        int pp = row + x * 3;
+                        if (!IsBorderDark(data[pp + 2], data[pp + 1], data[pp])) break;
+                        x++;
+                    }
+                    int runW = x - x0;
+                    if (runW < minW || runW > maxW) continue;
+
+                    // Ищем нижнюю тёмную рамку полоски.
+                    int bottomDy = -1;
+                    int maxDy = Math.Min(maxH, H - 1 - y);
+                    for (int dy = minH; dy <= maxDy; dy++)
+                    {
+                        int brow = (invertRows ? (H - 1 - (y + dy)) : (y + dy)) * absStride;
+                        int bottomDark = 0;
+                        for (int xx = x0; xx < x0 + runW; xx++)
+                        {
+                            int q = brow + xx * 3;
+                            if (IsBorderDark(data[q + 2], data[q + 1], data[q])) bottomDark++;
+                        }
+                        if (bottomDark >= runW * 0.70) { bottomDy = dy; break; }
+                    }
+                    if (bottomDy < 0) continue;
+
+                    int innerW = runW - 2;
+                    if (innerW < 10) continue;
+                    int midY = y + Math.Max(1, bottomDy / 2);
+                    int mrow = (invertRows ? (H - 1 - midY) : midY) * absStride;
+                    int red = 0, green = 0, dark = 0, other = 0;
+                    for (int xx = x0 + 1; xx < x0 + runW - 1; xx++)
+                    {
+                        int q = mrow + xx * 3;
+                        int b = data[q], g = data[q + 1], r = data[q + 2];
+                        if (IsDark(r, g, b)) dark++;
+                        else if (IsRedFill(r, g, b)) red++;
+                        else if (IsGreenFill(r, g, b)) green++;
+                        else other++;
+                    }
+                    if (other > innerW * 0.15) continue;
+                    int fillCount = Math.Max(red, green);
+                    if (fillCount < 1) continue;
+                    bool isAlly = green > red;
+                    double fill = Math.Min(1.0, fillCount / (double)innerW);
+
+                    // Отбрасываем случайные тёмные полосы: в строке над полоской не должно быть
+                    // сплошной такой же тёмной линии (рамка HUD/окна), а фон вокруг — не часть полоски.
+                    if (y > 0)
+                    {
+                        int arow = (invertRows ? (H - 1 - (y - 1)) : (y - 1)) * absStride;
+                        int darkAbove = 0;
+                        for (int xx = x0 + 1; xx < x0 + runW - 1; xx++)
+                        {
+                            int q = arow + xx * 3;
+                            if (IsBorderDark(data[q + 2], data[q + 1], data[q])) darkAbove++;
+                        }
+                        if (darkAbove > innerW * 0.7) continue;
+                    }
+
+                    // Уже нашли такую же полоску?
+                    bool dup = false;
+                    for (int i = 0; i < result.Count; i++)
+                    {
+                        CreepBarInfo e = result[i];
+                        if (Math.Abs(e.X - (offsetX + x0)) <= 3 && Math.Abs(e.Y - (offsetY + y)) <= 3)
+                        { dup = true; break; }
+                    }
+                    if (dup) continue;
+
+                    CreepBarInfo bar = new CreepBarInfo();
+                    bar.X = offsetX + x0;
+                    bar.Y = offsetY + y;
+                    bar.Width = runW;
+                    bar.Height = bottomDy + 2;
+                    bar.Fill = fill;
+                    bar.IsAlly = isAlly;
+                    bar.FilledPixels = fillCount;
+                    bar.InnerWidth = innerW;
+                    bar.CreepType = ClassifyCreepType(data, absStride, invertRows, W, H, x0, y + bottomDy + 4, runW, scale);
+                    result.Add(bar);
+                }
+            }
+            result.Sort(delegate(CreepBarInfo a, CreepBarInfo b)
+            {
+                int c = a.Y.CompareTo(b.Y);
+                return c != 0 ? c : a.X.CompareTo(b.X);
+            });
+            return result;
+        }
+
+        /// <summary>
+        /// Тип крипа по модели под полоской: ranged отличается фиолетовым посохом/мантией,
+        /// siege — крупной повозкой (много оранжево-коричневых и зелёных пикселей).
+        /// Если не уверены — считаем обычным melee/flagbearer (550 HP).
+        /// </summary>
+        private static int ClassifyCreepType(byte[] data, int stride, bool invertRows, int W, int H,
+            int barX, int belowBarY, int barW, double scale)
+        {
+            int cx = barX + barW / 2;
+            int pw = Math.Max(50, (int)Math.Round(barW * 1.125));
+            int ph = Math.Max(55, (int)Math.Round(88.0 * scale));
+            int rx = cx - pw / 2;
+            int ry = belowBarY;
+            int purple = 0, orange = 0, green = 0, total = 0;
+            for (int y = ry; y < ry + ph; y++)
+            {
+                if (y < 0 || y >= H) continue;
+                int row = (invertRows ? (H - 1 - y) : y) * stride;
+                for (int x = rx; x < rx + pw; x++)
+                {
+                    if (x < 0 || x >= W) continue;
+                    int p = row + x * 3;
+                    int b = data[p], g = data[p + 1], r = data[p + 2];
+                    total++;
+                    if (b > 100 && r > 70 && b > g + 35 && r > g - 15) purple++;
+                    if (r > g + 50 && g > b + 15 && r > 120) orange++;
+                    if (g > r + 20 && g > b + 20 && g > 95) green++;
+                }
+            }
+            if (total < 100) return CreepMelee;
+            double a = total;
+            if (purple >= a * 0.015) return CreepRanged;
+            if (orange >= a * 0.20 && green >= a * 0.0026) return CreepSiege;
+            return CreepMelee;
+        }
+
+        /// <summary>Оценка максимального HP лайнового крипа с учётом времени игры (обычные крипы, без super/mega).</summary>
+        public static double MaxHealth(CreepBarInfo bar, int clockSeconds)
+        {
+            if (bar == null) return 550;
+            int tier = clockSeconds > 0 ? Math.Min(30, clockSeconds / 450) : 0; // апгрейд каждые 7:30
+            if (bar.CreepType == CreepRanged) return 300 + 12 * tier;
+            if (bar.CreepType == CreepSiege) return 935;
+            return 550 + 12 * tier; // melee / flagbearer (у flagbearer апгрейда нет, но разница мала)
+        }
+
+        /// <summary>Стоит ли бить крипа прямо сейчас (зелёная звезда) или ждать (красная).</summary>
+        public static bool ShouldHit(CreepBarInfo bar, int heroDamage, int clockSeconds)
+        {
+            if (bar == null || heroDamage <= 0) return false;
+            double maxHp = MaxHealth(bar, clockSeconds);
+            double estimatedHp = bar.Fill * maxHp;
+            if (estimatedHp > heroDamage + 0.5) return false;
+            if (bar.IsAlly)
+            {
+                // Союзного крипа можно заденить только когда у него меньше половины здоровья.
+                if (bar.Fill > 0.503) return false;
+            }
+            return true;
+        }
+
+        public static double EstimateHp(CreepBarInfo bar, int clockSeconds)
+        {
+            if (bar == null) return 0;
+            return bar.Fill * MaxHealth(bar, clockSeconds);
+        }
+    }
+}

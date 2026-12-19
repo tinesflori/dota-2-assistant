@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
@@ -114,9 +115,16 @@ namespace DotaAssistant
             list.Add(path);
         }
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
         private static readonly object _dotaRunLock = new object();
         private static DateTime _dotaRunCheckedUtc = DateTime.MinValue;
         private static bool _dotaRunValue = false;
+        private static DateTime _dotaFgCheckedUtc = DateTime.MinValue;
+        private static bool _dotaFgValue = false;
 
         public static bool IsDotaRunning()
         {
@@ -129,6 +137,36 @@ namespace DotaAssistant
                 try { v = Process.GetProcessesByName("dota2").Length > 0; } catch { v = false; }
                 _dotaRunValue = v;
                 _dotaRunCheckedUtc = now;
+                return v;
+            }
+        }
+
+        /// <summary>Активно ли сейчас окно Dota 2 (чтобы не рисовать подсказки поверх других приложений при alt-tab).</summary>
+        public static bool IsDotaForeground()
+        {
+            lock (_dotaRunLock)
+            {
+                DateTime now = DateTime.UtcNow;
+                if (_dotaFgCheckedUtc != DateTime.MinValue && (now - _dotaFgCheckedUtc).TotalMilliseconds < 400)
+                    return _dotaFgValue;
+                bool v = false;
+                try
+                {
+                    IntPtr h = GetForegroundWindow();
+                    if (h != IntPtr.Zero)
+                    {
+                        uint pid = 0;
+                        GetWindowThreadProcessId(h, out pid);
+                        if (pid != 0)
+                        {
+                            using (Process p = Process.GetProcessById((int)pid))
+                                v = string.Equals(p.ProcessName, "dota2", StringComparison.OrdinalIgnoreCase);
+                        }
+                    }
+                }
+                catch { v = false; }
+                _dotaFgValue = v;
+                _dotaFgCheckedUtc = now;
                 return v;
             }
         }

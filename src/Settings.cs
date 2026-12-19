@@ -47,6 +47,7 @@ namespace DotaAssistant
         public bool InvokerCooldownUseCustomPos { get; set; }
         public int InvokerCooldownLeft { get; set; }
         public int InvokerCooldownTop { get; set; }
+        public bool LastHitHelperEnabled { get; set; }
         public string LastUpdateNotified { get; set; }
         public string BuildSource { get; set; }
         public bool OverlayShowCounters { get; set; }
@@ -99,6 +100,7 @@ namespace DotaAssistant
             InvokerCooldownUseCustomPos = false;
             InvokerCooldownLeft = 0;
             InvokerCooldownTop = 0;
+            LastHitHelperEnabled = true;
             LastUpdateNotified = "";
             BuildSource = "opendota";
             OverlayShowCounters = true;
