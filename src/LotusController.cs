@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace DotaAssistant
 {
     /// <summary>
-    /// Контроллер лотосов: небольшая панель поверх игры с обратным отсчётом до следующего
-    /// спавна Healing / Great / Greater Healing Lotus в Lotus Pool (оба пула идут по одному таймеру).
-    /// Работает по времени игры из GSI; панель можно перетаскивать, вкл/выкл и Turbo — в трее.
+    /// Контроллер лотосов: таймер следующего спавна в Lotus Pool (оба пула идут по одному таймеру).
+    /// Когда шрайн лотоса виден на экране (Dota 2 на переднем плане, идёт матч), табличка с
+    /// обратным отсчётом «приклеивается» к нему и следует за камерой; верхняя панель по центру
+    /// служит запасным вариантом, когда шрайн не в кадре. Работает по времени игры из GSI.
     /// </summary>
     public partial class MainForm
     {
@@ -19,6 +22,46 @@ namespace DotaAssistant
         private int _lotusLastInterval = 0;
         private string _lotusMatchKey = "";
         private DateTime _lotusFlashUntil = DateTime.MinValue;
+
+        // Трекер шрайнов Lotus Pool на экране (см. LotusShrineVision) и оверлей-таблички у шрайнов.
+        private System.Windows.Forms.Timer _lotusScanTimer = null;
+        private LotusShrineOverlay _lotusShrineOverlay = null;
+        private bool _lotusScanBusy = false;
+        private int _lotusScanEpoch = 0;
+        private Bitmap _lotusCapture = null;
+        private Rectangle _lotusCaptureRect = Rectangle.Empty;
+        private Rectangle _lotusCaptureScreen = Rectangle.Empty;
+        private List<LotusShrineDetection> _lotusDetections = new List<LotusShrineDetection>();
+        private DateTime _lotusLastDetectionAt = DateTime.MinValue;
+        private DateTime _lotusNextScanAt = DateTime.MinValue;
+        private bool _lotusHadTags = false;
+        private bool _lotusHasSnapshot = false;
+        private DateTime _lotusSnapAt = DateTime.MinValue;
+        private int _lotusSnapClock = 0;
+        private bool _lotusSnapPaused = false;
+        private bool _lotusSnapTurbo = false;
+
+        private void InitLotusShrineTracker()
+        {
+            try
+            {
+                _lotusScanTimer = new System.Windows.Forms.Timer();
+                _lotusScanTimer.Interval = 200;
+                _lotusScanTimer.Tick += delegate { try { LotusShrineTick(); } catch { } };
+                _lotusScanTimer.Start();
+            }
+            catch { }
+        }
+
+        private void DisposeLotusShrineTracker()
+        {
+            try { if (_lotusScanTimer != null) { _lotusScanTimer.Stop(); _lotusScanTimer.Dispose(); _lotusScanTimer = null; } } catch { }
+            _lotusScanEpoch++;
+            try { if (_lotusShrineOverlay != null) { _lotusShrineOverlay.Dispose(); _lotusShrineOverlay = null; } } catch { }
+            try { if (_lotusCapture != null) { _lotusCapture.Dispose(); _lotusCapture = null; } } catch { }
+            _lotusDetections.Clear();
+            _lotusHadTags = false;
+        }
 
         private void UpdateLotusTrayText()
         {
@@ -47,6 +90,13 @@ namespace DotaAssistant
             _lotusLastClock = -1;
             _lotusLastInterval = 0;
             _lotusFlashUntil = DateTime.MinValue;
+            _lotusScanEpoch++;
+            _lotusDetections.Clear();
+            _lotusLastDetectionAt = DateTime.MinValue;
+            _lotusNextScanAt = DateTime.MinValue;
+            _lotusHadTags = false;
+            _lotusHasSnapshot = false;
+            if (_lotusShrineOverlay != null) _lotusShrineOverlay.Clear();
         }
 
         private void ToggleLotusController()
@@ -61,7 +111,7 @@ namespace DotaAssistant
                 UpdateLotusControllerPanel(LiveState());
                 if (!_settings.LotusControllerEnabled && _lotusForm != null && _lotusForm.Visible) _lotusForm.Hide();
                 SetFoot(_settings.LotusControllerEnabled
-                    ? "Контроллер лотосов включён: обратный отсчёт до спавна (панель можно перетащить за заголовок)"
+                    ? "Контроллер лотосов включён: таймер приклеивается к шрайну лотоса на экране"
                     : "Контроллер лотосов выключен");
             }
             catch { }
@@ -191,7 +241,64 @@ namespace DotaAssistant
             return rows;
         }
 
-        /// <summary>Обновляет панель «Контроллер лотосов» по состоянию GSI (вызывается из UI-потока).</summary>
+        private LotusSnapshot CurrentLotusSnapshot()
+        {
+            if (!_lotusHasSnapshot) return null;
+            double elapsed = _lotusSnapPaused ? 0.0 : (DateTime.Now - _lotusSnapAt).TotalSeconds;
+            if (elapsed < 0) elapsed = 0;
+            if (elapsed > 3.0) elapsed = 3.0; // если GSI замер — не убегаем далеко вперёд
+            int eff = _lotusSnapClock + (int)elapsed;
+            return LotusSchedule.Compute(eff, _lotusSnapTurbo);
+        }
+
+        /// <summary>Показать/обновить таблички, приклеенные к видимым шрайнам Lotus Pool.</summary>
+        private void RefreshLotusShrineOverlay()
+        {
+            try
+            {
+                bool show = _settings != null && _settings.LotusControllerEnabled && _lotusHadTags && _lotusDetections.Count > 0;
+                if (!show)
+                {
+                    if (_lotusShrineOverlay != null) _lotusShrineOverlay.Clear();
+                    return;
+                }
+                LotusSnapshot snap = CurrentLotusSnapshot();
+                if (snap == null)
+                {
+                    if (_lotusShrineOverlay != null) _lotusShrineOverlay.Clear();
+                    return;
+                }
+                if (_lotusShrineOverlay == null) _lotusShrineOverlay = new LotusShrineOverlay();
+                bool flash = DateTime.Now < _lotusFlashUntil;
+                Rectangle scr = Screen.PrimaryScreen.Bounds;
+                double baseScale = Math.Max(0.5, scr.Height / 1080.0);
+                float uiScale = (float)Math.Max(0.75, Math.Min(1.6, baseScale * (_settings.EnemyCooldownScale / 100.0)));
+                int opacity = _settings.EnemyCooldownOpacity;
+                List<LotusShrineTag> tags = new List<LotusShrineTag>();
+                for (int i = 0; i < _lotusDetections.Count; i++)
+                {
+                    LotusShrineDetection d = _lotusDetections[i];
+                    LotusShrineTag t = new LotusShrineTag();
+                    t.AnchorX = d.CenterX;
+                    // Носик таблички — к верхнему краю шрайна (центр верхней дуги пула).
+                    t.AnchorY = d.BoxTop + (int)Math.Round(26.0 * baseScale);
+                    t.Remaining = snap.Remaining;
+                    t.Interval = snap.Interval;
+                    t.NextSpawnAt = snap.NextSpawnAt;
+                    t.TierShort = snap.TierShort;
+                    t.Expected = snap.ExpectedInPool;
+                    t.Max = snap.MaxLotuses;
+                    t.Full = snap.FullExpected;
+                    t.Flash = flash;
+                    t.Turbo = snap.Turbo;
+                    tags.Add(t);
+                }
+                _lotusShrineOverlay.SetTags(tags, uiScale, opacity);
+            }
+            catch { }
+        }
+
+        /// <summary>Обновляет панель/таймер контроллера лотосов по состоянию GSI (вызывается из UI-потока).</summary>
         public void UpdateLotusControllerPanel(GsiState st)
         {
             try
@@ -235,6 +342,11 @@ namespace DotaAssistant
                     if (curCycle > prevCycle && clock >= interval) _lotusFlashUntil = DateTime.Now.AddSeconds(5.0);
                 }
                 _lotusLastClock = clock;
+                _lotusSnapClock = clock;
+                _lotusSnapAt = DateTime.Now;
+                _lotusSnapPaused = st.Paused;
+                _lotusSnapTurbo = turbo;
+                _lotusHasSnapshot = true;
 
                 if (_lotusForm == null)
                 {
@@ -250,20 +362,138 @@ namespace DotaAssistant
 
                 _lotusForm.SetHeader("КОНТРОЛЛЕР ЛОТУСОВ", LotusHint(turbo), false);
                 _lotusForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
-                bool wasVisible = _lotusForm.Visible;
                 _lotusForm.SetRows(rows);
-                if (!wasVisible)
+                ApplyLotusControllerPosition();
+
+                // Если шрайн виден на экране — таймер уже «приклеен» к нему табличкой, верхнюю панель прячем.
+                bool attached = _lotusHadTags && _lotusDetections.Count > 0;
+                if (attached)
                 {
-                    ApplyLotusControllerPosition();
-                    _lotusForm.Show();
+                    if (_lotusForm.Visible) _lotusForm.Hide();
                 }
                 else
                 {
-                    ApplyLotusControllerPosition();
+                    if (!_lotusForm.Visible) _lotusForm.Show();
+                    _lotusForm.KeepOnTop();
                 }
-                _lotusForm.KeepOnTop();
+                RefreshLotusShrineOverlay();
             }
             catch { }
+        }
+
+        private void LotusShrineTick()
+        {
+            GsiState st = LiveState();
+            bool active = !_demo && _settings != null && _settings.LotusControllerEnabled &&
+                          SteamLocator.IsDotaRunning() && SteamLocator.IsDotaForeground() &&
+                          st != null && st.IsPlaying && st.ClockTime >= 0 && !st.IsMenuState && st.HeroId > 0;
+            if (!active)
+            {
+                if (_lotusHadTags || _lotusDetections.Count > 0)
+                {
+                    _lotusScanEpoch++;
+                    _lotusHadTags = false;
+                    _lotusDetections.Clear();
+                    _lotusLastDetectionAt = DateTime.MinValue;
+                    _lotusNextScanAt = DateTime.MinValue;
+                    RefreshLotusShrineOverlay();
+                    UpdateLotusControllerPanel(st);
+                }
+                return;
+            }
+            if (_lotusScanBusy) return;
+            if (SystemGuard.AutoPaused("контроллер лотосов")) return;
+            DateTime now = DateTime.Now;
+            if (now < _lotusNextScanAt) return;
+            bool haveFresh = _lotusHadTags && _lotusDetections.Count > 0;
+            // Если шрайн пропал из кадра — держим табличку не дольше ~0.5 с (перекрытие/миг камеры),
+            // затем скрываем и возвращаем запасную верхнюю панель.
+            if (haveFresh && _lotusLastDetectionAt != DateTime.MinValue && (now - _lotusLastDetectionAt).TotalMilliseconds > 520)
+            {
+                _lotusDetections.Clear();
+                _lotusHadTags = false;
+                haveFresh = false;
+                RefreshLotusShrineOverlay();
+                UpdateLotusControllerPanel(st);
+            }
+            int intervalMs = haveFresh ? 200 : 800;
+            _lotusNextScanAt = now.AddMilliseconds(intervalMs);
+
+            Rectangle scr = Screen.PrimaryScreen.Bounds;
+            int top = (int)Math.Round(scr.Height * 0.06);
+            int bottom = (int)Math.Round(scr.Height * 0.19);
+            int h = Math.Max(60, scr.Height - top - bottom);
+            Rectangle capRect = new Rectangle(scr.Left, scr.Top + top, scr.Width, h);
+            if (_lotusCapture == null || _lotusCaptureRect != capRect || _lotusCaptureScreen != scr)
+            {
+                try { if (_lotusCapture != null) _lotusCapture.Dispose(); } catch { }
+                _lotusCapture = null;
+                try { _lotusCapture = new Bitmap(capRect.Width, capRect.Height, PixelFormat.Format24bppRgb); } catch { return; }
+                _lotusCaptureRect = capRect;
+                _lotusCaptureScreen = scr;
+            }
+            _lotusScanBusy = true;
+            int epoch = _lotusScanEpoch;
+            Bitmap cap = _lotusCapture;
+            Rectangle capR = capRect;
+            Rectangle screenR = scr;
+            try
+            {
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    List<LotusShrineDetection> res = null;
+                    try
+                    {
+                        using (Graphics g = Graphics.FromImage(cap))
+                            g.CopyFromScreen(capR.Left, capR.Top, 0, 0, capR.Size, CopyPixelOperation.SourceCopy);
+                        res = LotusShrineVision.DetectRegion(cap, capR, screenR.Height);
+                    }
+                    catch { res = null; }
+                    try
+                    {
+                        BeginInvoke((MethodInvoker)delegate
+                        {
+                            if (!IsDisposed) HandleLotusScanResult(epoch, res);
+                        });
+                    }
+                    catch { _lotusScanBusy = false; }
+                });
+            }
+            catch { _lotusScanBusy = false; }
+        }
+
+        private void HandleLotusScanResult(int epoch, List<LotusShrineDetection> res)
+        {
+            _lotusScanBusy = false;
+            if (epoch != _lotusScanEpoch || IsDisposed) return;
+            DateTime now = DateTime.Now;
+            bool wasHad = _lotusHadTags;
+            if (res != null)
+            {
+                if (res.Count > 0)
+                {
+                    _lotusDetections = new List<LotusShrineDetection>(res);
+                    _lotusLastDetectionAt = now;
+                    _lotusHadTags = true;
+                }
+                else if (wasHad && _lotusLastDetectionAt != DateTime.MinValue &&
+                         (now - _lotusLastDetectionAt).TotalMilliseconds <= 520)
+                {
+                    // Короткое пропадание (перекрыли героем/эффектом) — держим прежнюю позицию.
+                }
+                else
+                {
+                    _lotusDetections.Clear();
+                    _lotusLastDetectionAt = DateTime.MinValue;
+                    _lotusHadTags = false;
+                }
+            }
+            RefreshLotusShrineOverlay();
+            if (wasHad != _lotusHadTags)
+            {
+                // Переключаем «приклеенную» табличку <-> запасную верхнюю панель.
+                UpdateLotusControllerPanel(LiveState());
+            }
         }
     }
 }

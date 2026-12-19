@@ -207,6 +207,7 @@ namespace DotaAssistant
             InitTimer();
             StartGsi();
             InitLastHitHelper();
+            InitLotusShrineTracker();
 
             Load += delegate
             {
@@ -1412,6 +1413,7 @@ namespace DotaAssistant
             try { if (_cooldownForm != null) { _cooldownForm.Close(); _cooldownForm.Dispose(); _cooldownForm = null; } } catch { }
             try { if (_invokerForm != null) { _invokerForm.Close(); _invokerForm.Dispose(); _invokerForm = null; } } catch { }
             try { if (_lotusForm != null) { _lotusForm.Close(); _lotusForm.Dispose(); _lotusForm = null; } } catch { }
+            try { DisposeLotusShrineTracker(); } catch { }
             try { DisposeLastHitHelper(); } catch { }
             try { if (_overlayBar != null) { _overlayBar.Close(); _overlayBar.Dispose(); _overlayBar = null; } } catch { }
             try { if (_overlay != null) { _overlay.Close(); _overlay.Dispose(); _overlay = null; } } catch { }
