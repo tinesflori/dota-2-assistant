@@ -493,6 +493,17 @@ namespace DotaAssistant
                     if (next.Count >= 4) break;
                 }
                 if (next.Count > 0) sb.Append("\r\nСледующие предметы по билду: " + string.Join("; ", next.ToArray()));
+                if (_buildSituational != null && _buildSituational.Count > 0)
+                {
+                    List<string> sit = new List<string>();
+                    foreach (SituationalItem si in _buildSituational)
+                    {
+                        if (si == null || string.IsNullOrEmpty(si.Name)) continue;
+                        sit.Add(si.Name + (string.IsNullOrEmpty(si.Frequency) ? "" : " (" + si.Frequency + ")"));
+                        if (sit.Count >= 5) break;
+                    }
+                    if (sit.Count > 0) sb.Append("\r\nПо ситуации (герой иногда покупает): " + string.Join(", ", sit.ToArray()));
+                }
             }
             try
             {

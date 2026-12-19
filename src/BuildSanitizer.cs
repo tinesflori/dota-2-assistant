@@ -20,7 +20,8 @@ namespace DotaAssistant
         {
             "tango", "flask", "clarity", "enchanted_mango", "faerie_fire", "blood_grenade",
             "ward_observer", "ward_sentry", "ward_dispenser", "smoke_of_deceit", "dust", "gem",
-            "tpscroll", "aegis", "cheese", "aghanims_blessing", "magic_stick", "quelling_blade", "wind_lace",
+            "tpscroll", "aegis", "cheese", "aghanims_blessing", "ultimate_scepter_2", "ultimate_scepter_roshan",
+            "aghanims_shard_roshan", "recipe_ultimate_scepter_2", "magic_stick", "quelling_blade", "wind_lace",
             "wraith_band", "bracer", "null_talisman", "orb_of_venom", "blight_stone",
             "infused_raindrop", "fluffy_hat", "ring_of_protection", "sobi_mask", "circlet",
             "slippers", "gauntlets", "mantle", "branches", "diadem", "crown", "belt_of_strength",
@@ -76,6 +77,28 @@ namespace DotaAssistant
                 _componentKeys = set;
                 return _componentKeys;
             }
+        }
+
+        /// <summary>Является ли componentKey (прямо или вложенно) компонентом предмета parentKey.</summary>
+        public static bool IsComponentOf(string componentKey, string parentKey)
+        {
+            if (string.IsNullOrEmpty(componentKey) || string.IsNullOrEmpty(parentKey)) return false;
+            if (string.Equals(componentKey, parentKey, StringComparison.OrdinalIgnoreCase)) return false;
+            ItemInfo parent = OpenDota.FindItemByKey(parentKey);
+            return ContainsComponent(parent, componentKey, 0);
+        }
+
+        private static bool ContainsComponent(ItemInfo item, string key, int depth)
+        {
+            if (item == null || depth > 6 || item.Components == null) return false;
+            foreach (string c in item.Components)
+            {
+                if (string.IsNullOrEmpty(c)) continue;
+                if (string.Equals(c, key, StringComparison.OrdinalIgnoreCase)) return true;
+                ItemInfo sub = OpenDota.FindItemByKey(c);
+                if (sub != null && ContainsComponent(sub, key, depth + 1)) return true;
+            }
+            return false;
         }
 
         public static bool IsMainCandidate(ItemInfo info)
@@ -164,7 +187,8 @@ namespace DotaAssistant
             int maxEarly = support ? 4 : 3;
             int maxMid = 4;
             int maxLate = 3;
-            int maxTotal = 9;
+            // саппортам оставляем место под обязательные Sentry Ward и Smoke of Deceit (добавляются после чистки)
+            int maxTotal = support ? 7 : 9;
             List<BuildItem> selected = new List<BuildItem>();
             int e = 0, m = 0, l = 0;
             // Ботинки идут в раннюю фазу первым приоритетом (если есть)

@@ -69,11 +69,13 @@ namespace DotaAssistant
         public int ResolvedPosition { get; set; }
         public string Note { get; set; }
         public string Error { get; set; }
+        public List<SituationalItem> Situational { get; set; }
         public HeroBuildData()
         {
             Source = "opendota";
             Items = new List<BuildItem>();
             Extras = new HeroBuildExtras();
+            Situational = new List<SituationalItem>();
             Note = "";
             Error = "";
         }
@@ -509,23 +511,7 @@ namespace DotaAssistant
             }
 
             // Справочник имя→предмет из актуального кэша OpenDota (патч 7.42)
-            Dictionary<string, ItemInfo> byName = new Dictionary<string, ItemInfo>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                foreach (ItemInfo it in OpenDota.GetAllItems())
-                {
-                    if (it == null || string.IsNullOrEmpty(it.Name) || it.Cost <= 0) continue;
-                    string n = NormalizeItemName(it.Name);
-                    if (n.Length > 0)
-                    {
-                        ItemInfo prev;
-                        // при дублях имени (например, diffusal_blade / diffusal_blade_2) берём канонический ключ без _2
-                        if (!byName.TryGetValue(n, out prev)) byName[n] = it;
-                        else if ((prev.Key ?? "").IndexOf("_2", StringComparison.Ordinal) >= 0 && (it.Key ?? "").IndexOf("_2", StringComparison.Ordinal) < 0) byName[n] = it;
-                    }
-                }
-            }
-            catch { }
+            Dictionary<string, ItemInfo> byName = BuildNameMap();
 
             HashSet<string> skipKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tpscroll", "aegis", "bloodstone_drop", "gem_drop" };
             HashSet<string> usedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -573,7 +559,28 @@ namespace DotaAssistant
             return result;
         }
 
-        private static string NormalizeItemName(string s)
+        /// <summary>Справочник «нормализованное имя предмета → ItemInfo» из актуального кэша OpenDota.</summary>
+        public static Dictionary<string, ItemInfo> BuildNameMap()
+        {
+            Dictionary<string, ItemInfo> byName = new Dictionary<string, ItemInfo>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (ItemInfo it in OpenDota.GetAllItems())
+                {
+                    if (it == null || string.IsNullOrEmpty(it.Name) || it.Cost <= 0) continue;
+                    string n = NormalizeItemName(it.Name);
+                    if (n.Length == 0) continue;
+                    ItemInfo prev;
+                    // при дублях имени (например, diffusal_blade / diffusal_blade_2) берём канонический ключ без _2
+                    if (!byName.TryGetValue(n, out prev)) byName[n] = it;
+                    else if ((prev.Key ?? "").IndexOf("_2", StringComparison.Ordinal) >= 0 && (it.Key ?? "").IndexOf("_2", StringComparison.Ordinal) < 0) byName[n] = it;
+                }
+            }
+            catch { }
+            return byName;
+        }
+
+        public static string NormalizeItemName(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
             s = s.Replace('\u2019', '\'').ToLowerInvariant();
@@ -1187,6 +1194,7 @@ namespace DotaAssistant
                     if (plan != null && DotabuffSource.HasMainItems(plan))
                     {
                         res.Items = plan;
+                        try { SituationalItems.CollectDotabuff(db, resolvedPos, plan, 6, res.Situational); } catch { }
                         res.Extras = db.HasBuilds ? DotabuffSource.ToExtras(db) : new HeroBuildExtras();
                         if (!res.Extras.HasSkills)
                         {
@@ -1204,6 +1212,7 @@ namespace DotaAssistant
                 try { res.Items = OpenDota.BuildPlan(heroId, resolvedPos, out hero, out oerr); }
                 catch (Exception ex) { oerr = ex.Message; res.Items = new List<BuildItem>(); }
                 res.Source = "opendota";
+                try { SituationalItems.CollectOpenDota(heroId, resolvedPos, res.Items, 6, res.Situational); } catch { }
                 if (db != null && db.HasBuilds) res.Extras = DotabuffSource.ToExtras(db);
                 if (!res.Extras.HasSkills)
                 {
@@ -1219,6 +1228,7 @@ namespace DotaAssistant
                 string oerr = "";
                 try { res.Items = OpenDota.BuildPlan(heroId, resolvedPos, out hero, out oerr); }
                 catch (Exception ex) { oerr = ex.Message; res.Items = new List<BuildItem>(); }
+                try { SituationalItems.CollectOpenDota(heroId, resolvedPos, res.Items, 6, res.Situational); } catch { }
                 try { res.Extras = OpenDotaExtrasSource.Get(heroId, hero, forceRefresh); } catch { res.Extras = new HeroBuildExtras(); }
                 if (res.Items.Count == 0 && oerr != null && oerr.Length > 0) error = oerr;
                 return res;

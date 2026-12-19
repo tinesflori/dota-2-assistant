@@ -108,6 +108,7 @@ namespace DotaAssistant
         private string _buildHeroName = "";
         private List<BuildItem> _buildItems = new List<BuildItem>();
         private HeroBuildExtras _buildExtras = new HeroBuildExtras();
+        private List<SituationalItem> _buildSituational = new List<SituationalItem>();
         private string _buildSourceUsed = "";
         private string _buildNote = "";
         private ComboBox cboPosition;
@@ -2546,6 +2547,7 @@ namespace DotaAssistant
             lblBuildHero.Text = "Загружаю билд и тайминги...";
             _buildItems = new List<BuildItem>();
             _buildExtras = new HeroBuildExtras();
+            _buildSituational = new List<SituationalItem>();
             _buildSourceUsed = "";
             _buildNote = "";
             lvBuild.Items.Clear();
@@ -2564,6 +2566,7 @@ namespace DotaAssistant
                 if (data == null) { data = new HeroBuildData(); data.Source = src; data.Error = err; }
                 List<BuildItem> plan = data.Items ?? new List<BuildItem>();
                 HeroBuildExtras extras = data.Extras ?? new HeroBuildExtras();
+                List<SituationalItem> situational = data.Situational ?? new List<SituationalItem>();
                 int resolvedPos = data.ResolvedPosition > 0 ? data.ResolvedPosition : 1;
                 bool isCustom = data.IsCustom;
                 string usedSrc = data.Source ?? "";
@@ -2578,6 +2581,7 @@ namespace DotaAssistant
                         _buildItems = plan;
                         _buildPosition = resolvedPos;
                         _buildExtras = extras;
+                        _buildSituational = situational;
                         _buildSourceUsed = usedSrc;
                         _buildNote = note;
                         _buildHeroName = hero != null && !string.IsNullOrEmpty(hero.Name) ? hero.Name : OpenDota.HeroDisplayName(reqHero);
@@ -2734,36 +2738,53 @@ namespace DotaAssistant
         private void AppendCounterItemsInfo(StringBuilder sb)
         {
             sb.AppendLine();
-            sb.AppendLine("━━━ 🛡 Контр-предметы против врагов (патч 7.42) ━━━");
+            sb.AppendLine("━━━ 🎒 По ситуации (патч 7.42) ━━━");
             List<int> enemies = _enemyHeroIds != null ? new List<int>(_enemyHeroIds) : new List<int>();
+            int pos = _buildPosition > 0 ? _buildPosition : _settings.PreferredPosition;
             if (enemies.Count == 0)
             {
-                sb.AppendLine("Вражеские пики ещё не определены — они появятся из драфта GSI или авто-распознавания пиков по экрану; также врагов можно выбрать вручную в окне «КД врагов».");
-                return;
+                sb.AppendLine("🛡 Против врагов: вражеские пики ещё не определены — появятся из драфта GSI или авто-распознавания пиков; также врагов можно выбрать вручную в окне «КД врагов».");
             }
-            List<string> names = new List<string>();
-            foreach (int id in enemies)
+            else
             {
-                string n = OpenDota.HeroDisplayName(id);
-                if (!string.IsNullOrEmpty(n) && !names.Contains(n)) names.Add(n);
+                List<string> names = new List<string>();
+                foreach (int id in enemies)
+                {
+                    string n = OpenDota.HeroDisplayName(id);
+                    if (!string.IsNullOrEmpty(n) && !names.Contains(n)) names.Add(n);
+                }
+                sb.AppendLine("🛡 Против врагов (" + string.Join(", ", names.ToArray()) + ", уже купленное скрыто):");
+                HashSet<int> owned = CurrentOwnedSet(LiveState());
+                List<CounterSuggestion> sug = null;
+                try { sug = CounterItems.Suggest(enemies, pos, delegate(int id) { return IsItemOwnedEx(owned, id); }); }
+                catch { sug = null; }
+                if (sug == null || sug.Count == 0)
+                {
+                    sb.AppendLine("• Подходящих контр-предметов не найдено (враги не распознаны по категориям или всё уже есть в инвентаре).");
+                }
+                else
+                {
+                    int n2 = 0;
+                    foreach (CounterSuggestion s in sug)
+                    {
+                        if (n2 >= 8) break;
+                        sb.AppendLine("• " + s.ShortLine);
+                        n2++;
+                    }
+                }
             }
-            sb.AppendLine("Враги: " + string.Join(", ", names.ToArray()) + " (уже купленное скрыто)");
-            int pos = _buildPosition > 0 ? _buildPosition : _settings.PreferredPosition;
-            HashSet<int> owned = CurrentOwnedSet(LiveState());
-            List<CounterSuggestion> sug = null;
-            try { sug = CounterItems.Suggest(enemies, pos, delegate(int id) { return IsItemOwnedEx(owned, id); }); }
-            catch { sug = null; }
-            if (sug == null || sug.Count == 0)
+            if (_buildSituational != null && _buildSituational.Count > 0)
             {
-                sb.AppendLine("Подходящих контр-предметов не найдено (враги не распознаны по категориям или всё уже есть в инвентаре).");
-                return;
+                sb.AppendLine("🎒 Герой иногда собирает (по ситуации):");
+                foreach (SituationalItem s in _buildSituational)
+                {
+                    if (s == null) continue;
+                    sb.AppendLine("• " + s.Line);
+                }
             }
-            int n2 = 1;
-            foreach (CounterSuggestion s in sug)
+            else
             {
-                if (n2 > 8) break;
-                sb.AppendLine(n2 + ". " + s.ShortLine);
-                n2++;
+                sb.AppendLine("🎒 Герой иногда собирает: нет данных (нажми «🔄 Обновить» или смени источник билда).");
             }
         }
 
@@ -3510,21 +3531,39 @@ namespace DotaAssistant
                     tips = "• Можно заранее посмотреть билд и стартовый закуп на вкладке «Герой и билд»";
                 }
             }
-            // Отдельная ветка оверлея: контр- и ситуативные предметы против вражеских пиков
-            if (_settings.OverlayShowCounters && _enemyHeroIds != null && _enemyHeroIds.Count > 0)
+            // Отдельная ветка оверлея: «По ситуации» — контр-предметы против врагов + предметы, которые герой иногда собирает
+            if (_settings.OverlayShowCounters)
             {
-                try
+                string cLine = "";
+                string titlePart = "";
+                string sitLine = "";
+                if (_enemyHeroIds != null && _enemyHeroIds.Count > 0)
                 {
-                    List<CounterSuggestion> cs = CounterItems.Suggest(new List<int>(_enemyHeroIds),
-                        _buildPosition > 0 ? _buildPosition : _settings.PreferredPosition,
-                        delegate(int id) { return IsItemOwnedEx(CurrentOwnedSet(st), id); });
-                    if (cs != null && cs.Count > 0)
+                    try
                     {
-                        countersTitle = CounterItems.OverlayTitle(_enemyHeroIds);
-                        countersText = CounterItems.OverlayText(cs, 3);
+                        List<CounterSuggestion> cs = CounterItems.Suggest(new List<int>(_enemyHeroIds),
+                            _buildPosition > 0 ? _buildPosition : _settings.PreferredPosition,
+                            delegate(int id) { return IsItemOwnedEx(CurrentOwnedSet(st), id); });
+                        if (cs != null && cs.Count > 0)
+                        {
+                            titlePart = CounterItems.OverlayTitle(_enemyHeroIds);
+                            cLine = CounterItems.OverlayText(cs, 3);
+                        }
                     }
+                    catch { }
                 }
-                catch { }
+                if (_buildSituational != null && _buildSituational.Count > 0)
+                    sitLine = SituationalItems.OverlayLine(_buildSituational, 3);
+                if (cLine.Length > 0)
+                {
+                    countersTitle = titlePart;
+                    countersText = cLine + (sitLine.Length > 0 ? "\r\n🎒 Иногда берут: " + sitLine : "");
+                }
+                else if (sitLine.Length > 0)
+                {
+                    countersTitle = "🎒 По ситуации (герой иногда собирает):";
+                    countersText = sitLine;
+                }
             }
             string evText = (DateTime.Now - _lastEventAt).TotalSeconds <= 10 ? _lastEventText : "";
             _overlay.SetContent(title, evText, stats, next, componentsText, tips, accent, _overlayAiText, _screenAiText);

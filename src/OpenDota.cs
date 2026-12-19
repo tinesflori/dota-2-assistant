@@ -1415,12 +1415,8 @@ namespace DotaAssistant
                 string key = info != null ? (info.Key ?? "") : "";
                 // сырые компоненты, рецепты и расходники в основной билд не берём — только готовые предметы
                 if (info == null || string.IsNullOrEmpty(key) || !BuildSanitizer.IsMainCandidate(info)) continue;
-                // саппортам не предлагаем дорогие кор-предметы (кроме саппорт-предметов и дешёвых расходников/компонентов)
-                if (pos >= 4 && key.Length > 0 && CoreKeys.Contains(key) && !SupportKeys.Contains(key))
-                {
-                    int cst = info != null ? info.Cost : 0;
-                    if (cst >= 500) continue;
-                }
+                // саппортам не предлагаем дорогие кор-предметы (кроме саппорт-предметов)
+                if (!RoleAllowsItem(key, info.Cost, pos)) continue;
                 double w = RoleWeight(key, pos);
                 scored.Add(new KeyValuePair<int, double>(kv.Key, kv.Value * w));
             }

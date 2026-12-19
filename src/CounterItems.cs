@@ -268,7 +268,7 @@ namespace DotaAssistant
                     if (!string.IsNullOrEmpty(n) && !names.Contains(n)) names.Add(n);
                 }
             }
-            return names.Count == 0 ? "" : "🛡 Контр-предметы против врагов (" + string.Join(", ", names.ToArray()) + "):";
+            return names.Count == 0 ? "" : "🛡 По ситуации против врагов (" + string.Join(", ", names.ToArray()) + "):";
         }
     }
 }
