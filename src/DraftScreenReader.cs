@@ -147,9 +147,11 @@ namespace DotaAssistant
             if (!string.IsNullOrEmpty(matchId) && matchId != "0") _savedDraftMatchId = matchId;
             _savedDraftAtUtc = DateTime.UtcNow;
             _enemyHeroIds = new List<int>(enemies);
+            try { UpdateCounterItemsText(); } catch { }
 
             GsiState cur = LiveState();
             try { UpdateCooldownPanel(cur); } catch { }
+            try { if (_overlay != null && _overlay.Visible) TryUpdateOverlay(cur); } catch { }
 
             if (changed)
             {

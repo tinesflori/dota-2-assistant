@@ -30,6 +30,8 @@ namespace DotaAssistant
         private CheckBox chkCooldownPanel;
         private CheckBox chkEnemyAiScan;
         private CheckBox chkVoice;
+        private ComboBox cboBuildSource;
+        private CheckBox chkOverlayCounters;
         private Label lblVoiceStatus;
         private AppSettings _settings;
 
@@ -60,6 +62,16 @@ namespace DotaAssistant
             chkTray = AddCheck(t, "Всплывающее уведомление в трее", s.TrayNotifications);
 
             AddHeader(t, "Оверлей поверх игры");
+            t.Controls.Add(MakeLabel("Источник билда героя:"), 0, t.RowCount);
+            cboBuildSource = new ComboBox();
+            cboBuildSource.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboBuildSource.Items.AddRange(new object[] { "OpenDota — популярные предметы", "Dotabuff — топ предметов + скиллы" });
+            cboBuildSource.SelectedIndex = s.BuildSource == "dotabuff" ? 1 : 0;
+            cboBuildSource.Width = 330;
+            cboBuildSource.Anchor = AnchorStyles.Left;
+            t.Controls.Add(cboBuildSource, 1, t.RowCount);
+            t.RowCount++;
+            chkOverlayCounters = AddCheck(t, "Ветка «Контр-предметы против врагов» в оверлее и на вкладке билда", s.OverlayShowCounters);
             chkOverlayAutoAi = AddCheck(t, "Автосоветы ИИ в оверлее (примерно каждые 45 секунд в матче)", s.OverlayAutoAi);
             chkScreenAutoAi = AddCheck(t, "Авто-взгляд ИИ на экран (каждые ~30 секунд в матче, Ctrl+Shift+Q — сейчас)", s.ScreenAutoAi);
             t.Controls.Add(MakeLabel("Вид оверлея:"), 0, t.RowCount);
@@ -386,6 +398,8 @@ namespace DotaAssistant
             s.AiApiKey = txtKey.Text.Trim();
             s.OverlayAutoAi = chkOverlayAutoAi.Checked;
             s.ScreenAutoAi = chkScreenAutoAi.Checked;
+            s.BuildSource = cboBuildSource.SelectedIndex == 1 ? "dotabuff" : "opendota";
+            s.OverlayShowCounters = chkOverlayCounters.Checked;
             s.OverlayMode = cboOverlayMode.SelectedIndex == 1 ? "build" : "full";
             s.OverlayPosition = IndexToPos(cboOverlayPos.SelectedIndex);
             s.OverlayOpacity = (int)nudOverlayOpacity.Value;

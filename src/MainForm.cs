@@ -106,7 +106,17 @@ namespace DotaAssistant
         private int _buildPosition = 0;
         private string _buildHeroName = "";
         private List<BuildItem> _buildItems = new List<BuildItem>();
+        private HeroBuildExtras _buildExtras = new HeroBuildExtras();
+        private string _buildSourceUsed = "";
+        private string _buildNote = "";
         private ComboBox cboPosition;
+        private ComboBox cboBuildSource;
+        private int _sourceChanging = 0;
+        private TextBox txtSkillBuild;
+        private TextBox txtCounterItems;
+        private Button btnSubAdvice;
+        private Button btnSubSkills;
+        private Button btnSubCounters;
         private Button btnCustomBuild;
         private int _posChanging = 0;
         private List<int> _enemyHeroIds = new List<int>();
@@ -727,6 +737,22 @@ namespace DotaAssistant
             _posChanging--;
             cboPosition.SelectedIndexChanged += delegate { OnPositionChanged(); };
 
+            Label lSource = new Label();
+            lSource.Text = "Источник:";
+            lSource.AutoSize = true;
+            lSource.Margin = new Padding(2, 9, 4, 0);
+
+            cboBuildSource = new ComboBox();
+            cboBuildSource.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboBuildSource.Width = 150;
+            cboBuildSource.Margin = new Padding(0, 5, 6, 0);
+            cboBuildSource.Font = new Font("Segoe UI", 9f);
+            cboBuildSource.Items.AddRange(new object[] { "OpenDota", "Dotabuff" });
+            _sourceChanging++;
+            cboBuildSource.SelectedIndex = _settings.BuildSource == "dotabuff" ? 1 : 0;
+            _sourceChanging--;
+            cboBuildSource.SelectedIndexChanged += delegate { OnBuildSourceChanged(); };
+
             btnCustomBuild = MakeSmallButton("✏ Своя сборка");
             btnCustomBuild.Margin = new Padding(0, 4, 6, 0);
             btnCustomBuild.Click += delegate { OnCustomBuildClick(); };
@@ -746,6 +772,8 @@ namespace DotaAssistant
             flp.Controls.Add(cboHero);
             flp.Controls.Add(lPos);
             flp.Controls.Add(cboPosition);
+            flp.Controls.Add(lSource);
+            flp.Controls.Add(cboBuildSource);
             flp.Controls.Add(btnShowBuild);
             flp.Controls.Add(btnCustomBuild);
             flp.Controls.Add(btnRefreshBuild);
@@ -877,7 +905,7 @@ namespace DotaAssistant
             tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             tr.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 138));
+            tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 176));
             tr.BackColor = Color.White;
 
             lblBuildTitle = new Label();
@@ -921,6 +949,69 @@ namespace DotaAssistant
             txtBuildAdvice.Font = new Font("Segoe UI", 9.5f);
             txtBuildAdvice.Text = "Здесь появится план покупок: что купить дальше, сколько не хватает золота и как твои тайминги соотносятся с ориентиром.";
 
+            txtSkillBuild = new TextBox();
+            txtSkillBuild.Multiline = true;
+            txtSkillBuild.ReadOnly = true;
+            txtSkillBuild.ScrollBars = ScrollBars.Vertical;
+            txtSkillBuild.Dock = DockStyle.Fill;
+            txtSkillBuild.BorderStyle = BorderStyle.None;
+            txtSkillBuild.BackColor = Color.White;
+            txtSkillBuild.Font = new Font("Segoe UI", 9.25f);
+            txtSkillBuild.Text = "Здесь появится скилл-билд по уровням и дерево талантов с популярностью выбора.";
+            txtSkillBuild.Visible = false;
+
+            txtCounterItems = new TextBox();
+            txtCounterItems.Multiline = true;
+            txtCounterItems.ReadOnly = true;
+            txtCounterItems.ScrollBars = ScrollBars.Vertical;
+            txtCounterItems.Dock = DockStyle.Fill;
+            txtCounterItems.BorderStyle = BorderStyle.None;
+            txtCounterItems.BackColor = Color.White;
+            txtCounterItems.Font = new Font("Segoe UI", 9.25f);
+            txtCounterItems.Text = "Здесь появятся контр- и ситуативные предметы против вражеских пиков (отдельная ветка билда и оверлея).";
+            txtCounterItems.Visible = false;
+
+            btnSubAdvice = MakeSmallButton("📋 План покупок");
+            btnSubAdvice.Margin = new Padding(0, 0, 4, 0);
+            btnSubAdvice.Font = new Font("Segoe UI", 8.25f);
+            btnSubAdvice.Click += delegate { ShowBuildSubTab(0); };
+            btnSubSkills = MakeSmallButton("✨ Скилл-билд и таланты");
+            btnSubSkills.Margin = new Padding(0, 0, 4, 0);
+            btnSubSkills.Font = new Font("Segoe UI", 8.25f);
+            btnSubSkills.Click += delegate { ShowBuildSubTab(1); };
+            btnSubCounters = MakeSmallButton("🛡 Контр-предметы");
+            btnSubCounters.Margin = new Padding(0, 0, 4, 0);
+            btnSubCounters.Font = new Font("Segoe UI", 8.25f);
+            btnSubCounters.Click += delegate { ShowBuildSubTab(2); };
+
+            FlowLayoutPanel flpSubTabs = new FlowLayoutPanel();
+            flpSubTabs.Dock = DockStyle.Fill;
+            flpSubTabs.WrapContents = false;
+            flpSubTabs.BackColor = Color.White;
+            flpSubTabs.Margin = new Padding(0);
+            flpSubTabs.Padding = new Padding(0, 0, 0, 2);
+            flpSubTabs.Controls.Add(btnSubAdvice);
+            flpSubTabs.Controls.Add(btnSubSkills);
+            flpSubTabs.Controls.Add(btnSubCounters);
+
+            Panel pnlSubBody = new Panel();
+            pnlSubBody.Dock = DockStyle.Fill;
+            pnlSubBody.BackColor = Color.White;
+            pnlSubBody.Controls.Add(txtSkillBuild);
+            pnlSubBody.Controls.Add(txtCounterItems);
+            pnlSubBody.Controls.Add(txtBuildAdvice);
+
+            TableLayoutPanel pnlBottom = new TableLayoutPanel();
+            pnlBottom.Dock = DockStyle.Fill;
+            pnlBottom.ColumnCount = 1;
+            pnlBottom.RowCount = 2;
+            pnlBottom.BackColor = Color.White;
+            pnlBottom.Margin = new Padding(0);
+            pnlBottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+            pnlBottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            pnlBottom.Controls.Add(flpSubTabs, 0, 0);
+            pnlBottom.Controls.Add(pnlSubBody, 0, 1);
+
             FlowLayoutPanel flpBuildTools = new FlowLayoutPanel();
             flpBuildTools.Dock = DockStyle.Fill;
             flpBuildTools.WrapContents = false;
@@ -947,7 +1038,7 @@ namespace DotaAssistant
             tr.Controls.Add(lblBuildHero, 0, 1);
             tr.Controls.Add(flpBuildTools, 0, 2);
             tr.Controls.Add(lvBuild, 0, 3);
-            tr.Controls.Add(txtBuildAdvice, 0, 4);
+            tr.Controls.Add(pnlBottom, 0, 4);
             pRightInner.Controls.Add(tr);
             pRight.Controls.Add(pRightInner);
             split.Panel2.Controls.Add(pRight);
@@ -2517,45 +2608,31 @@ namespace DotaAssistant
             lblBuildTitle.Text = "Билд и тайминги: " + disp;
             lblBuildHero.Text = "Загружаю билд и тайминги...";
             _buildItems = new List<BuildItem>();
+            _buildExtras = new HeroBuildExtras();
+            _buildSourceUsed = "";
+            _buildNote = "";
             lvBuild.Items.Clear();
             txtBuildAdvice.Text = "";
-            if (forceRefresh)
-            {
-                try
-                {
-                    string cf = AppPaths.BuildCacheFile(heroId);
-                    if (File.Exists(cf)) File.Delete(cf);
-                }
-                catch { }
-            }
+            if (txtSkillBuild != null) txtSkillBuild.Text = "⏳ Загружаю скилл-билд и таланты...";
+            if (txtCounterItems != null) txtCounterItems.Text = "⏳ Загружаю контр-предметы...";
             int reqHero = heroId;
             int prefPos = _settings.PreferredPosition;
+            string src = _settings.BuildSource ?? "opendota";
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string err = "";
                 HeroInfo hero = null;
-                int resolvedPos = 1;
-                bool isCustom = false;
-                List<BuildItem> plan = new List<BuildItem>();
-                try
-                {
-                    Dictionary<int, HeroInfo> meta = OpenDota.GetHeroesMeta();
-                    meta.TryGetValue(reqHero, out hero);
-                    resolvedPos = OpenDota.ResolvePosition(prefPos, hero);
-                    CustomBuild cb = BuildStore.Find(reqHero, resolvedPos);
-                    if (cb == null && prefPos == 0)
-                    {
-                        CustomBuild any = BuildStore.FindAnyForHero(reqHero);
-                        if (any != null) { cb = any; resolvedPos = any.Position; }
-                    }
-                    if (cb != null)
-                    {
-                        plan = BuildStore.ToBuildItems(cb);
-                        isCustom = plan.Count > 0;
-                    }
-                    if (!isCustom) plan = OpenDota.BuildPlan(reqHero, resolvedPos, out hero, out err);
-                }
-                catch (Exception ex) { err = ex.Message; }
+                HeroBuildData data = null;
+                try { data = HeroBuildService.Load(reqHero, prefPos, src, forceRefresh, out hero, out err); }
+                catch (Exception ex) { err = ex.Message; data = null; }
+                if (data == null) { data = new HeroBuildData(); data.Source = src; data.Error = err; }
+                List<BuildItem> plan = data.Items ?? new List<BuildItem>();
+                HeroBuildExtras extras = data.Extras ?? new HeroBuildExtras();
+                int resolvedPos = data.ResolvedPosition > 0 ? data.ResolvedPosition : 1;
+                bool isCustom = data.IsCustom;
+                string usedSrc = data.Source ?? "";
+                string note = data.Note ?? "";
+                string derr = (err ?? "").Length > 0 ? err : (data.Error ?? "");
                 try { OpenDota.DeduplicateBootLines(plan); } catch { }
                 try
                 {
@@ -2564,25 +2641,35 @@ namespace DotaAssistant
                         if (_buildHeroId != reqHero) return;
                         _buildItems = plan;
                         _buildPosition = resolvedPos;
+                        _buildExtras = extras;
+                        _buildSourceUsed = usedSrc;
+                        _buildNote = note;
                         _buildHeroName = hero != null && !string.IsNullOrEmpty(hero.Name) ? hero.Name : OpenDota.HeroDisplayName(reqHero);
-                        lblBuildTitle.Text = "Билд и тайминги: " + _buildHeroName + " · " + OpenDota.PositionName(resolvedPos);
-                        if (err != null && err.Length > 0 && plan.Count == 0)
+                        string srcLabel = usedSrc == "dotabuff" ? "Dotabuff" : (usedSrc == "custom" ? "своя сборка" : "OpenDota");
+                        lblBuildTitle.Text = "Билд и тайминги: " + _buildHeroName + " · " + OpenDota.PositionName(resolvedPos) + " · " + srcLabel;
+                        if (derr.Length > 0 && plan.Count == 0)
                         {
-                            lblBuildHero.Text = "Не удалось загрузить билд: " + err;
+                            lblBuildHero.Text = "Не удалось загрузить билд: " + derr;
                         }
                         else if (isCustom)
                         {
-                            lblBuildHero.Text = "✏ Своя сборка (сохранена) · тайминги — ориентир по цене предмета · позиция: " + OpenDota.PositionName(resolvedPos);
+                            lblBuildHero.Text = "✏ Своя сборка (сохранена) · тайминги — ориентир по цене предмета · позиция: " + OpenDota.PositionName(resolvedPos) + (note.Length > 0 ? " · " + note : "");
+                        }
+                        else if (usedSrc == "dotabuff")
+                        {
+                            lblBuildHero.Text = "Сборка Dotabuff (топ предметов за месяц, актуально для патча 7.42) · позиция: " + OpenDota.PositionName(resolvedPos) + " · старт-бай OpenDota · тайминги — ориентир" + (note.Length > 0 ? " · " + note : "");
                         }
                         else
                         {
                             string roles = hero != null && hero.Roles != null && hero.Roles.Length > 0 ? " · " + string.Join(", ", hero.Roles) : "";
-                            lblBuildHero.Text = "Сборка под позицию " + OpenDota.PositionName(resolvedPos) + " (популярные предметы OpenDota; тайминги — ориентир)" + roles;
+                            lblBuildHero.Text = "Сборка под позицию " + OpenDota.PositionName(resolvedPos) + " (популярные предметы OpenDota; тайминги — ориентир)" + roles + (note.Length > 0 ? " · " + note : "");
                         }
                         FillBuildList();
                         GsiState st = LiveState();
                         UpdateBuildOwnership(st);
                         UpdateFarmAdvice(st);
+                        UpdateSkillBuildText();
+                        UpdateCounterItemsText();
                         UpdateAdviceContext(st);
                         if (_overlay != null && _overlay.Visible) TryUpdateOverlay(st);
                         if (_demo)
@@ -2598,6 +2685,179 @@ namespace DotaAssistant
                 }
                 catch { }
             });
+        }
+
+        private void OnBuildSourceChanged()
+        {
+            if (_sourceChanging > 0 || cboBuildSource == null) return;
+            string src = cboBuildSource.SelectedIndex == 1 ? "dotabuff" : "opendota";
+            if (string.Equals(_settings.BuildSource, src, StringComparison.OrdinalIgnoreCase)) return;
+            _settings.BuildSource = src;
+            _settings.Save();
+            int heroId = _buildHeroId;
+            if (heroId <= 0)
+            {
+                HeroComboItem it = cboHero.SelectedItem as HeroComboItem;
+                if (it != null) heroId = it.Id;
+            }
+            if (heroId > 0) LoadBuild(heroId, false);
+            SetFoot("Источник билда: " + (src == "dotabuff" ? "Dotabuff (топ предметов за месяц + скилл-билд)" : "OpenDota (популярные предметы по позиции)"));
+        }
+
+        private void SetBuildSourceCombo()
+        {
+            if (cboBuildSource == null) return;
+            _sourceChanging++;
+            try { cboBuildSource.SelectedIndex = _settings.BuildSource == "dotabuff" ? 1 : 0; }
+            finally { _sourceChanging--; }
+        }
+
+        private void ShowBuildSubTab(int idx)
+        {
+            if (txtBuildAdvice == null) return;
+            txtBuildAdvice.Visible = idx == 0;
+            if (txtSkillBuild != null) txtSkillBuild.Visible = idx == 1;
+            if (txtCounterItems != null) txtCounterItems.Visible = idx == 2;
+            if (idx == 1) UpdateSkillBuildText();
+            if (idx == 2) UpdateCounterItemsText();
+            StyleBuildSubButton(btnSubAdvice, idx == 0);
+            StyleBuildSubButton(btnSubSkills, idx == 1);
+            StyleBuildSubButton(btnSubCounters, idx == 2);
+        }
+
+        private static void StyleBuildSubButton(Button b, bool selected)
+        {
+            if (b == null) return;
+            try
+            {
+                b.BackColor = selected ? UiTheme.Accent : Color.FromArgb(31, 41, 66);
+                b.ForeColor = Color.White;
+            }
+            catch { }
+        }
+
+        private static string FormatTalent(string name, TalentOption opt, bool withWin, bool picked)
+        {
+            if (string.IsNullOrEmpty(name)) return "—";
+            StringBuilder sb = new StringBuilder();
+            sb.Append(picked ? "✔ " : "▫ ").Append(name);
+            if (opt != null)
+            {
+                if (opt.PickRate > 0) sb.Append(" (").Append(opt.PickRate.ToString("0.#", CultureInfo.InvariantCulture)).Append("%");
+                else sb.Append(" (—");
+                if (withWin && opt.WinRate > 0) sb.Append(", вин ").Append(opt.WinRate.ToString("0.#", CultureInfo.InvariantCulture)).Append("%");
+                sb.Append(")");
+            }
+            return sb.ToString();
+        }
+
+        private void UpdateSkillBuildText()
+        {
+            if (txtSkillBuild == null) return;
+            HeroBuildExtras ex = _buildExtras;
+            string src = ex != null && !string.IsNullOrEmpty(ex.Source) ? ex.Source : (_buildSourceUsed == "dotabuff" ? "Dotabuff" : "OpenDota");
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("✨ Скилл-билд и дерево талантов · источник: " + src + " (патч 7.42)");
+            if (ex == null || !ex.HasSkills)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Нет данных о прокачке способностей и талантах. Нажми «🔄 Обновить» или смени источник билда.");
+                if (ex != null && !string.IsNullOrEmpty(ex.Note)) sb.AppendLine(ex.Note);
+                txtSkillBuild.Text = ToCrlf(sb.ToString());
+                return;
+            }
+            if (ex.Steps != null && ex.Steps.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Прокачка по уровням (1–18):");
+                for (int i = 0; i < ex.Steps.Count; i++)
+                {
+                    SkillBuildStep s = ex.Steps[i];
+                    if (s == null) continue;
+                    string key = s.Key ?? "";
+                    sb.Append(s.Level.ToString(CultureInfo.InvariantCulture)).Append(". ");
+                    if (key.Length > 0) sb.Append(key).Append(' ');
+                    sb.Append(s.Name ?? "");
+                    bool last = i == ex.Steps.Count - 1;
+                    if ((i + 1) % 2 == 0 || last) sb.AppendLine(); else sb.Append("   ·   ");
+                }
+            }
+            if (ex.Talents != null && ex.Talents.Count > 0)
+            {
+                bool withWin = string.Equals(src, "Dotabuff", StringComparison.OrdinalIgnoreCase);
+                sb.AppendLine();
+                sb.AppendLine("Таланты (✔ — популярный выбор, % — частота выбора" + (withWin ? " и винрейт" : "") + "):");
+                foreach (TalentTier t in ex.Talents)
+                {
+                    if (t == null) continue;
+                    if (t.Picked < 0 && !(t.Left != null && t.Left.PickRate > 0) && !(t.Right != null && t.Right.PickRate > 0))
+                    {
+                        sb.AppendLine("  Ур. " + t.Level + ":  " + (t.Left != null ? t.Left.Name : "—") + "   |   " + (t.Right != null ? t.Right.Name : "—") + "  (популярность: —)");
+                        continue;
+                    }
+                    string ltxt = FormatTalent(t.Left != null ? t.Left.Name : "", t.Left, withWin, t.Picked == 0);
+                    string rtxt = FormatTalent(t.Right != null ? t.Right.Name : "", t.Right, withWin, t.Picked == 1);
+                    sb.AppendLine("  Ур. " + t.Level + ":  " + ltxt + "   |   " + rtxt);
+                }
+                List<string> picked = new List<string>();
+                foreach (TalentTier t in ex.Talents)
+                {
+                    if (t == null) continue;
+                    if (t.Picked == 0 && t.Left != null && !string.IsNullOrEmpty(t.Left.Name)) picked.Add("ур. " + t.Level + " — " + t.Left.Name);
+                    else if (t.Picked == 1 && t.Right != null && !string.IsNullOrEmpty(t.Right.Name)) picked.Add("ур. " + t.Level + " — " + t.Right.Name);
+                }
+                if (picked.Count > 0) sb.AppendLine("  Рекомендуемый выбор: " + string.Join("; ", picked.ToArray()));
+            }
+            if (!string.IsNullOrEmpty(ex.Note)) { sb.AppendLine(); sb.AppendLine("ℹ " + ex.Note); }
+            txtSkillBuild.Text = ToCrlf(sb.ToString());
+            try { txtSkillBuild.Select(0, 0); } catch { }
+        }
+
+        private void UpdateCounterItemsText()
+        {
+            if (txtCounterItems == null) return;
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("🛡 Контр- и ситуативные предметы против врагов (патч 7.42)");
+            List<int> enemies = _enemyHeroIds != null ? new List<int>(_enemyHeroIds) : new List<int>();
+            if (enemies.Count == 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Вражеские пики ещё не определены. Они появятся автоматически из драфта GSI или распознавания пиков по экрану; также врагов можно выбрать вручную в окне «КД врагов» (кнопка «Выбрать врагов вручную»).");
+                txtCounterItems.Text = ToCrlf(sb.ToString());
+                return;
+            }
+            List<string> names = new List<string>();
+            foreach (int id in enemies)
+            {
+                string n = OpenDota.HeroDisplayName(id);
+                if (!string.IsNullOrEmpty(n) && !names.Contains(n)) names.Add(n);
+            }
+            sb.AppendLine("Враги: " + string.Join(", ", names.ToArray()));
+            int pos = _buildPosition > 0 ? _buildPosition : _settings.PreferredPosition;
+            HashSet<int> owned = CurrentOwnedSet(LiveState());
+            List<CounterSuggestion> sug = null;
+            try { sug = CounterItems.Suggest(enemies, pos, delegate(int id) { return IsItemOwnedEx(owned, id); }); }
+            catch { sug = null; }
+            sb.AppendLine();
+            if (sug == null || sug.Count == 0)
+            {
+                sb.AppendLine("Подходящих контр-предметов не найдено (враги не распознаны по категориям или всё уже есть в инвентаре).");
+            }
+            else
+            {
+                sb.AppendLine("Рекомендации (по приоритету; уже купленное скрыто):");
+                int n = 1;
+                foreach (CounterSuggestion s in sug)
+                {
+                    if (n > 8) break;
+                    sb.AppendLine(n + ". " + s.ShortLine);
+                    n++;
+                }
+                sb.AppendLine();
+                sb.AppendLine("Это отдельная ситуативная ветка: в оверлее она показывается блоком «🛡 Контр-предметы против врагов» и не заменяет основной билд. Формулы предметов — из актуального кэша патча 7.42.");
+            }
+            txtCounterItems.Text = ToCrlf(sb.ToString());
+            try { txtCounterItems.Select(0, 0); } catch { }
         }
 
         private void OnPositionChanged()
@@ -2845,7 +3105,7 @@ namespace DotaAssistant
             {
                 _overlay.ApplySettings(_settings.OverlayScale / 100f, _settings.OverlayOpacity,
                     _settings.OverlayShowTips, _settings.OverlayShowAi, _settings.OverlayShowScreenAi,
-                    _settings.OverlayMode == "build");
+                    _settings.OverlayMode == "build", _settings.OverlayShowCounters);
                 Rectangle scr = Screen.PrimaryScreen.Bounds;
                 if (_settings.OverlayUseCustomPos)
                 {
@@ -3239,6 +3499,8 @@ namespace DotaAssistant
             string stats = "Ожидание данных из игры... Подключи GSI и зайди в матч.";
             string next = "";
             string componentsText = "";
+            string countersTitle = "";
+            string countersText = "";
             string nextIconKey = "";
             string nextItemName = "";
             string tips = "• Смотри на миникарту каждые 3–5 секунд\r\n• Не ходи в туман без вардов\r\n• После драки забирай волну или лагерь";
@@ -3293,7 +3555,7 @@ namespace DotaAssistant
                         }
                         else if (st.HeroId == _buildHeroId && _buildItems.Count > 0)
                         {
-                            next = "Все ключевые предметы билда собраны — добирай по ситуации";
+                            next = "Все ключевые предметы билда собраны — ситуативные контр-предметы против врагов — в блоке «🛡 Контр-предметы» ниже";
                         }
                         if (nextItem != null)
                         {
@@ -3341,8 +3603,25 @@ namespace DotaAssistant
                     tips = "• Можно заранее посмотреть билд и стартовый закуп на вкладке «Герой и билд»";
                 }
             }
+            // Отдельная ветка оверлея: контр- и ситуативные предметы против вражеских пиков
+            if (_settings.OverlayShowCounters && _enemyHeroIds != null && _enemyHeroIds.Count > 0)
+            {
+                try
+                {
+                    List<CounterSuggestion> cs = CounterItems.Suggest(new List<int>(_enemyHeroIds),
+                        _buildPosition > 0 ? _buildPosition : _settings.PreferredPosition,
+                        delegate(int id) { return IsItemOwnedEx(CurrentOwnedSet(st), id); });
+                    if (cs != null && cs.Count > 0)
+                    {
+                        countersTitle = CounterItems.OverlayTitle(_enemyHeroIds);
+                        countersText = CounterItems.OverlayText(cs, 3);
+                    }
+                }
+                catch { }
+            }
             string evText = (DateTime.Now - _lastEventAt).TotalSeconds <= 10 ? _lastEventText : "";
             _overlay.SetContent(title, evText, stats, next, componentsText, tips, accent, _overlayAiText, _screenAiText);
+            _overlay.SetCounters(countersTitle, countersText);
             _overlay.SetNextIcon(nextIconKey);
             _overlay.SetBuyText(nextItemName);
             if (_overlayBar != null) _overlayBar.SetBuyText(nextItemName);
@@ -3458,6 +3737,7 @@ namespace DotaAssistant
         private void OnSettingsClick()
         {
             string oldCorner = _settings.OverlayPosition;
+            string oldSource = _settings.BuildSource ?? "opendota";
             using (SettingsForm sf = new SettingsForm(_settings))
             {
                 if (sf.ShowDialog(this) == DialogResult.OK)
@@ -3471,9 +3751,22 @@ namespace DotaAssistant
                     }
                     SetFoot("Настройки сохранены");
                     CheckAiAsync(false);
+                    if (!string.Equals(oldSource, _settings.BuildSource, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SetBuildSourceCombo();
+                        int heroId = _buildHeroId;
+                        if (heroId <= 0)
+                        {
+                            HeroComboItem it = cboHero.SelectedItem as HeroComboItem;
+                            if (it != null) heroId = it.Id;
+                        }
+                        if (heroId > 0) LoadBuild(heroId, false);
+                    }
+                    try { UpdateCounterItemsText(); } catch { }
                     if (_overlay != null && _overlay.Visible)
                     {
                         ApplyOverlaySettings();
+                        TryUpdateOverlay(LiveState());
                     }
                     ApplyCooldownPanelLookAndPosition();
                     try { UpdateCooldownPanel(LiveState()); } catch { }

@@ -44,6 +44,8 @@ namespace DotaAssistant
         public int EnemyCooldownLeft { get; set; }
         public int EnemyCooldownTop { get; set; }
         public string LastUpdateNotified { get; set; }
+        public string BuildSource { get; set; }
+        public bool OverlayShowCounters { get; set; }
 
         public AppSettings()
         {
@@ -90,6 +92,8 @@ namespace DotaAssistant
             EnemyCooldownLeft = 0;
             EnemyCooldownTop = 0;
             LastUpdateNotified = "";
+            BuildSource = "opendota";
+            OverlayShowCounters = true;
         }
 
         public static AppSettings Load()
@@ -120,6 +124,7 @@ namespace DotaAssistant
             if (s.SteamAccount == null) s.SteamAccount = "";
             if (s.LastUpdateNotified == null) s.LastUpdateNotified = "";
             if (s.EnemyManualHeroes == null) s.EnemyManualHeroes = "";
+            if (string.IsNullOrEmpty(s.BuildSource) || (s.BuildSource != "opendota" && s.BuildSource != "dotabuff")) s.BuildSource = "opendota";
             if (string.IsNullOrEmpty(s.VoiceName)) s.VoiceName = "auto";
             if (string.IsNullOrEmpty(s.OverlayPosition) || (s.OverlayPosition != "top-right" && s.OverlayPosition != "top-left" && s.OverlayPosition != "bottom-right" && s.OverlayPosition != "bottom-left"))
                 s.OverlayPosition = "top-right";

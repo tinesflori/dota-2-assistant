@@ -70,6 +70,7 @@ namespace DotaAssistant
             _enemyHeroIds = ids;
             _matchups = new Dictionary<int, double>();
             _matchupsHeroId = 0;
+            try { UpdateCounterItemsText(); } catch { }
             if (ids.Count > 0 && st != null && st.HeroId > 0) LoadMatchupsAsync(st.HeroId);
         }
 

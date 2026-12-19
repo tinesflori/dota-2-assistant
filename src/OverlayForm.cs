@@ -35,8 +35,8 @@ namespace DotaAssistant
         private const float BASE_TIPS = 120f;
         private const float BASE_PAD_BOTTOM = 8f;
 
-        // 0 title, 1 event, 2 stats, 3 next, 4 components, 5 tips (percent), 6 aiTitle, 7 ai, 8 scrTitle, 9 scr, 10 toolbar
-        private static readonly float[] RowBase = new float[] { 26f, 22f, 38f, 60f, 40f, 0f, 20f, 72f, 20f, 54f, 44f };
+        // 0 title, 1 event, 2 stats, 3 next, 4 components, 5 countersTitle, 6 counters, 7 tips (percent), 8 aiTitle, 9 ai, 10 scrTitle, 11 scr, 12 toolbar
+        private static readonly float[] RowBase = new float[] { 26f, 22f, 38f, 60f, 40f, 20f, 56f, 0f, 20f, 72f, 20f, 54f, 44f };
 
         private float _scale = 1f;
         private bool _buildOnly = false;
@@ -44,6 +44,8 @@ namespace DotaAssistant
         private bool _showTips = true;
         private bool _showAi = true;
         private bool _showScreenAi = true;
+        private bool _showCounters = true;
+        private bool _hasCounters = false;
 
         private Panel root;
         private Panel pnlAccent;
@@ -54,6 +56,8 @@ namespace DotaAssistant
         private Label lblStats;
         private Label lblNext;
         private Label lblComponents;
+        private Label lblCountersTitle;
+        private Label lblCounters;
         private Label lblTips;
         private Label lblAiTitle;
         private Label lblAi;
@@ -105,10 +109,10 @@ namespace DotaAssistant
             table = new TableLayoutPanel();
             table.Dock = DockStyle.Fill;
             table.ColumnCount = 1;
-            table.RowCount = 11;
+            table.RowCount = 13;
             table.BackColor = Color.FromArgb(16, 20, 30);
-            for (int i = 0; i < 11; i++) table.RowStyles.Add(new RowStyle(SizeType.Absolute, RowBase[i]));
-            table.RowStyles[5] = new RowStyle(SizeType.Percent, 100);
+            for (int i = 0; i < 13; i++) table.RowStyles.Add(new RowStyle(SizeType.Absolute, RowBase[i]));
+            table.RowStyles[7] = new RowStyle(SizeType.Percent, 100);
 
             lblTitle = MakeLabel(12.5f, FontStyle.Bold, Color.White, ContentAlignment.MiddleLeft, true);
             lblTitle.AutoEllipsis = true;
@@ -126,6 +130,14 @@ namespace DotaAssistant
 
             lblComponents = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(190, 230, 200), ContentAlignment.TopLeft, true);
             lblComponents.Text = "";
+
+            lblCountersTitle = MakeLabel(8.5f, FontStyle.Bold, Color.FromArgb(255, 190, 120), ContentAlignment.BottomLeft, true);
+            lblCountersTitle.Text = "";
+            lblCountersTitle.Visible = false;
+
+            lblCounters = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(255, 232, 200), ContentAlignment.TopLeft, true);
+            lblCounters.Text = "";
+            lblCounters.Visible = false;
 
             lblTips = MakeLabel(9.5f, FontStyle.Regular, Color.FromArgb(240, 243, 250), ContentAlignment.TopLeft, true);
             lblTips.Margin = new Padding(0, 2, 0, 2);
@@ -217,12 +229,14 @@ namespace DotaAssistant
             table.Controls.Add(lblStats, 0, 2);
             table.Controls.Add(pNextRow, 0, 3);
             table.Controls.Add(lblComponents, 0, 4);
-            table.Controls.Add(lblTips, 0, 5);
-            table.Controls.Add(lblAiTitle, 0, 6);
-            table.Controls.Add(lblAi, 0, 7);
-            table.Controls.Add(lblScreenAiTitle, 0, 8);
-            table.Controls.Add(lblScreenAi, 0, 9);
-            table.Controls.Add(flpInteractive, 0, 10);
+            table.Controls.Add(lblCountersTitle, 0, 5);
+            table.Controls.Add(lblCounters, 0, 6);
+            table.Controls.Add(lblTips, 0, 7);
+            table.Controls.Add(lblAiTitle, 0, 8);
+            table.Controls.Add(lblAi, 0, 9);
+            table.Controls.Add(lblScreenAiTitle, 0, 10);
+            table.Controls.Add(lblScreenAi, 0, 11);
+            table.Controls.Add(flpInteractive, 0, 12);
 
             root.Controls.Add(table);
             root.Controls.Add(pnlAccent);
@@ -275,8 +289,11 @@ namespace DotaAssistant
             bool visAi = full && _showAi;
             bool visScr = full && _showScreenAi;
             bool visTools = _interactive;
+            bool visCounters = _showCounters && _hasCounters;
 
             lblStats.Visible = visStats;
+            lblCountersTitle.Visible = visCounters;
+            lblCounters.Visible = visCounters;
             lblTips.Visible = visTips;
             lblAiTitle.Visible = visAi;
             lblAi.Visible = visAi;
@@ -287,9 +304,9 @@ namespace DotaAssistant
             table.SuspendLayout();
             table.RowStyles.Clear();
             float fixedSum = 0;
-            for (int i = 0; i < 11; i++)
+            for (int i = 0; i < 13; i++)
             {
-                if (i == 5)
+                if (i == 7)
                 {
                     table.RowStyles.Add(visTips ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, 0));
                     continue;
@@ -298,9 +315,10 @@ namespace DotaAssistant
                 switch (i)
                 {
                     case 2: vis = visStats; break;
-                    case 6: case 7: vis = visAi; break;
-                    case 8: case 9: vis = visScr; break;
-                    case 10: vis = visTools; break;
+                    case 5: case 6: vis = visCounters; break;
+                    case 8: case 9: vis = visAi; break;
+                    case 10: case 11: vis = visScr; break;
+                    case 12: vis = visTools; break;
                 }
                 float h = vis ? RowBase[i] * s : 0;
                 table.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
@@ -331,7 +349,7 @@ namespace DotaAssistant
         }
 
         /// <summary>Применить пользовательские настройки оверлея (масштаб, прозрачность, блоки, режим).</summary>
-        public void ApplySettings(float scale, int opacityPercent, bool showTips, bool showAi, bool showScreenAi, bool buildOnly)
+        public void ApplySettings(float scale, int opacityPercent, bool showTips, bool showAi, bool showScreenAi, bool buildOnly, bool showCounters = true)
         {
             if (scale < 0.5f) scale = 0.5f;
             if (scale > 2.0f) scale = 2.0f;
@@ -343,8 +361,32 @@ namespace DotaAssistant
             _showAi = showAi;
             _showScreenAi = showScreenAi;
             _buildOnly = buildOnly;
+            _showCounters = showCounters;
             LayoutRows();
         }
+
+        /// <summary>
+        /// Отдельная ветка оверлея: контр- и ситуативные предметы против вражеских пиков.
+        /// Пустой text скрывает блок; при появлении/исчезновении блок пересчитывает высоту окна.
+        /// </summary>
+        public void SetCounters(string title, string text)
+        {
+            bool has = !string.IsNullOrEmpty(text);
+            bool changed = has != _hasCounters;
+            _hasCounters = has;
+            lblCountersTitle.Text = title ?? "";
+            lblCounters.Text = text ?? "";
+            if (changed) LayoutRows();
+            else
+            {
+                bool vis = _showCounters && _hasCounters;
+                lblCountersTitle.Visible = vis;
+                lblCounters.Visible = vis;
+            }
+        }
+
+        public bool HasCounters { get { return _hasCounters; } }
+        public string CountersText { get { return lblCounters != null ? lblCounters.Text : ""; } }
 
         /// <summary>Совместимость: компактный режим «только сборка».</summary>
         public void SetBuildOnly(bool buildOnly)

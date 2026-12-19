@@ -1257,6 +1257,33 @@ namespace DotaAssistant
             });
         }
 
+        /// <summary>Публичная обёртка старт-бая для альтернативных источников билда (Dotabuff).</summary>
+        public static void AddStartBuyItems(List<BuildItem> result, Dictionary<int, int> startCounts, int pos)
+        {
+            AddStartBuy(result, startCounts, pos);
+        }
+
+        /// <summary>Подходит ли предмет под позицию (для фильтрации альтернативных источников билда).</summary>
+        public static bool RoleAllowsItem(string key, int cost, int pos)
+        {
+            if (pos >= 4 && pos <= 5 && !string.IsNullOrEmpty(key))
+            {
+                if (CoreKeys.Contains(key) && !SupportKeys.Contains(key) && cost >= 500) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Проставляет фазовые поля и ориентир времени для предмета альтернативного источника.</summary>
+        public static void ApplyPhaseMeta(BuildItem b, string phaseId, string phaseName, int phaseOrder, string frequency)
+        {
+            if (b == null) return;
+            b.PhaseId = phaseId ?? "";
+            b.Phase = phaseName ?? "";
+            b.PhaseOrder = phaseOrder;
+            b.Frequency = frequency ?? "";
+            SetTargetTiming(b);
+        }
+
         /// <summary>Винрейт героя против каждого врага (heroId врага → % побед героя), кэш 7 дней.</summary>
         public static Dictionary<int, double> GetHeroMatchups(int heroId, out string error)
         {
