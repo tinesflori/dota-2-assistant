@@ -30,7 +30,7 @@ namespace DotaAssistant
     /// </summary>
     public static class MinimapVision
     {
-        public const double MinScore = 0.60;
+        public const double MinScore = 0.58;
         private static readonly int[] BaseScales = new int[] { 28, 34, 36 };
         private static readonly int[] HalfScales = new int[] { 14, 17, 18 };
         private const int CoarseStep = 3;
@@ -343,6 +343,84 @@ namespace DotaAssistant
         }
 
         /// <summary>
+        /// Калибровка размера иконок героев на мини-карте (у игроков разный «Minimap Hero Size» 50–200%,
+        /// разрешение и HUD-масштаб): ищет иконку указанного героя (обычно своего) в уменьшенном вдвое
+        /// изображении по диапазону размеров, затем уточняет в полном разрешении.
+        /// sizeHintPx — ожидаемый размер иконки в пикселях (0 — искать широко 12..86 px).
+        /// Возвращает лучшее совпадение (IconSize — реальный размер шаблона в пикселях) или null.
+        /// </summary>
+        public static MinimapDetection CalibrateIconSize(Bitmap minimap, int heroId, float sizeHintPx)
+        {
+            if (minimap == null || heroId <= 0 || !MinimapAssets.IsReady) return null;
+            if (!MinimapAssets.HasIcon(heroId)) return null;
+            int W, H; byte[] R, G, B;
+            LoadRgb(minimap, out W, out H, out R, out G, out B);
+            int W2, H2;
+            byte[] gray2 = MakeHalfGray(minimap, out W2, out H2);
+            int minFull, maxFull;
+            if (sizeHintPx > 6f)
+            {
+                minFull = (int)Math.Round(sizeHintPx * 0.65f);
+                maxFull = (int)Math.Round(sizeHintPx * 1.45f);
+                if (minFull < 10) minFull = 10;
+                if (maxFull > 96) maxFull = 96;
+            }
+            else
+            {
+                minFull = 12;
+                maxFull = 86;
+            }
+            int hsMin = Math.Max(5, minFull / 2), hsMax = Math.Min(Math.Min(W2, H2) - 2, (maxFull + 1) / 2);
+            if (hsMax < hsMin) return null;
+            double bestHalf = -2; int bestHs = 0, bx = 0, by = 0;
+            for (int hs = hsMin; hs <= hsMax; hs++)
+            {
+                HalfRef r = GetHalfRef(heroId, hs, W2);
+                if (r == null) continue;
+                int maxX = W2 - hs, maxY = H2 - hs;
+                if (maxX < 0 || maxY < 0) continue;
+                for (int y = 0; y <= maxY; y += 2)
+                {
+                    int rowBase = y * W2;
+                    for (int x = 0; x <= maxX; x += 2)
+                    {
+                        double s = ScoreHalf(gray2, rowBase + x, r);
+                        if (s > bestHalf) { bestHalf = s; bestHs = hs; bx = x; by = y; }
+                    }
+                }
+            }
+            if (bestHs <= 0) return null;
+            int centerX = bx * 2 + bestHs;
+            int centerY = by * 2 + bestHs;
+            double best = -2; int fl = 0, ft = 0, fsz = 0;
+            int fsMin = Math.Max(10, bestHs * 2 - 4), fsMax = Math.Min(Math.Min(W, H) - 1, bestHs * 2 + 4);
+            for (int sz = fsMin; sz <= fsMax; sz++)
+            {
+                IconRef r = GetRef(heroId, sz, W);
+                if (r == null) continue;
+                int l0 = centerX - sz / 2, t0 = centerY - sz / 2;
+                for (int dy = -6; dy <= 6; dy++)
+                {
+                    for (int dx = -6; dx <= 6; dx++)
+                    {
+                        int l = l0 + dx, t = t0 + dy;
+                        if (l < 0 || t < 0 || l + sz > W || t + sz > H) continue;
+                        double s = ScoreAt(R, G, B, t * W + l, r);
+                        if (s > best) { best = s; fl = l; ft = t; fsz = sz; }
+                    }
+                }
+            }
+            if (fsz <= 0 || best < 0.52) return null;
+            MinimapDetection d = new MinimapDetection();
+            d.HeroId = heroId;
+            d.Score = best;
+            d.IconSize = fsz;
+            d.CenterX = fl + fsz * 0.5f;
+            d.CenterY = ft + fsz * 0.5f;
+            return d;
+        }
+
+        /// <summary>
         /// Быстрое сканирование мини-карты по всем известным в спрайт-листе героям (когда враги ещё не определены):
         /// 1) уменьшенная вдвое картинка, все герои × 3 масштаба, параллельно, шаг 2 — только лучший пик на героя;
         /// 2) полноразмерное RGB-уточнение лучших кандидатов вокруг найденных пиков (±6 px, 3 масштаба).
@@ -498,20 +576,28 @@ namespace DotaAssistant
         /// </summary>
         public static void AnalyzeArrows(Bitmap minimap, IEnumerable<MinimapDetection> detections)
         {
+            AnalyzeArrows(minimap, detections, 1f);
+        }
+
+        public static void AnalyzeArrows(Bitmap minimap, IEnumerable<MinimapDetection> detections, float iconScale)
+        {
             if (minimap == null || detections == null) return;
             List<MinimapDetection> list = new List<MinimapDetection>();
             foreach (MinimapDetection d in detections) if (d != null) list.Add(d);
             if (list.Count == 0) return;
             int W, H; byte[] R, G, B;
             LoadRgb(minimap, out W, out H, out R, out G, out B);
+            float sc = iconScale > 0.1f ? iconScale : 1f;
             foreach (MinimapDetection d in list)
             {
                 // Стрелка врага выступает за иконку; для маленьких иконок (28px) отступаем чуть больше,
-                // чтобы не отсечь её пиксели (масштабируется вместе с областью мини-карты).
-                int half = Math.Max(d.IconSize / 2, (int)Math.Round(W * 17f / 256f));
+                // чтобы не отсечь её пиксели. Масштаб берём по реальному размеру иконок на карте
+                // (Minimap Hero Size / разрешение): эталон — half 17 px при эталонных 34 px.
+                int half = Math.Max(d.IconSize / 2, (int)Math.Round(17f * sc));
+                int pad = Math.Max(6, (int)Math.Round(12f * sc));
                 int cx = (int)Math.Round(d.CenterX), cy = (int)Math.Round(d.CenterY);
-                int x0 = Math.Max(0, cx - half - 12), x1 = Math.Min(W - 1, cx + half + 12);
-                int y0 = Math.Max(0, cy - half - 12), y1 = Math.Min(H - 1, cy + half + 12);
+                int x0 = Math.Max(0, cx - half - pad), x1 = Math.Min(W - 1, cx + half + pad);
+                int y0 = Math.Max(0, cy - half - pad), y1 = Math.Min(H - 1, cy + half + pad);
                 int w = x1 - x0 + 1, h = y1 - y0 + 1;
                 if (w <= 0 || h <= 0) continue;
                 byte[] red = new byte[w * h], green = new byte[w * h];
@@ -533,7 +619,10 @@ namespace DotaAssistant
                 d.RedComponent = MaxComponent(red, w, h, qx, qy, innerL, innerT, innerR, innerB, out rt);
                 d.GreenComponent = MaxComponent(green, w, h, qx, qy, innerL, innerT, innerR, innerB, out gt);
                 d.RedTouchesBox = rt;
-                d.EnemyArrow = d.RedComponent >= 14 && d.RedComponent >= d.GreenComponent * 1.2;
+                // Порог размера красной стрелки масштабируется вместе с размером иконок героев
+                // (при стандартном Minimap Hero Size 600 иконки ~20 px и стрелка меньше).
+                int minRed = Math.Max(5, (int)Math.Round(11f * sc));
+                d.EnemyArrow = d.RedComponent >= minRed && d.RedComponent >= d.GreenComponent * 1.2;
             }
         }
 

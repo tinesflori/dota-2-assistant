@@ -14,6 +14,7 @@ namespace DotaAssistant
         private const int ContactKey = -1;            // ключ метки «неизвестный враг вплотную/поверх нашей иконки»
         private const int ScanIntervalMs = 200;       // таймер мини-карты тикает каждые 300 мс — успеваем каждый тик
         private const int DiscoveryIntervalMs = 700;  // как часто пересканировать ВСЕХ героев, пока враги не найдены
+        private const double GeometryRefreshSeconds = 1.5;
 
         private class EnemyLastSeen
         {
@@ -36,16 +37,16 @@ namespace DotaAssistant
         private ToolStripMenuItem _trayMinimapItem = null;
         private Dictionary<string, int> _heroIdByName = null;
 
-        /// <summary>Область мини-карты (правый нижний угол; доли экрана, откалибровано на 1920×1080).</summary>
-        private static Rectangle MinimapRect()
-        {
-            Rectangle scr = Screen.PrimaryScreen.Bounds;
-            int w = (int)Math.Round(scr.Width * (256.0 / 1920.0));
-            int h = (int)Math.Round(scr.Height * (256.0 / 1080.0));
-            if (w < 64) w = 64;
-            if (h < 64) h = 64;
-            return new Rectangle(scr.Right - w, scr.Bottom - h, w, h);
-        }
+        // Автоопределение геометрии мини-карты: внутренний квадрат карты (экранные координаты), сторона
+        // (слева/справа — у игроков по-разному), реальный масштаб иконок героев (Minimap Hero Size 50–200%,
+        // разрешение, Extra Large Minimap). Обновляется в фоне каждые ~1.5 с.
+        private Rectangle _minimapMapRect = Rectangle.Empty;
+        private float _minimapIconScale = 0.608f;
+        private string _minimapSide = "";
+        private bool _minimapGeometryStrong = false;
+        private DateTime _minimapGeometryLastUtc = DateTime.MinValue;
+        private bool _minimapGeometryBusy = false;
+        private int _minimapGeometryEpoch = 0;
 
         private int HeroIdByName(string name)
         {
@@ -98,6 +99,7 @@ namespace DotaAssistant
             _enemyLastSeen.Clear();
             _minimapAutoEnemies.Clear();
             _minimapDiscoveryLastUtc = DateTime.MinValue;
+            _minimapGeometryLastUtc = DateTime.MinValue; // перепроверить сторону/размер карты в новом матче
             _minimapScanBusy = false;
             _minimapEpoch++;
             try { UpdateMinimapMarkers(); } catch { }
@@ -105,7 +107,8 @@ namespace DotaAssistant
 
         private void EnsureMinimapOverlay()
         {
-            Rectangle rect = MinimapRect();
+            Rectangle rect = _minimapMapRect;
+            if (rect.Width < 40 || rect.Height < 40) return;
             if (_minimapOverlay == null)
             {
                 _minimapOverlay = new MinimapOverlayForm();
@@ -114,6 +117,92 @@ namespace DotaAssistant
             if (_minimapOverlay.Bounds != rect) _minimapOverlay.Bounds = rect;
             if (!_minimapOverlay.Visible) _minimapOverlay.Show();
             _minimapOverlay.KeepOnTop();
+        }
+
+        /// <summary>Фоновое автоопределение: где мини-карта (слева/справа), её квадрат и масштаб иконок героев.</summary>
+        private void StartMinimapGeometryCheck(GsiState st)
+        {
+            _minimapGeometryBusy = true;
+            _minimapGeometryLastUtc = DateTime.UtcNow;
+            int epoch = ++_minimapGeometryEpoch;
+            string accountId = st != null ? (st.AccountId ?? "") : "";
+            int ownHero = st != null ? st.HeroId : 0;
+            Rectangle scr = Screen.PrimaryScreen.Bounds;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                MinimapGeometry geo = null;
+                float calibrated = 0f;
+                try
+                {
+                    MinimapConfigHints hints = MinimapConfigHints.Read(accountId);
+                    using (Bitmap screen = new Bitmap(scr.Width, scr.Height, PixelFormat.Format24bppRgb))
+                    {
+                        using (Graphics g = Graphics.FromImage(screen))
+                            g.CopyFromScreen(scr.Left, scr.Top, 0, 0, scr.Size, CopyPixelOperation.SourceCopy);
+                        geo = MinimapLocator.Detect(screen, hints);
+                        if (geo != null && geo.Rect.Width >= 40 && geo.Rect.Height >= 40)
+                        {
+                            Rectangle safe = Rectangle.Intersect(new Rectangle(0, 0, scr.Width, scr.Height), geo.Rect);
+                            if (safe.Width >= 40 && safe.Height >= 40)
+                            {
+                                using (Bitmap map = screen.Clone(safe, PixelFormat.Format24bppRgb))
+                                {
+                                    float hintPx = hints != null ? hints.IconSizeHintPx(scr.Height) : 0f;
+                                    MinimapDetection own = ownHero > 0 ? MinimapVision.CalibrateIconSize(map, ownHero, hintPx) : null;
+                                    if (own != null && own.IconSize >= 10) calibrated = own.IconSize / 34f;
+                                    else if (hints != null && hints.HeroSize > 1) calibrated = hints.IconScaleHint(scr.Height);
+                                    else calibrated = 0.608f * (scr.Height / 1080f);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { geo = null; calibrated = 0f; }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (!IsDisposed) OnMinimapGeometry(epoch, geo, calibrated);
+                    });
+                }
+                catch { _minimapGeometryBusy = false; }
+            });
+        }
+
+        private void OnMinimapGeometry(int epoch, MinimapGeometry geo, float calibrated)
+        {
+            _minimapGeometryBusy = false;
+            if (epoch != _minimapGeometryEpoch) return;
+            if (geo == null || geo.Rect.Width < 40 || geo.Rect.Height < 40) return;
+            Rectangle scr = Screen.PrimaryScreen.Bounds;
+            Rectangle abs = geo.Rect;
+            abs.Offset(scr.Left, scr.Top);
+            if (abs.Width < 40 || abs.Height < 40) return;
+            // Слабый (запасной по настройкам) результат не должен перебивать уже найденную визуально рамку карты.
+            bool allowRect = geo.Strong || _minimapMapRect.IsEmpty;
+            bool bigChange = allowRect && (_minimapMapRect.IsEmpty
+                || Math.Abs(abs.X - _minimapMapRect.X) > 4 || Math.Abs(abs.Y - _minimapMapRect.Y) > 4
+                || Math.Abs(abs.Width - _minimapMapRect.Width) > 4 || Math.Abs(abs.Height - _minimapMapRect.Height) > 4
+                || (geo.Strong && geo.Side != _minimapSide && _minimapSide.Length > 0));
+            if (bigChange)
+            {
+                _minimapMapRect = abs;
+                _minimapSide = geo.Side;
+                _minimapGeometryStrong = geo.Strong;
+                _enemyLastSeen.Clear();
+                _minimapEpoch++;
+                if (_minimapOverlay != null)
+                {
+                    if (_minimapOverlay.Bounds != abs) _minimapOverlay.Bounds = abs;
+                    UpdateMinimapMarkers();
+                }
+            }
+            else if (geo.Strong)
+            {
+                _minimapSide = geo.Side;
+                _minimapGeometryStrong = true;
+            }
+            if (calibrated > 0.15f) _minimapIconScale = Math.Max(0.3f, Math.Min(2.5f, calibrated));
         }
 
         private void HideMinimapOverlay()
@@ -163,6 +252,12 @@ namespace DotaAssistant
                 HideMinimapOverlay();
                 return;
             }
+            DateTime nowUtc = DateTime.UtcNow;
+            if (!_minimapGeometryBusy && (nowUtc - _minimapGeometryLastUtc).TotalSeconds >= GeometryRefreshSeconds)
+            {
+                try { StartMinimapGeometryCheck(st); } catch { _minimapGeometryBusy = false; }
+            }
+            if (_minimapMapRect.IsEmpty || _minimapMapRect.Width < 40 || _minimapMapRect.Height < 40) return;
             EnsureMinimapOverlay();
             UpdateMinimapMarkers();
             if (_minimapScanBusy) return;
@@ -193,7 +288,8 @@ namespace DotaAssistant
             _minimapScanLast = DateTime.Now;
             if (discovery) _minimapDiscoveryLastUtc = DateTime.UtcNow;
             int epoch = ++_minimapEpoch;
-            Rectangle rect = MinimapRect();
+            Rectangle rect = _minimapMapRect;
+            float iconScale = _minimapIconScale;
             List<int> scannedIds = new List<int>(scanIds);
             List<int> trackedIds = new List<int>(scanIds);
             bool disc = discovery;
@@ -208,7 +304,7 @@ namespace DotaAssistant
                     {
                         using (Graphics g = Graphics.FromImage(region))
                             g.CopyFromScreen(rect.Left, rect.Top, 0, 0, rect.Size, CopyPixelOperation.SourceCopy);
-                        float scale = rect.Width / 256f;
+                        float scale = iconScale;
                         if (disc)
                         {
                             List<int> exclude = new List<int>();
@@ -217,7 +313,7 @@ namespace DotaAssistant
                             Dictionary<int, MinimapDetection> conf = new Dictionary<int, MinimapDetection>();
                             foreach (KeyValuePair<int, MinimapDetection> kv in all)
                                 if (kv.Value != null && kv.Value.Score >= MinimapVision.MinScore) conf[kv.Key] = kv.Value;
-                            MinimapVision.AnalyzeArrows(region, conf.Values);
+                            MinimapVision.AnalyzeArrows(region, conf.Values, scale);
                             dets = conf;
                         }
                         else if (scannedIds.Count > 0)
@@ -237,8 +333,9 @@ namespace DotaAssistant
                             {
                                 ownCx = od.CenterX;
                                 ownCy = od.CenterY;
-                                MinimapVision.AnalyzeArrows(region, new MinimapDetection[] { od });
-                                ownContact = od.RedTouchesBox && od.RedComponent >= 14;
+                                MinimapVision.AnalyzeArrows(region, new MinimapDetection[] { od }, scale);
+                                int minContactRed = Math.Max(7, (int)Math.Round(14f * Math.Max(0.4f, scale)));
+                                ownContact = od.RedTouchesBox && od.RedComponent >= minContactRed;
                             }
                         }
                     }
@@ -293,7 +390,7 @@ namespace DotaAssistant
             // отдельная анонимная метка контакта не нужна.
             if (ownContact)
             {
-                float scale = Math.Max(0.5f, rect.Width / 256f);
+                float scale = Math.Max(0.5f, _minimapIconScale);
                 float maxDist = 36f * scale;
                 foreach (MinimapDetection ed in enemyDets.Values)
                 {
