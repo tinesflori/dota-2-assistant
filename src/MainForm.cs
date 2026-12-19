@@ -103,6 +103,7 @@ namespace DotaAssistant
         private string _sessionKey = "";
         private int _lastClockSeen = -9999;
         private int _buildHeroId = 0;
+        private int _buildLoadSeq = 0;
         private int _buildPosition = 0;
         private string _buildHeroName = "";
         private List<BuildItem> _buildItems = new List<BuildItem>();
@@ -112,11 +113,6 @@ namespace DotaAssistant
         private ComboBox cboPosition;
         private ComboBox cboBuildSource;
         private int _sourceChanging = 0;
-        private TextBox txtSkillBuild;
-        private TextBox txtCounterItems;
-        private Button btnSubAdvice;
-        private Button btnSubSkills;
-        private Button btnSubCounters;
         private Button btnCustomBuild;
         private int _posChanging = 0;
         private List<int> _enemyHeroIds = new List<int>();
@@ -905,7 +901,7 @@ namespace DotaAssistant
             tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             tr.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 176));
+            tr.RowStyles.Add(new RowStyle(SizeType.Absolute, 204));
             tr.BackColor = Color.White;
 
             lblBuildTitle = new Label();
@@ -947,70 +943,7 @@ namespace DotaAssistant
             txtBuildAdvice.BorderStyle = BorderStyle.None;
             txtBuildAdvice.BackColor = Color.White;
             txtBuildAdvice.Font = new Font("Segoe UI", 9.5f);
-            txtBuildAdvice.Text = "Здесь появится план покупок: что купить дальше, сколько не хватает золота и как твои тайминги соотносятся с ориентиром.";
-
-            txtSkillBuild = new TextBox();
-            txtSkillBuild.Multiline = true;
-            txtSkillBuild.ReadOnly = true;
-            txtSkillBuild.ScrollBars = ScrollBars.Vertical;
-            txtSkillBuild.Dock = DockStyle.Fill;
-            txtSkillBuild.BorderStyle = BorderStyle.None;
-            txtSkillBuild.BackColor = Color.White;
-            txtSkillBuild.Font = new Font("Segoe UI", 9.25f);
-            txtSkillBuild.Text = "Здесь появится скилл-билд по уровням и дерево талантов с популярностью выбора.";
-            txtSkillBuild.Visible = false;
-
-            txtCounterItems = new TextBox();
-            txtCounterItems.Multiline = true;
-            txtCounterItems.ReadOnly = true;
-            txtCounterItems.ScrollBars = ScrollBars.Vertical;
-            txtCounterItems.Dock = DockStyle.Fill;
-            txtCounterItems.BorderStyle = BorderStyle.None;
-            txtCounterItems.BackColor = Color.White;
-            txtCounterItems.Font = new Font("Segoe UI", 9.25f);
-            txtCounterItems.Text = "Здесь появятся контр- и ситуативные предметы против вражеских пиков (отдельная ветка билда и оверлея).";
-            txtCounterItems.Visible = false;
-
-            btnSubAdvice = MakeSmallButton("📋 План покупок");
-            btnSubAdvice.Margin = new Padding(0, 0, 4, 0);
-            btnSubAdvice.Font = new Font("Segoe UI", 8.25f);
-            btnSubAdvice.Click += delegate { ShowBuildSubTab(0); };
-            btnSubSkills = MakeSmallButton("✨ Скилл-билд и таланты");
-            btnSubSkills.Margin = new Padding(0, 0, 4, 0);
-            btnSubSkills.Font = new Font("Segoe UI", 8.25f);
-            btnSubSkills.Click += delegate { ShowBuildSubTab(1); };
-            btnSubCounters = MakeSmallButton("🛡 Контр-предметы");
-            btnSubCounters.Margin = new Padding(0, 0, 4, 0);
-            btnSubCounters.Font = new Font("Segoe UI", 8.25f);
-            btnSubCounters.Click += delegate { ShowBuildSubTab(2); };
-
-            FlowLayoutPanel flpSubTabs = new FlowLayoutPanel();
-            flpSubTabs.Dock = DockStyle.Fill;
-            flpSubTabs.WrapContents = false;
-            flpSubTabs.BackColor = Color.White;
-            flpSubTabs.Margin = new Padding(0);
-            flpSubTabs.Padding = new Padding(0, 0, 0, 2);
-            flpSubTabs.Controls.Add(btnSubAdvice);
-            flpSubTabs.Controls.Add(btnSubSkills);
-            flpSubTabs.Controls.Add(btnSubCounters);
-
-            Panel pnlSubBody = new Panel();
-            pnlSubBody.Dock = DockStyle.Fill;
-            pnlSubBody.BackColor = Color.White;
-            pnlSubBody.Controls.Add(txtSkillBuild);
-            pnlSubBody.Controls.Add(txtCounterItems);
-            pnlSubBody.Controls.Add(txtBuildAdvice);
-
-            TableLayoutPanel pnlBottom = new TableLayoutPanel();
-            pnlBottom.Dock = DockStyle.Fill;
-            pnlBottom.ColumnCount = 1;
-            pnlBottom.RowCount = 2;
-            pnlBottom.BackColor = Color.White;
-            pnlBottom.Margin = new Padding(0);
-            pnlBottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-            pnlBottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            pnlBottom.Controls.Add(flpSubTabs, 0, 0);
-            pnlBottom.Controls.Add(pnlSubBody, 0, 1);
+            txtBuildAdvice.Text = "Здесь появится план покупок: что купить дальше, сколько не хватает золота, скилл-билд и таланты, а также контр-предметы против врагов.";
 
             FlowLayoutPanel flpBuildTools = new FlowLayoutPanel();
             flpBuildTools.Dock = DockStyle.Fill;
@@ -1038,7 +971,7 @@ namespace DotaAssistant
             tr.Controls.Add(lblBuildHero, 0, 1);
             tr.Controls.Add(flpBuildTools, 0, 2);
             tr.Controls.Add(lvBuild, 0, 3);
-            tr.Controls.Add(pnlBottom, 0, 4);
+            tr.Controls.Add(txtBuildAdvice, 0, 4);
             pRightInner.Controls.Add(tr);
             pRight.Controls.Add(pRightInner);
             split.Panel2.Controls.Add(pRight);
@@ -2511,6 +2444,8 @@ namespace DotaAssistant
                 AppendPhaseLine(sb, "Поздняя игра", 3);
                 sb.AppendLine();
                 sb.AppendLine("Подключите связь с Dota 2 (GSI) и зайдите в матч — программа покажет твой инвентарь, фактические тайминги покупок и что покупать дальше. Тайминги — ориентир по цене предмета и фазе игры.");
+                AppendSkillBuildInfo(sb);
+                AppendCounterItemsInfo(sb);
                 txtBuildAdvice.Text = ToCrlf(sb.ToString());
                 lblFarmAdvice.Text = "Фарм: статистика появится, когда начнётся матч (нужна связь GSI).";
                 return;
@@ -2577,6 +2512,8 @@ namespace DotaAssistant
                     c++;
                 }
             }
+            AppendSkillBuildInfo(sb);
+            AppendCounterItemsInfo(sb);
             txtBuildAdvice.Text = ToCrlf(sb.ToString());
         }
 
@@ -2612,12 +2549,11 @@ namespace DotaAssistant
             _buildSourceUsed = "";
             _buildNote = "";
             lvBuild.Items.Clear();
-            txtBuildAdvice.Text = "";
-            if (txtSkillBuild != null) txtSkillBuild.Text = "⏳ Загружаю скилл-билд и таланты...";
-            if (txtCounterItems != null) txtCounterItems.Text = "⏳ Загружаю контр-предметы...";
+            txtBuildAdvice.Text = "⏳ Загружаю билд, скилл-билд и таланты...";
             int reqHero = heroId;
             int prefPos = _settings.PreferredPosition;
             string src = _settings.BuildSource ?? "opendota";
+            int seq = ++_buildLoadSeq;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string err = "";
@@ -2638,7 +2574,7 @@ namespace DotaAssistant
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        if (_buildHeroId != reqHero) return;
+                        if (_buildHeroId != reqHero || _buildLoadSeq != seq) return;
                         _buildItems = plan;
                         _buildPosition = resolvedPos;
                         _buildExtras = extras;
@@ -2657,7 +2593,8 @@ namespace DotaAssistant
                         }
                         else if (usedSrc == "dotabuff")
                         {
-                            lblBuildHero.Text = "Сборка Dotabuff (топ предметов за месяц, актуально для патча 7.42) · позиция: " + OpenDota.PositionName(resolvedPos) + " · старт-бай OpenDota · тайминги — ориентир" + (note.Length > 0 ? " · " + note : "");
+                            string extrasSrc = extras != null && !string.IsNullOrEmpty(extras.Source) ? extras.Source : "OpenDota";
+                            lblBuildHero.Text = "Сборка Dotabuff (топ предметов за месяц, патч 7.42) · позиция: " + OpenDota.PositionName(resolvedPos) + " · старт-бай OpenDota · прокачка: " + extrasSrc + " · тайминги — ориентир";
                         }
                         else
                         {
@@ -2668,8 +2605,6 @@ namespace DotaAssistant
                         GsiState st = LiveState();
                         UpdateBuildOwnership(st);
                         UpdateFarmAdvice(st);
-                        UpdateSkillBuildText();
-                        UpdateCounterItemsText();
                         UpdateAdviceContext(st);
                         if (_overlay != null && _overlay.Visible) TryUpdateOverlay(st);
                         if (_demo)
@@ -2712,28 +2647,16 @@ namespace DotaAssistant
             finally { _sourceChanging--; }
         }
 
-        private void ShowBuildSubTab(int idx)
+        /// <summary>Совместимость: перерисовывает единый текст плана (включая скилл-билд, таланты и контр-предметы).</summary>
+        private void UpdateSkillBuildText()
         {
-            if (txtBuildAdvice == null) return;
-            txtBuildAdvice.Visible = idx == 0;
-            if (txtSkillBuild != null) txtSkillBuild.Visible = idx == 1;
-            if (txtCounterItems != null) txtCounterItems.Visible = idx == 2;
-            if (idx == 1) UpdateSkillBuildText();
-            if (idx == 2) UpdateCounterItemsText();
-            StyleBuildSubButton(btnSubAdvice, idx == 0);
-            StyleBuildSubButton(btnSubSkills, idx == 1);
-            StyleBuildSubButton(btnSubCounters, idx == 2);
+            try { UpdateFarmAdvice(LiveState()); } catch { }
         }
 
-        private static void StyleBuildSubButton(Button b, bool selected)
+        /// <summary>Враги/покупки изменились — перерисовывает единый текст плана с контр-предметами.</summary>
+        private void UpdateCounterItemsText()
         {
-            if (b == null) return;
-            try
-            {
-                b.BackColor = selected ? UiTheme.Accent : Color.FromArgb(31, 41, 66);
-                b.ForeColor = Color.White;
-            }
-            catch { }
+            try { UpdateFarmAdvice(LiveState()); } catch { }
         }
 
         private static string FormatTalent(string name, TalentOption opt, bool withWin, bool picked)
@@ -2751,24 +2674,21 @@ namespace DotaAssistant
             return sb.ToString();
         }
 
-        private void UpdateSkillBuildText()
+        /// <summary>Дописывает в общий текст вкладки билда скилл-билд и дерево талантов (без отдельных под-вкладок).</summary>
+        private void AppendSkillBuildInfo(StringBuilder sb)
         {
-            if (txtSkillBuild == null) return;
             HeroBuildExtras ex = _buildExtras;
             string src = ex != null && !string.IsNullOrEmpty(ex.Source) ? ex.Source : (_buildSourceUsed == "dotabuff" ? "Dotabuff" : "OpenDota");
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("✨ Скилл-билд и дерево талантов · источник: " + src + " (патч 7.42)");
+            sb.AppendLine();
+            sb.AppendLine("━━━ ✨ Скилл-билд и таланты · " + src + " ━━━");
             if (ex == null || !ex.HasSkills)
             {
-                sb.AppendLine();
-                sb.AppendLine("Нет данных о прокачке способностей и талантах. Нажми «🔄 Обновить» или смени источник билда.");
+                sb.AppendLine("Нет данных о прокачке способностей и талантах — нажми «🔄 Обновить» или смени источник билда.");
                 if (ex != null && !string.IsNullOrEmpty(ex.Note)) sb.AppendLine(ex.Note);
-                txtSkillBuild.Text = ToCrlf(sb.ToString());
                 return;
             }
             if (ex.Steps != null && ex.Steps.Count > 0)
             {
-                sb.AppendLine();
                 sb.AppendLine("Прокачка по уровням (1–18):");
                 for (int i = 0; i < ex.Steps.Count; i++)
                 {
@@ -2785,7 +2705,6 @@ namespace DotaAssistant
             if (ex.Talents != null && ex.Talents.Count > 0)
             {
                 bool withWin = string.Equals(src, "Dotabuff", StringComparison.OrdinalIgnoreCase);
-                sb.AppendLine();
                 sb.AppendLine("Таланты (✔ — популярный выбор, % — частота выбора" + (withWin ? " и винрейт" : "") + "):");
                 foreach (TalentTier t in ex.Talents)
                 {
@@ -2808,22 +2727,18 @@ namespace DotaAssistant
                 }
                 if (picked.Count > 0) sb.AppendLine("  Рекомендуемый выбор: " + string.Join("; ", picked.ToArray()));
             }
-            if (!string.IsNullOrEmpty(ex.Note)) { sb.AppendLine(); sb.AppendLine("ℹ " + ex.Note); }
-            txtSkillBuild.Text = ToCrlf(sb.ToString());
-            try { txtSkillBuild.Select(0, 0); } catch { }
+            if (!string.IsNullOrEmpty(ex.Note)) sb.AppendLine("ℹ " + ex.Note);
         }
 
-        private void UpdateCounterItemsText()
+        /// <summary>Дописывает в общий текст вкладки билда контр-предметы против вражеских пиков (патч 7.42).</summary>
+        private void AppendCounterItemsInfo(StringBuilder sb)
         {
-            if (txtCounterItems == null) return;
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("🛡 Контр- и ситуативные предметы против врагов (патч 7.42)");
+            sb.AppendLine();
+            sb.AppendLine("━━━ 🛡 Контр-предметы против врагов (патч 7.42) ━━━");
             List<int> enemies = _enemyHeroIds != null ? new List<int>(_enemyHeroIds) : new List<int>();
             if (enemies.Count == 0)
             {
-                sb.AppendLine();
-                sb.AppendLine("Вражеские пики ещё не определены. Они появятся автоматически из драфта GSI или распознавания пиков по экрану; также врагов можно выбрать вручную в окне «КД врагов» (кнопка «Выбрать врагов вручную»).");
-                txtCounterItems.Text = ToCrlf(sb.ToString());
+                sb.AppendLine("Вражеские пики ещё не определены — они появятся из драфта GSI или авто-распознавания пиков по экрану; также врагов можно выбрать вручную в окне «КД врагов».");
                 return;
             }
             List<string> names = new List<string>();
@@ -2832,32 +2747,24 @@ namespace DotaAssistant
                 string n = OpenDota.HeroDisplayName(id);
                 if (!string.IsNullOrEmpty(n) && !names.Contains(n)) names.Add(n);
             }
-            sb.AppendLine("Враги: " + string.Join(", ", names.ToArray()));
+            sb.AppendLine("Враги: " + string.Join(", ", names.ToArray()) + " (уже купленное скрыто)");
             int pos = _buildPosition > 0 ? _buildPosition : _settings.PreferredPosition;
             HashSet<int> owned = CurrentOwnedSet(LiveState());
             List<CounterSuggestion> sug = null;
             try { sug = CounterItems.Suggest(enemies, pos, delegate(int id) { return IsItemOwnedEx(owned, id); }); }
             catch { sug = null; }
-            sb.AppendLine();
             if (sug == null || sug.Count == 0)
             {
                 sb.AppendLine("Подходящих контр-предметов не найдено (враги не распознаны по категориям или всё уже есть в инвентаре).");
+                return;
             }
-            else
+            int n2 = 1;
+            foreach (CounterSuggestion s in sug)
             {
-                sb.AppendLine("Рекомендации (по приоритету; уже купленное скрыто):");
-                int n = 1;
-                foreach (CounterSuggestion s in sug)
-                {
-                    if (n > 8) break;
-                    sb.AppendLine(n + ". " + s.ShortLine);
-                    n++;
-                }
-                sb.AppendLine();
-                sb.AppendLine("Это отдельная ситуативная ветка: в оверлее она показывается блоком «🛡 Контр-предметы против врагов» и не заменяет основной билд. Формулы предметов — из актуального кэша патча 7.42.");
+                if (n2 > 8) break;
+                sb.AppendLine(n2 + ". " + s.ShortLine);
+                n2++;
             }
-            txtCounterItems.Text = ToCrlf(sb.ToString());
-            try { txtCounterItems.Select(0, 0); } catch { }
         }
 
         private void OnPositionChanged()

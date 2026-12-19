@@ -1194,7 +1194,7 @@ namespace DotaAssistant
                 try { db = DotabuffSource.Load(heroId, hero, forceRefresh, out derr); } catch (Exception ex) { derr = ex.Message; }
                 if (db != null && db.HasItems)
                 {
-                    string perr;
+                    string perr = "";
                     List<BuildItem> plan = null;
                     try { plan = DotabuffSource.BuildPlan(heroId, resolvedPos, db, out perr); } catch (Exception ex) { perr = ex.Message; plan = null; }
                     if (plan != null && DotabuffSource.HasMainItems(plan))
@@ -1207,13 +1207,13 @@ namespace DotaAssistant
                             try { oe = OpenDotaExtrasSource.Get(heroId, hero, forceRefresh); } catch { }
                             if (oe != null && oe.HasSkills) res.Extras = oe;
                         }
-                        res.Note = derr.Length > 0 ? "Dotabuff: " + derr : "";
+                        res.Note = "";
                         return res;
                     }
-                    if (derr.Length == 0 && perr != null && perr.Length > 0) derr = perr;
+                    if (perr != null && perr.Length > 0) derr = derr.Length > 0 ? derr + "; " + perr : perr;
                 }
-                // Dotabuff недоступен → сборка OpenDota, но прокачку показываем из кэша/иврита Dotabuff, если есть
-                string oerr;
+                // Dotabuff недоступен → сборка OpenDota, но прокачку показываем из кэша/эфира Dotabuff, если есть
+                string oerr = "";
                 try { res.Items = OpenDota.BuildPlan(heroId, resolvedPos, out hero, out oerr); }
                 catch (Exception ex) { oerr = ex.Message; res.Items = new List<BuildItem>(); }
                 res.Source = "opendota";
@@ -1222,7 +1222,7 @@ namespace DotaAssistant
                 {
                     try { res.Extras = OpenDotaExtrasSource.Get(heroId, hero, forceRefresh); } catch { res.Extras = new HeroBuildExtras(); }
                 }
-                res.Note = "Dotabuff временно недоступен" + (derr.Length > 0 ? " (" + ShortError(derr) + ")" : "") + " — показана сборка OpenDota.";
+                res.Note = "Dotabuff временно недоступен" + (derr.Length > 0 ? " (" + ShortError(derr) + ")" : "") + " — показана сборка OpenDota";
                 if (res.Items.Count == 0 && oerr != null && oerr.Length > 0) error = oerr;
                 return res;
             }
