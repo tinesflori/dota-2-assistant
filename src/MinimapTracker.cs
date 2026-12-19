@@ -14,7 +14,7 @@ namespace DotaAssistant
 
         private const int ContactKey = -1;            // ключ метки «неизвестный враг вплотную/поверх нашей иконки»
         private const int ScanIntervalMs = 500;       // таймер мини-карты тикает каждые 300 мс — фактически сканируем раз в ~600 мс
-        private const int DiscoveryIntervalMs = 8000; // как часто пересканировать ВСЕХ героев, пока враги не найдены (тяжёлый проход)
+        private const int DiscoveryIntervalMs = 15000; // как часто пересканировать ВСЕХ героев, пока враги не найдены (тяжёлый проход)
         private const double GeometryRefreshSeconds = 1.5;      // пока геометрия мини-карты ещё не найдена/не стабильна
         private const double GeometryStableRefreshSeconds = 5.0; // когда уже найдена — перепроверяем реже (меньше полных скриншотов)
 

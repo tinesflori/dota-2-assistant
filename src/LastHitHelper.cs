@@ -39,7 +39,7 @@ namespace DotaAssistant
             try
             {
                 _lastHitTimer = new System.Windows.Forms.Timer();
-                _lastHitTimer.Interval = 160; // ~6 проверок в секунду
+                _lastHitTimer.Interval = 200; // 5 проверок в секунду (легче для CPU, достаточно для ластхита)
                 _lastHitTimer.Tick += delegate { try { LastHitTick(); } catch { } };
                 _lastHitTimer.Start();
             }
