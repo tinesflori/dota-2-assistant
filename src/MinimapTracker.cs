@@ -323,38 +323,55 @@ namespace DotaAssistant
                         using (Graphics g = Graphics.FromImage(region))
                             g.CopyFromScreen(rect.Left, rect.Top, 0, 0, rect.Size, CopyPixelOperation.SourceCopy);
                         float scale = iconScale;
+                        MinimapDetection ownOd = null;
                         if (disc)
                         {
-                            List<int> exclude = new List<int>();
-                            if (ownHero > 0) exclude.Add(ownHero);
-                            Dictionary<int, MinimapDetection> all = MinimapVision.DetectAllHeroes(region, scale, exclude);
+                            // Все герои включены (включая своего): свой герой нужен для контакта, но в враги не попадает.
+                            Dictionary<int, MinimapDetection> all = MinimapVision.DetectAllHeroes(region, scale, null);
+                            if (ownHero > 0) all.TryGetValue(ownHero, out ownOd);
+                            if (ownOd != null && ownOd.Score < 0.45) ownOd = null;
                             Dictionary<int, MinimapDetection> conf = new Dictionary<int, MinimapDetection>();
                             foreach (KeyValuePair<int, MinimapDetection> kv in all)
+                            {
+                                if (kv.Key == ownHero) continue;
                                 if (kv.Value != null && kv.Value.Score >= MinimapVision.MinScore) conf[kv.Key] = kv.Value;
-                            MinimapVision.AnalyzeArrows(region, conf.Values, scale);
+                            }
+                            // Стрелки анализируем одним проходом сразу для найденных врагов и своего героя.
+                            List<MinimapDetection> toAnalyze = new List<MinimapDetection>(conf.Values);
+                            if (canContact && ownOd != null) toAnalyze.Add(ownOd);
+                            if (toAnalyze.Count > 0) MinimapVision.AnalyzeArrows(region, toAnalyze, scale);
                             dets = conf;
                         }
-                        else if (scannedIds.Count > 0)
+                        else
                         {
-                            dets = MinimapVision.Detect(region, scannedIds, scale);
+                            // Быстрый двухэтапный проход по известным врагам + своему герою (вместо полного DetectAll).
+                            List<int> fastIds = new List<int>(scannedIds);
+                            if (canContact && ownHero > 0 && !fastIds.Contains(ownHero)) fastIds.Add(ownHero);
+                            Dictionary<int, MinimapDetection> fast = fastIds.Count > 0
+                                ? MinimapVision.DetectFast(region, fastIds, scale)
+                                : new Dictionary<int, MinimapDetection>();
+                            dets = new Dictionary<int, MinimapDetection>();
+                            foreach (KeyValuePair<int, MinimapDetection> kv in fast)
+                            {
+                                if (kv.Key == ownHero) continue;
+                                if (kv.Value != null && kv.Value.Score >= MinimapVision.MinScore) dets[kv.Key] = kv.Value;
+                            }
+                            if (canContact && ownHero > 0)
+                            {
+                                MinimapDetection od;
+                                if (fast.TryGetValue(ownHero, out od) && od != null && od.Score >= 0.45) ownOd = od;
+                            }
                         }
 
                         // Свой герой: если его иконка на мини-карте обведена ещё и красной стрелкой вплотную
                         // (враг стоит вплотную/поверх — его собственная иконка перекрыта нашей), запоминаем контакт.
-                        if (canContact)
+                        if (canContact && ownOd != null)
                         {
-                            List<int> ownList = new List<int>();
-                            ownList.Add(ownHero);
-                            Dictionary<int, MinimapDetection> ownAll = MinimapVision.DetectAll(region, ownList, scale);
-                            MinimapDetection od;
-                            if (ownAll.TryGetValue(ownHero, out od) && od != null && od.Score >= 0.45)
-                            {
-                                ownCx = od.CenterX;
-                                ownCy = od.CenterY;
-                                MinimapVision.AnalyzeArrows(region, new MinimapDetection[] { od }, scale);
-                                int minContactRed = Math.Max(7, (int)Math.Round(14f * Math.Max(0.4f, scale)));
-                                ownContact = od.RedTouchesBox && od.RedComponent >= minContactRed;
-                            }
+                            if (!disc) MinimapVision.AnalyzeArrows(region, new MinimapDetection[] { ownOd }, scale);
+                            ownCx = ownOd.CenterX;
+                            ownCy = ownOd.CenterY;
+                            int minContactRed = Math.Max(7, (int)Math.Round(14f * Math.Max(0.4f, scale)));
+                            ownContact = ownOd.RedTouchesBox && ownOd.RedComponent >= minContactRed;
                         }
                     }
                 }

@@ -46,6 +46,10 @@ namespace DotaAssistant
         // Минимальный интервал фонового OCR-мониторинга: даже если в настройках стоит меньше,
         // чаще 6 секунд экран не сканируется (защита от непрерывной нагрузки на ПК).
         private const int MinAutoCheckSeconds = 6;
+        // Отпечаток последнего успешно распознанного экрана (авто-режим): если картинка не изменилась,
+        // повторный запуск Tesseract не нужен.
+        private long _lastAutoFp = 0;
+        private int _lastAutoFpValid = 0;
         private byte[] _lastJpeg = null;
         private DateTime _lastShotTime = DateTime.MinValue;
         private string _lastOcrText = "";
@@ -1481,18 +1485,25 @@ namespace DotaAssistant
         {
             Bitmap bmp = null;
             byte[] jpeg = null;
-            byte[] png = null;
             OcrResult ocr = null;
             string error = null;
             double capSec = 0;
             List<RuleMatch> matches = null;
+            ulong fingerprint = 0;
+            bool unchanged = false;
             try
             {
                 try
                 {
                     Stopwatch sw = Stopwatch.StartNew();
                     bmp = ScreenCapture.CaptureAll();
-                    png = ScreenCapture.ToPng(bmp);
+                    if (!manual)
+                    {
+                        fingerprint = ScreenCapture.Fingerprint(bmp);
+                        long last = Interlocked.Read(ref _lastAutoFp);
+                        if (Thread.VolatileRead(ref _lastAutoFpValid) != 0 && unchecked((long)fingerprint) == last)
+                            unchanged = true;
+                    }
                     sw.Stop();
                     capSec = sw.Elapsed.TotalSeconds;
                 }
@@ -1501,11 +1512,12 @@ namespace DotaAssistant
                     error = "Не удалось сделать скриншот: " + ex.Message;
                 }
 
-                if (error == null)
+                if (error == null && !unchanged)
                 {
                     try
                     {
-                        ocr = OcrService.Recognize(png, "rus+eng", !manual);
+                        // BMP-файл напрямую из Bitmap: без дорогого PNG-сжатия полного экрана на каждой проверке.
+                        ocr = OcrService.Recognize(bmp, "rus+eng", !manual);
                         if (ocr.Error.Length > 0) error = "Ошибка OCR: " + ocr.Error;
                         else matches = _rules.Match(ocr.Text);
                     }
@@ -1517,7 +1529,7 @@ namespace DotaAssistant
 
                 // JPEG для сохранения найденной ошибки делаем только когда проблема реально найдена,
                 // а не на каждой плановой проверке (экономит заметную часть CPU).
-                if (error == null && matches != null && matches.Count > 0 && bmp != null)
+                if (error == null && !unchanged && matches != null && matches.Count > 0 && bmp != null)
                 {
                     try { jpeg = ScreenCapture.ToJpeg(bmp, 1600, 80); } catch { }
                 }
@@ -1529,7 +1541,10 @@ namespace DotaAssistant
 
             try
             {
-                BeginInvoke((MethodInvoker)delegate { HandleCheckResult(manual, jpeg, ocr, matches, error, capSec); });
+                if (unchanged)
+                    BeginInvoke((MethodInvoker)delegate { HandleUnchangedCheck(); });
+                else
+                    BeginInvoke((MethodInvoker)delegate { HandleCheckResult(manual, jpeg, ocr, matches, error, capSec, fingerprint); });
             }
             catch
             {
@@ -1537,10 +1552,31 @@ namespace DotaAssistant
             }
         }
 
-        private void HandleCheckResult(bool manual, byte[] jpeg, OcrResult ocr, List<RuleMatch> matches, string error, double capSec)
+        /// <summary>Автопроверка пропустила OCR: экран пиксельно совпал с прошлым успешным распознаванием.</summary>
+        private void HandleUnchangedCheck()
         {
             _busy = false;
-            if (!manual) _lastAutoCheckDoneAt = DateTime.Now;
+            _lastAutoCheckDoneAt = DateTime.Now;
+            btnCheck.Enabled = true;
+            SetStatus("✅ Экран без изменений", "OCR пропущен: изображение совпадает с прошлой проверкой");
+        }
+
+        private void HandleCheckResult(bool manual, byte[] jpeg, OcrResult ocr, List<RuleMatch> matches, string error, double capSec, ulong fingerprint)
+        {
+            _busy = false;
+            if (!manual)
+            {
+                _lastAutoCheckDoneAt = DateTime.Now;
+                if (error == null)
+                {
+                    Interlocked.Exchange(ref _lastAutoFp, unchecked((long)fingerprint));
+                    Thread.VolatileWrite(ref _lastAutoFpValid, 1);
+                }
+                else
+                {
+                    Thread.VolatileWrite(ref _lastAutoFpValid, 0);
+                }
+            }
             btnCheck.Enabled = true;
             string timeStr = DateTime.Now.ToString("HH:mm:ss");
             if (error != null && error.Length > 0)
@@ -2208,7 +2244,7 @@ namespace DotaAssistant
         {
             GsiState st = LiveState();
             try { DraftScreenTick(st); } catch { }
-            try { MinimapTrackTick(st); } catch { }
+            // Мини-карта обновляется своим таймером 300 мс; дублировать её здесь каждый секундный тик не нужно.
             try { UpdateCooldownPanel(st); } catch { }
             try { EnemyScanTick(st); } catch { }
             if (st == null)
@@ -3777,8 +3813,9 @@ namespace DotaAssistant
                     _settings.Save();
                     if (_monitoring)
                     {
-                        _timer.Interval = Math.Max(2, _settings.IntervalSeconds) * 1000;
-                        SetStatus("● Мониторинг включён", string.Format("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу", _settings.IntervalSeconds));
+                        int sec = EffectiveCheckSeconds();
+                        _timer.Interval = sec * 1000;
+                        SetStatus("● Мониторинг включён", string.Format("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу", sec));
                     }
                     SetFoot("Настройки сохранены");
                     CheckAiAsync(false);

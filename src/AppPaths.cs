@@ -114,9 +114,23 @@ namespace DotaAssistant
             list.Add(path);
         }
 
+        private static readonly object _dotaRunLock = new object();
+        private static DateTime _dotaRunCheckedUtc = DateTime.MinValue;
+        private static bool _dotaRunValue = false;
+
         public static bool IsDotaRunning()
         {
-            try { return Process.GetProcessesByName("dota2").Length > 0; } catch { return false; }
+            lock (_dotaRunLock)
+            {
+                DateTime now = DateTime.UtcNow;
+                if (_dotaRunCheckedUtc != DateTime.MinValue && (now - _dotaRunCheckedUtc).TotalMilliseconds < 1000)
+                    return _dotaRunValue;
+                bool v = false;
+                try { v = Process.GetProcessesByName("dota2").Length > 0; } catch { v = false; }
+                _dotaRunValue = v;
+                _dotaRunCheckedUtc = now;
+                return v;
+            }
         }
 
         public static string GetDotaPath()

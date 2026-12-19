@@ -431,13 +431,37 @@ namespace DotaAssistant
         public static Dictionary<int, MinimapDetection> DetectAllHeroes(Bitmap minimap, float scale, List<int> excludeIds)
         {
             Dictionary<int, MinimapDetection> res = new Dictionary<int, MinimapDetection>();
-            if (minimap == null) return res;
+            if (minimap == null || !MinimapAssets.IsReady) return res;
             if (scale <= 0.1f) scale = 1f;
-            if (!MinimapAssets.IsReady) return res;
             List<int> ids = MinimapAssets.GetHeroIds();
             if (excludeIds != null && excludeIds.Count > 0)
                 foreach (int ex in excludeIds) ids.Remove(ex);
             if (ids.Count == 0) return res;
+            return DetectCoarseRefine(minimap, ids, scale);
+        }
+
+        /// <summary>
+        /// Быстрый проход для небольшого списка героев (враги из драфта + свой герой): та же двухэтапная
+        /// схема «полуразмерный грубый поиск → полноразмерное уточнение», что и DetectAllHeroes, но без
+        /// сканирования всех 121 героя. В разы дешевле полного DetectAll на каждом тике мини-карты.
+        /// </summary>
+        public static Dictionary<int, MinimapDetection> DetectFast(Bitmap minimap, List<int> heroIds, float scale)
+        {
+            Dictionary<int, MinimapDetection> res = new Dictionary<int, MinimapDetection>();
+            if (minimap == null || heroIds == null || heroIds.Count == 0 || !MinimapAssets.IsReady) return res;
+            if (scale <= 0.1f) scale = 1f;
+            List<int> ids = new List<int>();
+            HashSet<int> seen = new HashSet<int>();
+            foreach (int id in heroIds) if (id > 0 && seen.Add(id)) ids.Add(id);
+            if (ids.Count == 0) return res;
+            return DetectCoarseRefine(minimap, ids, scale);
+        }
+
+        private static Dictionary<int, MinimapDetection> DetectCoarseRefine(Bitmap minimap, List<int> ids, float scale)
+        {
+            Dictionary<int, MinimapDetection> res = new Dictionary<int, MinimapDetection>();
+            if (minimap == null || ids == null || ids.Count == 0 || !MinimapAssets.IsReady) return res;
+            if (scale <= 0.1f) scale = 1f;
             int W, H; byte[] R, G, B;
             LoadRgb(minimap, out W, out H, out R, out G, out B);
             int W2, H2;

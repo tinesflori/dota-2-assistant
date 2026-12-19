@@ -58,6 +58,7 @@ namespace DotaAssistant
         }
 
         private List<Marker> _markers = new List<Marker>();
+        private int _lastKeepOnTopTick = 0;
 
         public MinimapOverlayForm()
         {
@@ -86,7 +87,10 @@ namespace DotaAssistant
 
         public void SetMarkers(List<Marker> markers)
         {
+            bool had = _markers != null && _markers.Count > 0;
             _markers = markers ?? new List<Marker>();
+            // Когда меток не было и нет — не перерисовываем прозрачный layered-bitmap каждый тик.
+            if (!had && _markers.Count == 0) return;
             RenderLayered();
         }
 
@@ -252,6 +256,10 @@ namespace DotaAssistant
         {
             try
             {
+                // Не вызываем SetWindowPos несколько раз в секунду: достаточно проверять раз в секунду.
+                int now = Environment.TickCount;
+                if (unchecked(now - _lastKeepOnTopTick) < 1000) return;
+                _lastKeepOnTopTick = now;
                 if (IsHandleCreated) SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
             }
             catch { }

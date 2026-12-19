@@ -15,6 +15,7 @@ namespace DotaAssistant
         private static readonly object _lock = new object();
         private static readonly HashSet<string> _downloading = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> _failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static string CacheDir { get { return Path.Combine(AppPaths.CacheDir, "items_img"); } }
 
@@ -70,12 +71,17 @@ namespace DotaAssistant
         public static void EnsureAsync(string key, Action<string> onReady)
         {
             if (string.IsNullOrEmpty(key)) return;
-            try { Directory.CreateDirectory(CacheDir); } catch { }
+            lock (_lock) { if (_present.Contains(key)) return; }
             string path = PathFor(key);
-            if (File.Exists(path) && new FileInfo(path).Length > 200) return;
+            if (File.Exists(path) && new FileInfo(path).Length > 200)
+            {
+                lock (_lock) { _present.Add(key); }
+                return;
+            }
+            try { Directory.CreateDirectory(CacheDir); } catch { }
             lock (_lock)
             {
-                if (_failed.Contains(key) || _downloading.Contains(key)) return;
+                if (_present.Contains(key) || _failed.Contains(key) || _downloading.Contains(key)) return;
                 _downloading.Add(key);
             }
             ItemInfo info = null;
@@ -115,14 +121,14 @@ namespace DotaAssistant
                     catch { }
                     if (!downloaded) Thread.Sleep(attempt == 0 ? 1200 : 2500);
                 }
-                lock (_lock) { _downloading.Remove(key); }
                 bool ok = false;
                 try { ok = File.Exists(path) && new FileInfo(path).Length > 200; } catch { }
                 if (!ok)
                 {
-                    lock (_lock) { _failed.Add(key); }
+                    lock (_lock) { _downloading.Remove(key); _failed.Add(key); }
                     return;
                 }
+                lock (_lock) { _downloading.Remove(key); _present.Add(key); }
                 if (onReady != null) { try { onReady(key); } catch { } }
             });
         }

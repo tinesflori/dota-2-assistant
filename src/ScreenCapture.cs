@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace DotaAssistant
@@ -27,6 +28,44 @@ namespace DotaAssistant
                 throw;
             }
             return bmp;
+        }
+
+        /// <summary>
+        /// Быстрый «отпечаток» картинки для пропуска повторного OCR, когда экран не изменился:
+        /// выборка 64×36 точек по сетке (≈2300 чтений), без копирования всего изображения.
+        /// </summary>
+        public static ulong Fingerprint(Bitmap src)
+        {
+            if (src == null) return 0;
+            const int gx = 64, gy = 36;
+            int W = src.Width, H = src.Height;
+            if (W <= 0 || H <= 0) return 0;
+            BitmapData bd = null;
+            try
+            {
+                bd = src.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                int stride = bd.Stride;
+                long scan0 = bd.Scan0.ToInt64();
+                ulong hash = 14695981039346656037UL;
+                for (int j = 0; j < gy; j++)
+                {
+                    int y = j == 0 ? 0 : (j == gy - 1 ? H - 1 : (int)((long)j * (H - 1) / (gy - 1)));
+                    long row = scan0 + (long)y * stride;
+                    for (int i = 0; i < gx; i++)
+                    {
+                        int x = i == 0 ? 0 : (i == gx - 1 ? W - 1 : (int)((long)i * (W - 1) / (gx - 1)));
+                        int p = x * 3;
+                        int b = Marshal.ReadByte(new IntPtr(row + p));
+                        int g = Marshal.ReadByte(new IntPtr(row + p + 1));
+                        int r = Marshal.ReadByte(new IntPtr(row + p + 2));
+                        hash ^= (ulong)((r << 16) | (g << 8) | b);
+                        hash *= 1099511628211UL;
+                    }
+                }
+                return hash;
+            }
+            catch { return 0; }
+            finally { if (bd != null) { try { src.UnlockBits(bd); } catch { } } }
         }
 
         public static byte[] ToPng(Bitmap src)

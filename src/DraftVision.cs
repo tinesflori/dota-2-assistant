@@ -204,16 +204,25 @@ namespace DotaAssistant
         /// <summary>Один кадр: читает 5+5 слотов верхней панели (без голосования).</summary>
         public static DraftVisionFrame ReadFrame(Bitmap screen)
         {
+            if (screen == null) return new DraftVisionFrame();
+            return ReadFrame(screen, screen.Width, screen.Height);
+        }
+
+        /// <summary>
+        /// Кадр из верхней полосы экрана: координаты слотов считаются по полному экрану (fullWidth×fullHeight),
+        /// а картинка surface может быть только верхней полосой — это в разы дешевле полноэкранного скриншота.
+        /// </summary>
+        public static DraftVisionFrame ReadFrame(Bitmap surface, int fullWidth, int fullHeight)
+        {
             DraftVisionFrame frame = new DraftVisionFrame();
-            if (screen == null) return frame;
-            int W = screen.Width, H = screen.Height;
+            if (surface == null || fullWidth <= 0 || fullHeight <= 0) return frame;
             for (int team = 0; team < 2; team++)
             {
                 bool left = team == 0;
                 for (int i = 0; i < 5; i++)
                 {
-                    Rectangle box = SlotBox(W, H, left, i);
-                    float[] v = DescriptorFromBitmap(screen, box);
+                    Rectangle box = SlotBox(fullWidth, fullHeight, left, i);
+                    float[] v = DescriptorFromBitmap(surface, box);
                     if (v == null) continue;
                     double score, margin;
                     int id = IdentifyCrop(v, out score, out margin);

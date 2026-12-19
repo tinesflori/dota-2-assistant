@@ -69,6 +69,10 @@ namespace DotaAssistant
         private Button btnDone;
         private Label lblDragHint;
         private Image _nextImg = null;
+        private string _nextIconKey = null;
+        private string _cTitle = null, _cEvent = null, _cStats = null, _cNext = null, _cComponents = null, _cTips = null, _cAi = null, _cScreenAi = null;
+        private Color _cAccent = Color.Empty;
+        private string _lastCountersTitle = null, _lastCountersText = null;
 
         private readonly List<Control> _fontControls = new List<Control>();
         private readonly List<float> _fontSizes = new List<float>();
@@ -371,11 +375,16 @@ namespace DotaAssistant
         /// </summary>
         public void SetCounters(string title, string text)
         {
-            bool has = !string.IsNullOrEmpty(text);
+            string t = title ?? "";
+            string x = text ?? "";
+            bool has = !string.IsNullOrEmpty(x);
             bool changed = has != _hasCounters;
+            if (!changed && _lastCountersTitle == t && _lastCountersText == x) return;
+            _lastCountersTitle = t;
+            _lastCountersText = x;
             _hasCounters = has;
-            lblCountersTitle.Text = title ?? "";
-            lblCounters.Text = text ?? "";
+            lblCountersTitle.Text = t;
+            lblCounters.Text = x;
             if (changed) LayoutRows();
             else
             {
@@ -469,14 +478,27 @@ namespace DotaAssistant
 
         public void SetContent(string title, string eventText, string stats, string next, string components, string tips, Color accent, string aiText, string screenAiText)
         {
-            lblTitle.Text = title ?? "";
-            lblEvent.Text = eventText ?? "";
-            lblStats.Text = stats ?? "";
-            lblNext.Text = next ?? "";
-            lblComponents.Text = components ?? "";
-            lblTips.Text = tips ?? "";
-            lblAi.Text = !string.IsNullOrEmpty(aiText) ? aiText : "Пока нет совета ИИ. Нажми Ctrl+Shift+A во время игры — ИИ подскажет, что делать прямо сейчас.";
-            lblScreenAi.Text = !string.IsNullOrEmpty(screenAiText) ? screenAiText : "Нажми Ctrl+Shift+Q — ИИ посмотрит на экран игры и подскажет, что происходит и что делать.";
+            string t = title ?? "";
+            string ev = eventText ?? "";
+            string st = stats ?? "";
+            string nx = next ?? "";
+            string co = components ?? "";
+            string tp = tips ?? "";
+            string ai = !string.IsNullOrEmpty(aiText) ? aiText : "Пока нет совета ИИ. Нажми Ctrl+Shift+A во время игры — ИИ подскажет, что делать прямо сейчас.";
+            string scr = !string.IsNullOrEmpty(screenAiText) ? screenAiText : "Нажми Ctrl+Shift+Q — ИИ посмотрит на экран игры и подскажет, что происходит и что делать.";
+            // UpdateOverlayContent вызывается раз в секунду: не трогаем 9 меток и не перерисовываем оверлей, если текст тот же.
+            if (_cTitle == t && _cEvent == ev && _cStats == st && _cNext == nx && _cComponents == co &&
+                _cTips == tp && _cAi == ai && _cScreenAi == scr && _cAccent == accent) return;
+            _cTitle = t; _cEvent = ev; _cStats = st; _cNext = nx; _cComponents = co;
+            _cTips = tp; _cAi = ai; _cScreenAi = scr; _cAccent = accent;
+            lblTitle.Text = t;
+            lblEvent.Text = ev;
+            lblStats.Text = st;
+            lblNext.Text = nx;
+            lblComponents.Text = co;
+            lblTips.Text = tp;
+            lblAi.Text = ai;
+            lblScreenAi.Text = scr;
             pnlAccent.BackColor = accent;
         }
 
@@ -505,7 +527,11 @@ namespace DotaAssistant
         {
             try
             {
+                key = key ?? "";
+                // Та же иконка уже загружена — не читаем PNG с диска на каждом тике обновления оверлея.
+                if (key == _nextIconKey && (key.Length == 0 || _nextImg != null)) return;
                 Image img = string.IsNullOrEmpty(key) ? null : ItemImages.GetCached(key);
+                _nextIconKey = key;
                 if (_nextImg != null)
                 {
                     picNext.Image = null;

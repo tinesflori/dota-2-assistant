@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -94,11 +96,37 @@ namespace DotaAssistant
         }
 
         /// <summary>
-        /// Распознать PNG. fast=true — щадящий автоматический режим: меньше дополнительных проходов Tesseract,
+        /// Распознать PNG-байты. fast=true — щадящий автоматический режим: меньше дополнительных проходов Tesseract,
         /// чтобы частая фоновая проверка не загружала ПК (ручная проверка по-прежнему пробует все режимы).
         /// Все вызовы выполняются строго по одному: одновременно работает только один tesseract.exe.
         /// </summary>
         public static OcrResult Recognize(byte[] pngBytes, string lang, bool fast)
+        {
+            return RecognizeCore(lang, fast, ".png", delegate(string path)
+            {
+                File.WriteAllBytes(path, pngBytes);
+            });
+        }
+
+        /// <summary>
+        /// Распознать уже готовый Bitmap напрямую (без промежуточного PNG-сжатия): сохраняем быстрый BMP
+        /// во временный файл — это заметно дешевле по CPU, чем кодировать полноэкранный PNG на каждой проверке.
+        /// </summary>
+        public static OcrResult Recognize(Bitmap bmp, string lang, bool fast)
+        {
+            if (bmp == null)
+            {
+                OcrResult empty = new OcrResult();
+                empty.Error = "Нет изображения для OCR";
+                return empty;
+            }
+            return RecognizeCore(lang, fast, ".bmp", delegate(string path)
+            {
+                bmp.Save(path, ImageFormat.Bmp);
+            });
+        }
+
+        private static OcrResult RecognizeCore(string lang, bool fast, string imageExt, Action<string> writeImage)
         {
             OcrResult res = new OcrResult();
             Stopwatch sw = Stopwatch.StartNew();
@@ -113,15 +141,15 @@ namespace DotaAssistant
                     return res;
                 }
                 string tmpBase = Path.Combine(Path.GetTempPath(), "dotaassistant_" + Guid.NewGuid().ToString("N"));
-                string tmpPng = tmpBase + ".png";
+                string tmpImg = tmpBase + imageExt;
                 try
                 {
-                    File.WriteAllBytes(tmpPng, pngBytes);
+                    writeImage(tmpImg);
 
                     bool fatal; string fatalMsg;
                     // 1) обычный режим: страница целиком
                     Stopwatch firstSw = Stopwatch.StartNew();
-                    string best = RunTesseract(tmpPng, lang, 3, tmpBase, out fatal, out fatalMsg);
+                    string best = RunTesseract(tmpImg, lang, 3, tmpBase, out fatal, out fatalMsg);
                     firstSw.Stop();
                     if (fatal)
                     {
@@ -136,13 +164,13 @@ namespace DotaAssistant
                         bool allowFallback = !fast || firstSw.ElapsedMilliseconds < AutoFallbackBudgetMs;
                         if (allowFallback)
                         {
-                            string sparse = RunTesseract(tmpPng, lang, 11, tmpBase, out fatal, out fatalMsg);
+                            string sparse = RunTesseract(tmpImg, lang, 11, tmpBase, out fatal, out fatalMsg);
                             if (fatal) { res.Error = fatalMsg; return res; }
                             if (Score(sparse) > Score(best)) best = sparse;
 
                             if (!fast && LettersInLongWords(best) < 6)
                             {
-                                string block = RunTesseract(tmpPng, lang, 6, tmpBase, out fatal, out fatalMsg);
+                                string block = RunTesseract(tmpImg, lang, 6, tmpBase, out fatal, out fatalMsg);
                                 if (fatal) { res.Error = fatalMsg; return res; }
                                 if (Score(block) > Score(best)) best = block;
                             }
@@ -156,7 +184,7 @@ namespace DotaAssistant
                 }
                 finally
                 {
-                    try { File.Delete(tmpPng); } catch { }
+                    try { File.Delete(tmpImg); } catch { }
                     try { File.Delete(tmpBase + "_out.txt"); } catch { }
                 }
             }

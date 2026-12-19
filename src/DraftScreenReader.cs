@@ -63,11 +63,15 @@ namespace DotaAssistant
                 try
                 {
                     Rectangle scr = Screen.PrimaryScreen.Bounds;
-                    using (Bitmap bmp = new Bitmap(scr.Width, scr.Height, PixelFormat.Format24bppRgb))
+                    // Верхняя панель героев занимает только первые ~7% высоты экрана — снимаем полосу 10%,
+                    // а не весь экран (в 10 раз меньше пикселей и памяти на каждом кадре драфта).
+                    int stripH = Math.Max(80, (int)Math.Ceiling(scr.Height * 0.10));
+                    if (stripH > scr.Height) stripH = scr.Height;
+                    using (Bitmap bmp = new Bitmap(scr.Width, stripH, PixelFormat.Format24bppRgb))
                     {
                         using (Graphics g = Graphics.FromImage(bmp))
-                            g.CopyFromScreen(scr.Left, scr.Top, 0, 0, scr.Size, CopyPixelOperation.SourceCopy);
-                        frame = DraftVision.ReadFrame(bmp);
+                            g.CopyFromScreen(scr.Left, scr.Top, 0, 0, new Size(scr.Width, stripH), CopyPixelOperation.SourceCopy);
+                        frame = DraftVision.ReadFrame(bmp, scr.Width, scr.Height);
                     }
                 }
                 catch { frame = null; }
