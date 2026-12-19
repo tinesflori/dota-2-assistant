@@ -36,8 +36,10 @@ namespace DotaAssistant
         private LastHitParticleOverlay _lastHitParticles = null;
         private ToolStripMenuItem _trayLastHitItem = null;
         private bool _lastHitBusy = false;
+        private bool _lastHitOcrBusy = false;
         private bool _lastHitActive = false;
         private bool _lastHitBarsWereVisible = false;
+        private DateTime _lastHitNextScanAt = DateTime.MinValue;
         private int _lastHitEpoch = 0;
         private int _lastHitDamage = 0;
         private string _lastHitDamageSig = "";
@@ -48,7 +50,6 @@ namespace DotaAssistant
         private Rectangle _lastHitScreenRect = Rectangle.Empty;
         private GsiState _lastHitSigState = null;
         private string _lastHitCurrentSig = "";
-        private DateTime _lastHitNextIdleScanAt = DateTime.MinValue;
         private byte[] _lastHitScanBuffer = null;
         private readonly List<LastHitTrack> _lastHitTracks = new List<LastHitTrack>();
         private readonly List<LastHitPendingKill> _lastHitPendingKills = new List<LastHitPendingKill>();
@@ -64,7 +65,9 @@ namespace DotaAssistant
             try
             {
                 _lastHitTimer = new System.Windows.Forms.Timer();
-                _lastHitTimer.Interval = 200; // 5 проверок в секунду (легче для CPU, достаточно для ластхита)
+                // Частый тик UI: сканирование полосок адаптивное — ~10 раз/с, пока крипы в кадре,
+                // и ~3–4 раза/с в ожидании; OCR урона вынесен в отдельный поток и не задерживает звёзды.
+                _lastHitTimer.Interval = 30;
                 _lastHitTimer.Tick += delegate { try { LastHitTick(); } catch { } };
                 _lastHitTimer.Start();
             }
@@ -186,6 +189,8 @@ namespace DotaAssistant
                 {
                     _lastHitActive = false;
                     _lastHitEpoch++;
+                    _lastHitBarsWereVisible = false;
+                    _lastHitNextScanAt = DateTime.MinValue;
                     ClearLastHitTracks();
                     HideLastHitStars();
                 }
@@ -200,7 +205,6 @@ namespace DotaAssistant
                 _lastHitSigState = st;
                 _lastHitCurrentSig = BuildLastHitDamageSignature(st);
             }
-            if (_lastHitBusy) return;
             if (SystemGuard.AutoPaused("помощник ластхита"))
             {
                 HideLastHitStars();
@@ -208,12 +212,14 @@ namespace DotaAssistant
             }
 
             DateTime now = DateTime.Now;
-            if (!_lastHitBarsWereVisible && now < _lastHitNextIdleScanAt) return;
-            bool periodicDue = now >= _lastHitNextReadAt;
-            bool needRead = (_lastHitCurrentSig != _lastHitDamageSig) ||
-                            (periodicDue && (_lastHitDamage <= 0 || (now - _lastHitDamageAt).TotalSeconds > 3.0));
-
             Rectangle scr = Screen.PrimaryScreen.Bounds;
+            // Чтение урона с HUD (Tesseract) идёт параллельно и никогда не блокирует определение HP крипов.
+            MaybeStartLastHitOcr(scr, now);
+            if (_lastHitBusy) return;
+            if (now < _lastHitNextScanAt) return;
+            // Пока крипы в кадре — обновляем полоски ~10 раз/с (задержка ≤ ~0.1 с); без них — реже, экономя CPU.
+            _lastHitNextScanAt = now.AddMilliseconds(_lastHitBarsWereVisible ? 95 : 280);
+
             int topMargin = (int)Math.Round(scr.Height * 0.06);
             int bottomExclude = (int)Math.Round(scr.Height * 0.19);
             Rectangle capRect = new Rectangle(scr.Left, scr.Top + topMargin, scr.Width,
@@ -232,20 +238,70 @@ namespace DotaAssistant
             _lastHitBusy = true;
             int epoch = _lastHitEpoch;
             int clock = (st != null && st.ClockTime > 0) ? st.ClockTime : 0;
-            int oldDamage = _lastHitDamage;
-            string sig = _lastHitCurrentSig;
+            int damage = _lastHitDamage;
             Bitmap cap = _lastHitCapture;
             Rectangle capR = capRect;
-            Rectangle screenR = scr;
             int fullH = scr.Height;
             try
             {
                 ThreadPool.QueueUserWorkItem(delegate
                 {
-                    LastHitWorker(epoch, cap, capR, screenR, fullH, clock, needRead, oldDamage, sig);
+                    LastHitWorker(epoch, cap, capR, fullH, clock, damage);
                 });
             }
             catch { _lastHitBusy = false; }
+        }
+
+        /// <summary>Запуск фонового OCR урона с HUD (отдельно от сканирования полосок крипов).</summary>
+        private void MaybeStartLastHitOcr(Rectangle screenRect, DateTime now)
+        {
+            if (_lastHitOcrBusy) return;
+            bool sigChanged = _lastHitCurrentSig != _lastHitDamageSig;
+            bool periodic = _lastHitBarsWereVisible && (_lastHitDamage <= 0 || (now - _lastHitDamageAt).TotalSeconds > 3.0);
+            if (!sigChanged && !periodic) return;
+            if (now < _lastHitNextReadAt) return;
+            _lastHitOcrBusy = true;
+            int epoch = _lastHitEpoch;
+            string sig = _lastHitCurrentSig;
+            Rectangle rect = screenRect;
+            try
+            {
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    int d = 0;
+                    try { d = HeroDamageReader.CaptureAndRead(rect); } catch { d = 0; }
+                    try
+                    {
+                        BeginInvoke((MethodInvoker)delegate
+                        {
+                            if (!IsDisposed) HandleLastHitOcrResult(epoch, sig, d);
+                        });
+                    }
+                    catch { _lastHitOcrBusy = false; }
+                });
+            }
+            catch { _lastHitOcrBusy = false; }
+        }
+
+        private void HandleLastHitOcrResult(int epoch, string signature, int damage)
+        {
+            _lastHitOcrBusy = false;
+            if (epoch != _lastHitEpoch || !_lastHitActive) return;
+            DateTime now = DateTime.Now;
+            if (damage > 0)
+            {
+                _lastHitDamage = damage;
+                _lastHitDamageAt = now;
+                _lastHitDamageSig = signature ?? "";
+                _lastHitNextReadAt = DateTime.MinValue;
+            }
+            else
+            {
+                // OCR не прочитал число (пауза/занят движок/перекрыт HUD) — повторим чуть позже;
+                // без крипов в кадре повторяем редко, чтобы не крутить Tesseract вхолостую.
+                int retryMs = _lastHitBarsWereVisible ? (_lastHitDamage > 0 ? 700 : 350) : 2500;
+                _lastHitNextReadAt = now.AddMilliseconds(retryMs);
+            }
         }
 
         /// <summary>Счётчики LastHits/Denies из GSI: надёжный сигнал, что ластхит/денай сделал именно игрок.</summary>
@@ -344,13 +400,10 @@ namespace DotaAssistant
             }
         }
 
-        private void LastHitWorker(int epoch, Bitmap capBmp, Rectangle capRect, Rectangle screenRect,
-            int fullScreenHeight, int clockSeconds, bool needRead, int oldDamage, string signature)
+        private void LastHitWorker(int epoch, Bitmap capBmp, Rectangle capRect,
+            int fullScreenHeight, int clockSeconds, int damage)
         {
             List<LastHitStarInfo> stars = null;
-            int newDamage = 0;
-            bool attempted = false;
-            bool readOk = false;
             int barCount = 0;
             try
             {
@@ -362,18 +415,6 @@ namespace DotaAssistant
                 List<CreepBarInfo> bars = LastHitVision.Detect(capBmp, capRect.X, capRect.Y, fullScreenHeight, ref scanBuf);
                 _lastHitScanBuffer = scanBuf;
                 barCount = bars.Count;
-                int damage = oldDamage;
-                if (bars.Count > 0 && needRead)
-                {
-                    attempted = true;
-                    int d = HeroDamageReader.CaptureAndRead(screenRect);
-                    if (d > 0)
-                    {
-                        newDamage = d;
-                        readOk = true;
-                        damage = d;
-                    }
-                }
                 stars = new List<LastHitStarInfo>();
                 if (bars.Count > 0 && damage > 0)
                 {
@@ -396,14 +437,13 @@ namespace DotaAssistant
             {
                 BeginInvoke((MethodInvoker)delegate
                 {
-                    if (!IsDisposed) HandleLastHitResult(epoch, stars, newDamage, readOk, attempted, barCount, signature);
+                    if (!IsDisposed) HandleLastHitResult(epoch, stars, barCount);
                 });
             }
             catch { _lastHitBusy = false; }
         }
 
-        private void HandleLastHitResult(int epoch, List<LastHitStarInfo> stars, int newDamage, bool readOk,
-            bool attempted, int barCount, string signature)
+        private void HandleLastHitResult(int epoch, List<LastHitStarInfo> stars, int barCount)
         {
             _lastHitBusy = false;
             if (epoch != _lastHitEpoch || !_lastHitActive)
@@ -412,19 +452,7 @@ namespace DotaAssistant
                 return;
             }
             DateTime now = DateTime.Now;
-            if (readOk && newDamage > 0)
-            {
-                _lastHitDamage = newDamage;
-                _lastHitDamageAt = now;
-                _lastHitDamageSig = signature ?? "";
-                _lastHitNextReadAt = now.AddSeconds(3.0);
-            }
-            else if (attempted)
-            {
-                _lastHitNextReadAt = now.AddMilliseconds(_lastHitDamage > 0 ? 1200 : 350);
-            }
             _lastHitBarsWereVisible = barCount > 0;
-            _lastHitNextIdleScanAt = barCount > 0 ? DateTime.MinValue : now.AddMilliseconds(450);
             if (stars == null)
             {
                 ClearLastHitTracks();
