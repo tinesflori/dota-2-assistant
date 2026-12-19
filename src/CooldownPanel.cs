@@ -73,6 +73,20 @@ namespace DotaAssistant
                     _lotusForm.Invalidate();
                     _lotusForm.KeepOnTop();
                 }
+                if (_runesForm != null && _settings != null)
+                {
+                    _runesForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
+                    ApplyRuneTrackerPosition();
+                    _runesForm.Invalidate();
+                    _runesForm.KeepOnTop();
+                }
+                if (_trainingForm != null && _settings != null)
+                {
+                    _trainingForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
+                    ApplyTrainingFormPosition();
+                    _trainingForm.Invalidate();
+                    _trainingForm.KeepOnTop();
+                }
             }
             catch { }
         }

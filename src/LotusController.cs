@@ -128,6 +128,7 @@ namespace DotaAssistant
                 UpdateLotusTurboTrayText();
                 ResetLotusTracker();
                 UpdateLotusControllerPanel(LiveState());
+                try { UpdateRuneTrackerPanel(LiveState()); } catch { }
                 SetFoot(_settings.LotusTurboMode
                     ? "Лотосы: режим Turbo — такт 1:30, Great с 15:00, Greater с 25:00"
                     : "Лотосы: обычный матч — такт 3:00, Great с 30:00, Greater с 50:00");

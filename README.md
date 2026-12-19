@@ -205,6 +205,24 @@
 - **Turbo-режим:** в трее пункт **«Лотосы: обычный матч (такт 3:00…)»** переключает на Turbo — такт **1:30**, полный пул к 9:00, `Great` с 15:00, `Greater` с 25:00; подсказка и таймеры панели пересчитываются.
 - **Управление:** включён по умолчанию; в трее **«Контроллер лотосов: вкл/выкл»** (`LotusControllerEnabled`), режим — `LotusTurboMode`. Панель можно перетаскивать за заголовок (позиция сохраняется: `LotusControllerUseCustomPos/Left/Top`), масштаб и прозрачность общие с окном «КД врагов» (`EnemyCooldownScale/Opacity`). По умолчанию встаёт сверху по центру под окном «КД врагов» и панелью Invoker; вне матча или без GSI скрыта.
 
+### 13. ⏱ Трекер рун и Рошана (v1.22.0)
+- **Компактная панель «РУНЫ И РОШАН»** в матче (сверху по центру под остальными панелями; можно перетащить за заголовок) по времени игры из GSI:
+  - **«Руны в реке · Water / Power»** — обратный отсчёт до следующей руны в реке и полоса прогресса. Актуальное расписание Dota 2: **Water Rune** в 2:00 и 4:00, первый **Power Rune** в 6:00 и далее каждые 2:00 (8:00, 10:00…). В момент спавна на ~4,5 с панель показывает **«РУНА В РЕКЕ — СПАВН!»**.
+  - **«Бонусные руны»** — обратный отсчёт до следующих Bounty Rune в джунглях каждые 4:00 (4:00, 8:00, 12:00…; первая пара на реке в 0:00).
+  - **«Рошан»** — по умолчанию `жив`; **клик по строке «Рошан (клик = убит)»** запускает окно респавна для текущей смерти: `8:00–11:00` / `7:00–10:00` / `6:00–9:00` / `5:00–8:00` (4-я и далее; в Turbo — `4:00–5:30` / `3:30–5:00` / `3:00–4:30` / `2:30–4:00`). Строка показывает абсолютное окно (например `Рошан 27:00–30:00`) и отсчёт до минимума; после минимума — «Рошан: мог встать» и время до гарантированного спавна, после максимума — «Рошан: точно жив». Быстрый двойной клик в первые 5 с игрового времени игнорируется.
+  - **«Аегис (у тебя)»** — если в GSI-инвентаре появляется `item_aegis`, таймер Рошана запускается автоматически (при первом кадре матча с уже надетым Аегисом — без ложного запуска), а отдельная строка показывает оставшееся время Аегиса (5:00).
+- **Управление:** включён по умолчанию; в трее **«Трекер рун и Рошана: вкл/выкл»** (`RunesRoshanTrackerEnabled`). Позиция сохраняется (`RunesRoshanUseCustomPos/Left/Top`), масштаб/прозрачность общие с окном «КД врагов». Вне матча или без GSI панель скрыта. Рошан определяется вручную кликом или по Аегису в GSI — игра не читается.
+
+### 14. 🎯 Тренировка ластхита (v1.22.0)
+- **Режим тренировки ластхита** включается в трее: **«Тренировка ластхита: вкл/выкл»** (`LastHitTrainingEnabled`, по умолчанию выкл). В матче/демо с GSI появляется компактная панель **«ТРЕНИРОВКА ЛАСТХИТА»** (нужен включённый помощник ластхита; если он выключен — панель подскажет включить).
+- **Что считает:**
+  - **«Взято ластхитов» / «Денаев»** — по приросту GSI `last_hits` / `denies`;
+  - **«Серия (лучшая N)»** — текущая и лучшая серия успешных добиваний/денаев подряд; промах обнуляет текущую серию;
+  - **«Точность»** — процент успешных от всех возможностей (`взято / (взято + упущено)`);
+  - **«Упущено (лх/дн)»** — зелёная звезда исчезла, а счётчик GSI не вырос в течение ~1,8 с. Если успех GSI пришёл раньше исчезновения звезды, ложный промах подавляется.
+- **Сброс и отчёт:** клик по строке **«Сбросить статистику»** обнуляет счёт; новый матч/перемотка времени сбрасывают статистику автоматически. При выключении тренировки в `reports\last_hit_training_YYYYMMDD_HHMMSS.txt` пишется короткий отчёт (матч, длительность, взято/упущено, точность, лучшая серия), а в трее показывается уведомление со сводкой. Статистика приблизительная: перекрытие полоски или уход камеры могут дать редкие ложные «упущено».
+- **Управление:** панель перетаскивается за заголовок (`LastHitTrainingUseCustomPos/Left/Top`), масштаб/прозрачность общие с окном «КД врагов»; вне матча или без GSI скрыта.
+
 ---
 
 ## ⚙ Настройки
@@ -232,6 +250,8 @@
 | Помощник ластхита | вкл | Мягкие звёзды над лайновыми крипами: зелёная — бить/денаить, красная — ждать; плавный трекинг, удержание при мерцании полоски, гистерезис цвета; урон героя читается с HUD (включая `62+900`); вкл/выкл в трее (`LastHitHelperEnabled`); работает при открытой Dota 2 на переднем плане, GSI даёт время игры и скрывает звёзды после смерти |
 | Контроллер лотосов | вкл (обычный матч) | При обнаружении шрайна Lotus Pool в кадре — табличка с обратным отсчётом приклеивается к нему и следует за камерой (Radiant/Dire шаблоны, устойчиво к перекрытию и освещению); если шрайн не виден — запасная верхняя панель. Показывает время спавна, тип (Healing/Great/Greater), заполнение пула по таймеру (до 6), вспышку «СПАВН!»; такт 3:00, в Turbo — 1:30 (`LotusTurboMode`); вкл/выкл в трее, позиция панели `LotusControllerUseCustomPos/Left/Top`, масштаб/прозрачность общие с «КД врагов»; требуется время игры из GSI |
 | Партиклы ластхита | вкл | Вспышка частиц при ластхите/денае (по GSI `last_hits`/`denies`, без GSI — при исчезновении зелёной звезды); настраиваются в трее «Партиклы ластхита: настроить…»: стиль (искры/звёздочки/кольцо/конфетти), цвет ластхита и деная, размер 50–160%, количество 4–24 (`LastHitParticlesEnabled`, `LastHitParticleStyle`, `LastHitParticleColorHit/Deny`, `LastHitParticleSize`, `LastHitParticleCount`) |
+| Трекер рун и Рошана | вкл | Панель «РУНЫ И РОШАН»: таймеры Water/Power рун в реке (2:00, 4:00, далее Power каждые 2:00 с 6:00) с вспышкой «РУНА В РЕКЕ — СПАВН!», Bounty рун каждые 4:00; Рошан — клик по строке «Рошан (клик = убит)» запускает окно респавна по номеру смерти (8:00–11:00 … 5:00–8:00; Turbo вдвое меньше), Аегис в GSI автоматически запускает таймер и показывает свой срок 5:00; вкл/выкл в трее (`RunesRoshanTrackerEnabled`), позиция `RunesRoshanUseCustomPos/Left/Top`, масштаб/прозрачность общие с «КД врагов» |
+| Тренировка ластхита | выкл | Панель «ТРЕНИРОВКА ЛАСТХИТА»: взято ластхитов/денаев по GSI, серия и лучшая серия, точность, упущенные возможности; сброс кликом по строке; при выключении — отчёт в `reports\last_hit_training_*.txt` и уведомление; вкл/выкл в трее (`LastHitTrainingEnabled`), позиция `LastHitTrainingUseCustomPos/Left/Top`, нужен помощник ластхита и GSI |
 | Позиция (вкладка «Герой и билд») | авто | Авто по роли героя или 1–5 вручную; влияет на сборку, тайминги и оверлей |
 | Base URL | `http://127.0.0.1:11434/v1` | Локальный бесплатный Ollama (или любой OpenAI-совместимый API) |
 | Модель | `gemma3:4b` | Локальная модель Ollama (поддерживает текст и изображения) |
@@ -264,7 +284,7 @@ DotaAssistant\
 │   (MainForm, Coach / CoachMore — события, компоненты, враги из драфта, ИИ-взгляд, авторазбор,
 │    AdviceTab, OverlayForm, VoiceService, VoiceInstallForm, BuildStore, BuildEditorForm,
 │    AiSetupForm, OllamaInstaller, GsiServer, OpenDota, OcrService, RuleEngine, AiClient, Settings, SystemGuard,
-│    InvokerSkills, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, CooldownForm/CooldownPanel…) 
+│    InvokerSkills, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, CooldownForm/CooldownPanel…) 
 ├─ custom_builds.json       ← свои сборки героев по позициям (создаётся при сохранении, не в git)
 ├─ rules.json               ← база правил ошибок
 ├─ LICENSE                  ← лицензия MIT
@@ -318,7 +338,7 @@ powershell -ExecutionPolicy Bypass -File make_installer.ps1 # собрать Dot
 
 После `build.ps1` программу можно запускать: `run.bat` или `DotaAssistant.exe`. Готовый установщик появится в папке `DotaAssistant_Dist` рядом с папкой проекта.
 
-Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths) и `setup\Setup.cs`. Для голоса используется `System.Speech.dll` из .NET Framework (подключается в `build.ps1`) и локальный Piper.
+Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths) и `setup\Setup.cs`. Для голоса используется `System.Speech.dll` из .NET Framework (подключается в `build.ps1`) и локальный Piper.
 
 ## ⌨ Горячие клавиши
 

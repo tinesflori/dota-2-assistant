@@ -277,11 +277,13 @@ namespace DotaAssistant
             if (dlh > 0)
             {
                 _lastHitPrevLastHits = st.LastHits;
+                try { OnLastHitTrainingSuccess(false, dlh); } catch { }
                 TriggerLastHitParticles(false, Math.Min(3, dlh));
             }
             if (dd > 0)
             {
                 _lastHitPrevDenies = st.Denies;
+                try { OnLastHitTrainingSuccess(true, dd); } catch { }
                 TriggerLastHitParticles(true, Math.Min(3, dd));
             }
             _lastHitCounterState = st;
@@ -436,10 +438,12 @@ namespace DotaAssistant
         {
             _lastHitTracks.Clear();
             _lastHitPendingKills.Clear();
+            try { ClearTrainingPendingOnly(); } catch { }
         }
 
         private void UpdateLastHitTracks(List<LastHitStarInfo> raw, DateTime now)
         {
+            try { TrainingExpirePending(now); } catch { }
             double scale = Screen.PrimaryScreen.Bounds.Height / 1080.0;
             double maxDist = 70.0 * scale;
             if (maxDist < 42.0) maxDist = 42.0;
@@ -486,7 +490,11 @@ namespace DotaAssistant
                     }
                     else
                     {
-                        if (t.Green && !t.ParticleConsumed) AddPendingLastHitKill(t);
+                        if (t.Green)
+                        {
+                            try { OnLastHitTrainingStarVanished(t.Ally); } catch { }
+                            if (!t.ParticleConsumed) AddPendingLastHitKill(t);
+                        }
                     }
                 }
             }

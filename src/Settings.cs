@@ -52,7 +52,15 @@ namespace DotaAssistant
         public bool LotusControllerUseCustomPos { get; set; }
         public int LotusControllerLeft { get; set; }
         public int LotusControllerTop { get; set; }
+        public bool RunesRoshanTrackerEnabled { get; set; }
+        public bool RunesRoshanUseCustomPos { get; set; }
+        public int RunesRoshanLeft { get; set; }
+        public int RunesRoshanTop { get; set; }
         public bool LastHitHelperEnabled { get; set; }
+        public bool LastHitTrainingEnabled { get; set; }
+        public bool LastHitTrainingUseCustomPos { get; set; }
+        public int LastHitTrainingLeft { get; set; }
+        public int LastHitTrainingTop { get; set; }
         public bool LastHitParticlesEnabled { get; set; }
         public string LastHitParticleStyle { get; set; }
         public string LastHitParticleColorHit { get; set; }
@@ -116,7 +124,15 @@ namespace DotaAssistant
             LotusControllerUseCustomPos = false;
             LotusControllerLeft = 0;
             LotusControllerTop = 0;
+            RunesRoshanTrackerEnabled = true;
+            RunesRoshanUseCustomPos = false;
+            RunesRoshanLeft = 0;
+            RunesRoshanTop = 0;
             LastHitHelperEnabled = true;
+            LastHitTrainingEnabled = false;
+            LastHitTrainingUseCustomPos = false;
+            LastHitTrainingLeft = 0;
+            LastHitTrainingTop = 0;
             LastHitParticlesEnabled = true;
             LastHitParticleStyle = "sparks";
             LastHitParticleColorHit = "green";

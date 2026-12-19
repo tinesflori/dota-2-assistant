@@ -1322,10 +1322,16 @@ namespace DotaAssistant
             _trayLotusTurboItem = new ToolStripMenuItem("Лотосы: обычный матч (такт 3:00, Great 30:00, Greater 50:00)");
             _trayLotusTurboItem.Click += delegate { ToggleLotusTurboMode(); };
             menu.Items.Add(_trayLotusTurboItem);
+            _trayRunesItem = new ToolStripMenuItem("Трекер рун и Рошана: вкл");
+            _trayRunesItem.Click += delegate { ToggleRuneTracker(); };
+            menu.Items.Add(_trayRunesItem);
             _trayLastHitItem = new ToolStripMenuItem("Помощник ластхита: вкл");
             _trayLastHitItem.Click += delegate { ToggleLastHitHelper(); };
             menu.Items.Add(_trayLastHitItem);
             menu.Items.Add("Партиклы ластхита: настроить…", null, delegate { ShowFromTray(); OnLastHitParticlesClick(); });
+            _trayTrainingItem = new ToolStripMenuItem("Тренировка ластхита: выкл");
+            _trayTrainingItem.Click += delegate { ToggleLastHitTraining(); };
+            menu.Items.Add(_trayTrainingItem);
             _trayMinimapItem = new ToolStripMenuItem("Метки врагов на мини-карте: вкл");
             _trayMinimapItem.Click += delegate { ToggleMinimapOverlay(); };
             menu.Items.Add(_trayMinimapItem);
@@ -1339,7 +1345,9 @@ namespace DotaAssistant
             UpdateInvokerCooldownTrayText();
             UpdateLotusTrayText();
             UpdateLotusTurboTrayText();
+            UpdateRuneTrayText();
             UpdateLastHitTrayText();
+            UpdateTrainingTrayText();
             UpdateMinimapTrayText();
         }
 
@@ -1413,6 +1421,8 @@ namespace DotaAssistant
             try { if (_cooldownForm != null) { _cooldownForm.Close(); _cooldownForm.Dispose(); _cooldownForm = null; } } catch { }
             try { if (_invokerForm != null) { _invokerForm.Close(); _invokerForm.Dispose(); _invokerForm = null; } } catch { }
             try { if (_lotusForm != null) { _lotusForm.Close(); _lotusForm.Dispose(); _lotusForm = null; } } catch { }
+            try { if (_runesForm != null) { _runesForm.Close(); _runesForm.Dispose(); _runesForm = null; } } catch { }
+            try { if (_trainingForm != null) { _trainingForm.Close(); _trainingForm.Dispose(); _trainingForm = null; } } catch { }
             try { DisposeLotusShrineTracker(); } catch { }
             try { DisposeLastHitHelper(); } catch { }
             try { if (_overlayBar != null) { _overlayBar.Close(); _overlayBar.Dispose(); _overlayBar = null; } } catch { }
@@ -2271,6 +2281,8 @@ namespace DotaAssistant
             try { UpdateCooldownPanel(st); } catch { }
             try { UpdateInvokerCooldownPanel(st); } catch { }
             try { UpdateLotusControllerPanel(st); } catch { }
+            try { UpdateRuneTrackerPanel(st); } catch { }
+            try { UpdateLastHitTrainingPanel(st); } catch { }
             try { EnemyScanTick(st); } catch { }
             if (st == null)
             {
@@ -3866,6 +3878,8 @@ namespace DotaAssistant
                     try { UpdateCooldownPanel(LiveState()); } catch { }
                     try { UpdateInvokerCooldownPanel(LiveState()); } catch { }
                     try { UpdateLotusControllerPanel(LiveState()); } catch { }
+                    try { UpdateRuneTrackerPanel(LiveState()); } catch { }
+                    try { UpdateLastHitTrainingPanel(LiveState()); } catch { }
                 }
             }
         }
