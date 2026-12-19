@@ -47,6 +47,11 @@ namespace DotaAssistant
         public bool InvokerCooldownUseCustomPos { get; set; }
         public int InvokerCooldownLeft { get; set; }
         public int InvokerCooldownTop { get; set; }
+        public bool LotusControllerEnabled { get; set; }
+        public bool LotusTurboMode { get; set; }
+        public bool LotusControllerUseCustomPos { get; set; }
+        public int LotusControllerLeft { get; set; }
+        public int LotusControllerTop { get; set; }
         public bool LastHitHelperEnabled { get; set; }
         public bool LastHitParticlesEnabled { get; set; }
         public string LastHitParticleStyle { get; set; }
@@ -106,6 +111,11 @@ namespace DotaAssistant
             InvokerCooldownUseCustomPos = false;
             InvokerCooldownLeft = 0;
             InvokerCooldownTop = 0;
+            LotusControllerEnabled = true;
+            LotusTurboMode = false;
+            LotusControllerUseCustomPos = false;
+            LotusControllerLeft = 0;
+            LotusControllerTop = 0;
             LastHitHelperEnabled = true;
             LastHitParticlesEnabled = true;
             LastHitParticleStyle = "sparks";

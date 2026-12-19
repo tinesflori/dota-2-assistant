@@ -192,6 +192,17 @@
 - **Работает только по экрану** (без чтения памяти игры): сканирует область без HUD ~5 раз в секунду, переиспользует буфер пикселей, при отсутствии крипов переходит на редкий скан; звёзды — отдельные маленькие click-through layered-окна (не мешают кликам и не грузят ПК полноэкранным bitmap). Помощник активен, только когда окно Dota 2 на переднем плане (при alt-tab спит); при включённом GSI дополнительно учитывается время игры и герой не рисуется после смерти (без GSI время считается 0:00).
 - Включается/выключается в трее: **«Помощник ластхита: вкл/выкл»** (`LastHitHelperEnabled`, по умолчанию вкл). Рассчитано на стандартный HUD 16:9 (1920×1080).
 
+### 12. 🪷 Контроллер лотосов (v1.20.0)
+- **Панель «КОНТРОЛЛЕР ЛОТУСОВ»** появляется в матче (для любого героя, когда есть время игры из GSI) и показывает, когда заспавнится следующий лотос в **Lotus Pool** (оба пула на карте идут по одному таймеру):
+  - **«До спавна»** — обратный отсчёт `мм:сс` с полосой прогресса;
+  - **«Спавн в игре»** — игровое время следующего спавна (например `27:00`);
+  - **«Тип лотоса»** — что именно заспавнится: `Healing` (до 30:00), `Great` (с 30:00) или `Greater` (с 50:00);
+  - **«В пуле (по таймеру)»** — сколько лотосов накопилось бы в пуле, до `6/6`; при заполнении строка меняется на **«Пул полон — забери»**.
+- **Правила Dota 2:** один лотос каждые **3:00** (3:00, 6:00, 9:00…), максимум **6** в пуле (полный пул к 18:00 при нетронутых лотосах). С 30:00 спавнится **Great Healing Lotus**, с 50:00 — **Greater Healing Lotus** (существующие лотосы объединяются). Оба пула работают по одному расписанию; отсчёт идёт по такту от старта матча. Если пул полон, новый лотос не появляется, пока слот не освободят — панель подсказывает «Пул полон — забери». Количество в пуле — расчёт по таймеру (без учёта того, кто и когда забирал лотосы).
+- **Момент спавна:** при переходе на следующий такт панель на 5 секунд показывает **«ЛОТУС ЗАСПАВНИЛСЯ! — СПАВН!»**.
+- **Turbo-режим:** в трее пункт **«Лотосы: обычный матч (такт 3:00…)»** переключает на Turbo — такт **1:30**, полный пул к 9:00, `Great` с 15:00, `Greater` с 25:00; подсказка и таймеры панели пересчитываются.
+- **Управление:** включён по умолчанию; в трее **«Контроллер лотосов: вкл/выкл»** (`LotusControllerEnabled`), режим — `LotusTurboMode`. Панель можно перетаскивать за заголовок (позиция сохраняется: `LotusControllerUseCustomPos/Left/Top`), масштаб и прозрачность общие с окном «КД врагов» (`EnemyCooldownScale/Opacity`). По умолчанию встаёт сверху по центру под окном «КД врагов» и панелью Invoker; вне матча или без GSI скрыта.
+
 ---
 
 ## ⚙ Настройки
@@ -217,6 +228,7 @@
 | Отдельное окно «КД врагов» | вкл | Независимая маленькая панель поверх игры: вражеские вижн-способности из драфта GSI (блок `draft` включён, состав запоминается на матч) или ручного выбора; «готово» → клик по строке = враг применил, КД запускается мгновенно («Bounty Hunter — Track ≈5с»), озвучка; если драфта нет — строка «Выбрать врагов вручную», а не бесконечное ожидание; свои масштаб/прозрачность/позиция; двигать за заголовок; авто-ИИ по экрану — отдельная галочка, по умолчанию выкл; вкл/выкл также в трее |
 | Панель скиллов Invoker | вкл | Верхняя панель кулдаунов Invoker (Invoke + invoked-способности; точный GSI-КД или `≈` по базовому КД), видна в матче за Invoker; двигать за заголовок; вкл/выкл в трее (`InvokerCooldownPanelEnabled`); масштаб/прозрачность общие с окном «КД врагов» |
 | Помощник ластхита | вкл | Мягкие звёзды над лайновыми крипами: зелёная — бить/денаить, красная — ждать; плавный трекинг, удержание при мерцании полоски, гистерезис цвета; урон героя читается с HUD (включая `62+900`); вкл/выкл в трее (`LastHitHelperEnabled`); работает при открытой Dota 2 на переднем плане, GSI даёт время игры и скрывает звёзды после смерти |
+| Контроллер лотосов | вкл (обычный матч) | Панель с обратным отсчётом до следующего спавна лотоса в Lotus Pool, временем спавна, типом (Healing/Great/Greater) и заполнением пула по таймеру (до 6); вспышка «СПАВН!» в момент спавна; такт 3:00, в Turbo — 1:30 (переключается в трее, `LotusTurboMode`); вкл/выкл и перетаскивание, позиция `LotusControllerUseCustomPos/Left/Top`; масштаб/прозрачность общие с окном «КД врагов»; требуется время игры из GSI |
 | Партиклы ластхита | вкл | Вспышка частиц при ластхите/денае (по GSI `last_hits`/`denies`, без GSI — при исчезновении зелёной звезды); настраиваются в трее «Партиклы ластхита: настроить…»: стиль (искры/звёздочки/кольцо/конфетти), цвет ластхита и деная, размер 50–160%, количество 4–24 (`LastHitParticlesEnabled`, `LastHitParticleStyle`, `LastHitParticleColorHit/Deny`, `LastHitParticleSize`, `LastHitParticleCount`) |
 | Позиция (вкладка «Герой и билд») | авто | Авто по роли героя или 1–5 вручную; влияет на сборку, тайминги и оверлей |
 | Base URL | `http://127.0.0.1:11434/v1` | Локальный бесплатный Ollama (или любой OpenAI-совместимый API) |
@@ -250,7 +262,7 @@ DotaAssistant\
 │   (MainForm, Coach / CoachMore — события, компоненты, враги из драфта, ИИ-взгляд, авторазбор,
 │    AdviceTab, OverlayForm, VoiceService, VoiceInstallForm, BuildStore, BuildEditorForm,
 │    AiSetupForm, OllamaInstaller, GsiServer, OpenDota, OcrService, RuleEngine, AiClient, Settings, SystemGuard,
-│    InvokerSkills, InvokerPanel, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, CooldownForm/CooldownPanel…) 
+│    InvokerSkills, InvokerPanel, LotusSchedule, LotusController, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, CooldownForm/CooldownPanel…) 
 ├─ custom_builds.json       ← свои сборки героев по позициям (создаётся при сохранении, не в git)
 ├─ rules.json               ← база правил ошибок
 ├─ LICENSE                  ← лицензия MIT
@@ -304,7 +316,7 @@ powershell -ExecutionPolicy Bypass -File make_installer.ps1 # собрать Dot
 
 После `build.ps1` программу можно запускать: `run.bat` или `DotaAssistant.exe`. Готовый установщик появится в папке `DotaAssistant_Dist` рядом с папкой проекта.
 
-Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerPanel, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths) и `setup\Setup.cs`. Для голоса используется `System.Speech.dll` из .NET Framework (подключается в `build.ps1`) и локальный Piper.
+Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerPanel, LotusSchedule, LotusController, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths) и `setup\Setup.cs`. Для голоса используется `System.Speech.dll` из .NET Framework (подключается в `build.ps1`) и локальный Piper.
 
 ## ⌨ Горячие клавиши
 

@@ -1315,6 +1315,12 @@ namespace DotaAssistant
             _trayInvokerCooldownItem = new ToolStripMenuItem("Панель скиллов Invoker: вкл");
             _trayInvokerCooldownItem.Click += delegate { ToggleInvokerCooldownPanel(); };
             menu.Items.Add(_trayInvokerCooldownItem);
+            _trayLotusItem = new ToolStripMenuItem("Контроллер лотосов: вкл");
+            _trayLotusItem.Click += delegate { ToggleLotusController(); };
+            menu.Items.Add(_trayLotusItem);
+            _trayLotusTurboItem = new ToolStripMenuItem("Лотосы: обычный матч (такт 3:00, Great 30:00, Greater 50:00)");
+            _trayLotusTurboItem.Click += delegate { ToggleLotusTurboMode(); };
+            menu.Items.Add(_trayLotusTurboItem);
             _trayLastHitItem = new ToolStripMenuItem("Помощник ластхита: вкл");
             _trayLastHitItem.Click += delegate { ToggleLastHitHelper(); };
             menu.Items.Add(_trayLastHitItem);
@@ -1330,6 +1336,8 @@ namespace DotaAssistant
             _tray.Visible = true;
             UpdateEnemyCooldownTrayText();
             UpdateInvokerCooldownTrayText();
+            UpdateLotusTrayText();
+            UpdateLotusTurboTrayText();
             UpdateLastHitTrayText();
             UpdateMinimapTrayText();
         }
@@ -1403,6 +1411,7 @@ namespace DotaAssistant
             try { if (_minimapOverlay != null) { _minimapOverlay.Close(); _minimapOverlay.Dispose(); _minimapOverlay = null; } } catch { }
             try { if (_cooldownForm != null) { _cooldownForm.Close(); _cooldownForm.Dispose(); _cooldownForm = null; } } catch { }
             try { if (_invokerForm != null) { _invokerForm.Close(); _invokerForm.Dispose(); _invokerForm = null; } } catch { }
+            try { if (_lotusForm != null) { _lotusForm.Close(); _lotusForm.Dispose(); _lotusForm = null; } } catch { }
             try { DisposeLastHitHelper(); } catch { }
             try { if (_overlayBar != null) { _overlayBar.Close(); _overlayBar.Dispose(); _overlayBar = null; } } catch { }
             try { if (_overlay != null) { _overlay.Close(); _overlay.Dispose(); _overlay = null; } } catch { }
@@ -2259,6 +2268,7 @@ namespace DotaAssistant
             // Мини-карта обновляется своим таймером 300 мс; дублировать её здесь каждый секундный тик не нужно.
             try { UpdateCooldownPanel(st); } catch { }
             try { UpdateInvokerCooldownPanel(st); } catch { }
+            try { UpdateLotusControllerPanel(st); } catch { }
             try { EnemyScanTick(st); } catch { }
             if (st == null)
             {
@@ -3853,6 +3863,7 @@ namespace DotaAssistant
                     ApplyCooldownPanelLookAndPosition();
                     try { UpdateCooldownPanel(LiveState()); } catch { }
                     try { UpdateInvokerCooldownPanel(LiveState()); } catch { }
+                    try { UpdateLotusControllerPanel(LiveState()); } catch { }
                 }
             }
         }
