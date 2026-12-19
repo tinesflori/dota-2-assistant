@@ -174,6 +174,13 @@
 - **Оверлей не читает иконки и не перерисовывается зря.** Иконка следующего предмета кэшируется по ключу (PNG не перечитывается с диска каждую секунду), тексты оверлея и «По ситуации» обновляются только при реальном изменении, список уже закэшированных иконок хранится в памяти, а проверка запущенной Dota 2 кэшируется на 1 секунду.
 - **Меньше фонового CPU:** проверка «экран не изменился» по отпечатку 64×36 занимает ~2 мс, а вся проверка static-экрана (скриншот + отпечаток) — ~23 мс вместо ~1,2 с с OCR; на динамичном экране экономится ~85 мс на каждой проверке за счёт отказа от PNG-сжатия.
 
+### 10. 🌀 Панель скиллов Invoker (v1.17.0)
+- **Верхняя панель кулдаунов Invoker** появляется автоматически в матче, когда твой герой — **Invoker** (по GSI `hero.id = 74`). По умолчанию стоит сверху по центру; если там уже открыто окно «КД врагов», панель встаёт под ним. Её можно перетаскивать мышью за заголовок — позиция запоминается отдельно (`InvokerCooldownUseCustomPos/Left/Top`).
+- **Что показывает:** активные кулдауны Invoke и invoked-способностей (Cold Snap, Ghost Walk, Tornado, EMP, Alacrity, Chaos Meteor, Sun Strike, Forge Spirit, Ice Wall, Deafening Blast), отсортированные по близости готовности, с полосой прогресса; ниже — текущие заготовленные слоты и Invoke с отметкой «готово».
+- **Как определяется КД:** напрямую из блока `abilities` GSI (точный остаток, тикает локально между пакетами GSI); если invoked-способность исчезла из слота после каста и GSI не отдал точный остаток — запускается локальный обратный отсчёт по базовому КД (помечается `≈`, чтобы отличать от точного GSI-КД). Замена слота другим скиллом через Invoke кастом не считается.
+- **Быстрые касты не теряются:** GSI-приёмник хранит короткую историю последних 64 состояний, поэтому каст + мгновенный Invoke между секундными тиками интерфейса всё равно обрабатываются по порядку.
+- **Управление:** панель включена по умолчанию; в меню трея есть пункт **«Панель скиллов Invoker: вкл/выкл»**. Масштаб и прозрачность общие с окном «КД врагов» (`EnemyCooldownScale/Opacity`); строки не кликабельны (это информация, а не ручной трекер врагов).
+
 ---
 
 ## ⚙ Настройки
@@ -197,6 +204,7 @@
 | Ветка «По ситуации» | вкл | Отдельный блок в оверлее (полный и компактный виды): контр-предметы против врагов из драфта + строка «🎒 Иногда берут» с ситуативными предметами героя; плюс раздел «🎒 По ситуации» в едином тексте вкладки «Герой и билд» (`OverlayShowCounters`) |
 | Панель кнопок под оверлеем | вкл | Кнопки «✅ Я купил», «↔ Двигать», «− / +» под оверлеем во время матча |
 | Отдельное окно «КД врагов» | вкл | Независимая маленькая панель поверх игры: вражеские вижн-способности из драфта GSI (блок `draft` включён, состав запоминается на матч) или ручного выбора; «готово» → клик по строке = враг применил, КД запускается мгновенно («Bounty Hunter — Track ≈5с»), озвучка; если драфта нет — строка «Выбрать врагов вручную», а не бесконечное ожидание; свои масштаб/прозрачность/позиция; двигать за заголовок; авто-ИИ по экрану — отдельная галочка, по умолчанию выкл; вкл/выкл также в трее |
+| Панель скиллов Invoker | вкл | Верхняя панель кулдаунов Invoker (Invoke + invoked-способности; точный GSI-КД или `≈` по базовому КД), видна в матче за Invoker; двигать за заголовок; вкл/выкл в трее (`InvokerCooldownPanelEnabled`); масштаб/прозрачность общие с окном «КД врагов» |
 | Позиция (вкладка «Герой и билд») | авто | Авто по роли героя или 1–5 вручную; влияет на сборку, тайминги и оверлей |
 | Base URL | `http://127.0.0.1:11434/v1` | Локальный бесплатный Ollama (или любой OpenAI-совместимый API) |
 | Модель | `gemma3:4b` | Локальная модель Ollama (поддерживает текст и изображения) |
@@ -228,7 +236,8 @@ DotaAssistant\
 ├─ src\*.cs                 ← исходный код (C#, WinForms, .NET Framework 4.x)
 │   (MainForm, Coach / CoachMore — события, компоненты, враги из драфта, ИИ-взгляд, авторазбор,
 │    AdviceTab, OverlayForm, VoiceService, VoiceInstallForm, BuildStore, BuildEditorForm,
-│    AiSetupForm, OllamaInstaller, GsiServer, OpenDota, OcrService, RuleEngine, AiClient, Settings, SystemGuard…)
+│    AiSetupForm, OllamaInstaller, GsiServer, OpenDota, OcrService, RuleEngine, AiClient, Settings, SystemGuard,
+│    InvokerSkills, InvokerPanel, CooldownForm/CooldownPanel…) 
 ├─ custom_builds.json       ← свои сборки героев по позициям (создаётся при сохранении, не в git)
 ├─ rules.json               ← база правил ошибок
 ├─ LICENSE                  ← лицензия MIT
@@ -282,7 +291,7 @@ powershell -ExecutionPolicy Bypass -File make_installer.ps1 # собрать Dot
 
 После `build.ps1` программу можно запускать: `run.bat` или `DotaAssistant.exe`. Готовый установщик появится в папке `DotaAssistant_Dist` рядом с папкой проекта.
 
-Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths) и `setup\Setup.cs`. Для голоса используется `System.Speech.dll` из .NET Framework (подключается в `build.ps1`) и локальный Piper.
+Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerPanel, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths) и `setup\Setup.cs`. Для голоса используется `System.Speech.dll` из .NET Framework (подключается в `build.ps1`) и локальный Piper.
 
 ## ⌨ Горячие клавиши
 

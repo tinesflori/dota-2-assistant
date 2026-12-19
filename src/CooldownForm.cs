@@ -50,12 +50,31 @@ namespace DotaAssistant
         private int _opacityPercent = 86;
         private bool _interactive = false;
         private int _pressedRow = -1;
+        private string _title = "КД СПОСОБНОСТЕЙ ВРАГОВ";
+        private string _hint = "Клик по строке = враг применил способность";
+        private bool _rowsClickable = true;
         private bool _dragging = false;
         private bool _dragMoved = false;
         private Point _dragCursor;
         private Point _dragLoc;
 
         public bool IsInteractive { get { return _interactive; } }
+        public string Title { get { return _title; } }
+        public string Hint { get { return _hint; } }
+        public bool RowsClickable { get { return _rowsClickable; } }
+
+        /// <summary>Настроить заголовок/подсказку и кликабельность строк (для панели скиллов Invoker и др.).</summary>
+        public void SetHeader(string title, string hint, bool rowsClickable)
+        {
+            string t = title ?? "";
+            string h = hint ?? "";
+            if (_title == t && _hint == h && _rowsClickable == rowsClickable) return;
+            _title = t;
+            _hint = h;
+            _rowsClickable = rowsClickable;
+            if (!rowsClickable) _pressedRow = -1;
+            Invalidate();
+        }
         public event Action MovedByUser;
         public event Action<string> RowClicked;
 
@@ -148,6 +167,7 @@ namespace DotaAssistant
                 try { Capture = true; } catch { }
                 return;
             }
+            if (!_rowsClickable) return;
             int idx = RowIndexAt(e.Y);
             if (idx >= 0 && idx < _rows.Count && !string.IsNullOrEmpty(_rows[idx].Key))
             {
@@ -230,6 +250,7 @@ namespace DotaAssistant
         {
             _rows.Clear();
             if (rows != null) foreach (CooldownRow r in rows) if (r != null) _rows.Add(r);
+            if (!_rowsClickable) _pressedRow = -1;
             ResizeToRows();
         }
 
@@ -283,7 +304,7 @@ namespace DotaAssistant
                 StringFormat hfmt = new StringFormat();
                 hfmt.FormatFlags = StringFormatFlags.NoWrap;
                 hfmt.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString("КД СПОСОБНОСТЕЙ ВРАГОВ", hf, hb, new RectangleF(pad, 5f * s, W - pad * 2, 14f * s), hfmt);
+                g.DrawString(_title, hf, hb, new RectangleF(pad, 5f * s, W - pad * 2, 14f * s), hfmt);
                 hfmt.Dispose();
             }
 
@@ -312,7 +333,7 @@ namespace DotaAssistant
                 fmt.LineAlignment = StringAlignment.Center;
                 fmt.FormatFlags = StringFormatFlags.NoWrap;
                 fmt.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString("Клик по строке = враг применил способность", ff, fb, new RectangleF(pad - 2, H - 16f * s, W - pad * 2 + 4, 13f * s), fmt);
+                g.DrawString(_hint, ff, fb, new RectangleF(pad - 2, H - 16f * s, W - pad * 2 + 4, 13f * s), fmt);
                 fmt.Dispose();
             }
 

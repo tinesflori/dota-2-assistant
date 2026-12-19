@@ -99,12 +99,14 @@ namespace DotaAssistant
     public class GsiServer : IDisposable
     {
         public const int DefaultPort = 59231;
+        private const int MaxRecentStates = 64;
         private TcpListener _listener;
         private Thread _thread;
         private volatile bool _running = false;
         private volatile GsiState _current = null;
         private long _seq = 0;
         private long _messages = 0;
+        private readonly List<GsiState> _recent = new List<GsiState>();
         private readonly object _lock = new object();
 
         public int Port { get; private set; }
@@ -257,10 +259,29 @@ namespace DotaAssistant
                     _seq++;
                     st.Sequence = _seq;
                     _current = st;
+                    // Короткая история состояний: нужна, чтобы не пропустить быстрое применение
+                    // способностей (например, касты/смены слотов Invoker между тиками UI).
+                    _recent.Add(st);
+                    if (_recent.Count > MaxRecentStates) _recent.RemoveAt(0);
                 }
                 Interlocked.Increment(ref _messages);
             }
             Respond(ns, "ok");
+        }
+
+        /// <summary>Состояния GSI с Sequence больше указанного (в порядке поступления, не больше 64 последних).</summary>
+        public List<GsiState> GetStatesAfter(long afterSequence)
+        {
+            List<GsiState> res = new List<GsiState>();
+            lock (_lock)
+            {
+                for (int i = 0; i < _recent.Count; i++)
+                {
+                    GsiState s = _recent[i];
+                    if (s != null && s.Sequence > afterSequence) res.Add(s);
+                }
+            }
+            return res;
         }
 
         private static void Respond(NetworkStream ns, string text)

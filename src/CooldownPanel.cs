@@ -51,12 +51,21 @@ namespace DotaAssistant
         {
             try
             {
-                if (_cooldownForm == null) return;
-                if (_settings != null)
-                    _cooldownForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
-                ApplyCooldownPanelPosition();
-                _cooldownForm.Invalidate();
-                _cooldownForm.KeepOnTop();
+                if (_cooldownForm != null)
+                {
+                    if (_settings != null)
+                        _cooldownForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
+                    ApplyCooldownPanelPosition();
+                    _cooldownForm.Invalidate();
+                    _cooldownForm.KeepOnTop();
+                }
+                if (_invokerForm != null && _settings != null)
+                {
+                    _invokerForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
+                    ApplyInvokerCooldownPanelPosition();
+                    _invokerForm.Invalidate();
+                    _invokerForm.KeepOnTop();
+                }
             }
             catch { }
         }

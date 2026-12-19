@@ -43,6 +43,10 @@ namespace DotaAssistant
         public bool EnemyCooldownUseCustomPos { get; set; }
         public int EnemyCooldownLeft { get; set; }
         public int EnemyCooldownTop { get; set; }
+        public bool InvokerCooldownPanelEnabled { get; set; }
+        public bool InvokerCooldownUseCustomPos { get; set; }
+        public int InvokerCooldownLeft { get; set; }
+        public int InvokerCooldownTop { get; set; }
         public string LastUpdateNotified { get; set; }
         public string BuildSource { get; set; }
         public bool OverlayShowCounters { get; set; }
@@ -91,6 +95,10 @@ namespace DotaAssistant
             EnemyCooldownUseCustomPos = false;
             EnemyCooldownLeft = 0;
             EnemyCooldownTop = 0;
+            InvokerCooldownPanelEnabled = true;
+            InvokerCooldownUseCustomPos = false;
+            InvokerCooldownLeft = 0;
+            InvokerCooldownTop = 0;
             LastUpdateNotified = "";
             BuildSource = "opendota";
             OverlayShowCounters = true;

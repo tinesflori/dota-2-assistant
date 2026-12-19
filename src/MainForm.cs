@@ -1311,6 +1311,9 @@ namespace DotaAssistant
             _trayEnemyCooldownItem.Click += delegate { ToggleEnemyCooldownPanel(); };
             menu.Items.Add(_trayEnemyCooldownItem);
             menu.Items.Add("Враги для окна КД: выбрать вручную…", null, delegate { ShowFromTray(); OnPickEnemyHeroes(); });
+            _trayInvokerCooldownItem = new ToolStripMenuItem("Панель скиллов Invoker: вкл");
+            _trayInvokerCooldownItem.Click += delegate { ToggleInvokerCooldownPanel(); };
+            menu.Items.Add(_trayInvokerCooldownItem);
             _trayMinimapItem = new ToolStripMenuItem("Метки врагов на мини-карте: вкл");
             _trayMinimapItem.Click += delegate { ToggleMinimapOverlay(); };
             menu.Items.Add(_trayMinimapItem);
@@ -1321,6 +1324,7 @@ namespace DotaAssistant
             _tray.DoubleClick += delegate { ShowFromTray(); };
             _tray.Visible = true;
             UpdateEnemyCooldownTrayText();
+            UpdateInvokerCooldownTrayText();
             UpdateMinimapTrayText();
         }
 
@@ -1392,6 +1396,7 @@ namespace DotaAssistant
             try { if (_gsi != null) _gsi.Stop(); } catch { }
             try { if (_minimapOverlay != null) { _minimapOverlay.Close(); _minimapOverlay.Dispose(); _minimapOverlay = null; } } catch { }
             try { if (_cooldownForm != null) { _cooldownForm.Close(); _cooldownForm.Dispose(); _cooldownForm = null; } } catch { }
+            try { if (_invokerForm != null) { _invokerForm.Close(); _invokerForm.Dispose(); _invokerForm = null; } } catch { }
             try { if (_overlayBar != null) { _overlayBar.Close(); _overlayBar.Dispose(); _overlayBar = null; } } catch { }
             try { if (_overlay != null) { _overlay.Close(); _overlay.Dispose(); _overlay = null; } } catch { }
             try { if (_hotkeyOk) UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
@@ -2246,6 +2251,7 @@ namespace DotaAssistant
             try { DraftScreenTick(st); } catch { }
             // Мини-карта обновляется своим таймером 300 мс; дублировать её здесь каждый секундный тик не нужно.
             try { UpdateCooldownPanel(st); } catch { }
+            try { UpdateInvokerCooldownPanel(st); } catch { }
             try { EnemyScanTick(st); } catch { }
             if (st == null)
             {
@@ -3838,6 +3844,7 @@ namespace DotaAssistant
                     }
                     ApplyCooldownPanelLookAndPosition();
                     try { UpdateCooldownPanel(LiveState()); } catch { }
+                    try { UpdateInvokerCooldownPanel(LiveState()); } catch { }
                 }
             }
         }
