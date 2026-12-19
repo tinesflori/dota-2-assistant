@@ -28,7 +28,6 @@ namespace DotaAssistant
         private CheckBox chkOverlayScrBlock;
         private CheckBox chkOverlayBar;
         private CheckBox chkCooldownPanel;
-        private CheckBox chkInvokerPanel;
         private CheckBox chkEnemyAiScan;
         private CheckBox chkVoice;
         private ComboBox cboBuildSource;
@@ -44,7 +43,7 @@ namespace DotaAssistant
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(620, 1056);
+            ClientSize = new Size(620, 1028);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(245, 246, 250);
 
@@ -144,8 +143,6 @@ namespace DotaAssistant
             chkOverlayBar.Font = new Font("Segoe UI", 8.5f);
             chkCooldownPanel = AddCheck(t, "Отдельное окно «КД врагов» поверх игры — не зависит от оверлея, двигать за заголовок", s.EnemyCooldownPanelEnabled);
             chkCooldownPanel.Font = new Font("Segoe UI", 8.5f);
-            chkInvokerPanel = AddCheck(t, "Комбо-панель скиллов Invoker (конструктор комбо + кулдауны) — видна в матче за Invoker", s.InvokerCooldownPanelEnabled);
-            chkInvokerPanel.Font = new Font("Segoe UI", 8.5f);
             chkEnemyAiScan = AddCheck(t, "Автоопределение вражеских кастов ИИ по экрану (медленно, может ошибаться; выкл)", s.EnemyAiScanEnabled);
             chkEnemyAiScan.Font = new Font("Segoe UI", 8.5f);
             t.Controls.Add(MakeLabel("Положение оверлея на экране:"), 0, t.RowCount);
@@ -412,7 +409,6 @@ namespace DotaAssistant
             s.OverlayShowScreenAi = chkOverlayScrBlock.Checked;
             s.OverlayShowBar = chkOverlayBar.Checked;
             s.EnemyCooldownPanelEnabled = chkCooldownPanel.Checked;
-            s.InvokerCooldownPanelEnabled = chkInvokerPanel.Checked;
             s.EnemyAiScanEnabled = chkEnemyAiScan.Checked;
         }
 

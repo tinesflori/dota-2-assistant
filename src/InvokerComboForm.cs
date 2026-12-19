@@ -11,15 +11,16 @@ using System.Windows.Forms;
 namespace DotaAssistant
 {
     /// <summary>
-    /// Интерактивная комбо-панель Invoker в стиле тёмного градиентного интерфейса:
+    /// Компактная интерактивная комбо-панель Invoker (420×224 логических пикселя, масштаб 60–160%):
     /// слева список 10 вызванных способностей (рецепт Q/W/E, статус/КД), справа конструктор
     /// 6 комбо по 6 слотов (клик по слоту/способности/предмету, ПКМ — очистить), Eul/Refresher,
     /// авто-переключатель шагов по кастам GSI и CD-панель из 10 слотов.
     /// </summary>
     public class InvokerComboForm : Form
     {
-        public const int LogicalW = 800;
-        public const int LogicalH = 570;
+        public const int LogicalW = 420;
+        public const int LogicalH = 224;
+        private const float HeaderDragBottom = 21f;
 
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
@@ -48,7 +49,7 @@ namespace DotaAssistant
         private readonly List<InvokerComboCatalog.SpellDef> _spells = InvokerComboCatalog.OrderedSpells();
         private readonly Dictionary<string, CooldownForm.CooldownRow> _cooldownByDisplay = new Dictionary<string, CooldownForm.CooldownRow>(StringComparer.OrdinalIgnoreCase);
         private float _scale = 1f;
-        private int _opacity = 86;
+        private int _opacity = 90;
         private string _selectedAbility = "";
         private string _hover = "";
         private bool _dragging = false;
@@ -59,6 +60,8 @@ namespace DotaAssistant
         public InvokerComboModel Model { get; private set; }
         public event Action MovedByUser;
         public event Action Changed;
+        /// <summary>ПКМ по заголовку панели — запрос окна настроек (размер, прозрачность, позиция, комбо).</summary>
+        public event Action SettingsRequested;
 
         public InvokerComboForm(InvokerComboModel model)
         {
@@ -90,7 +93,7 @@ namespace DotaAssistant
         public void ApplyLook(float scale, int opacityPercent)
         {
             if (scale < 0.6f) scale = 0.6f;
-            if (scale > 1.8f) scale = 1.8f;
+            if (scale > 1.6f) scale = 1.6f;
             if (opacityPercent < 25) opacityPercent = 25;
             if (opacityPercent > 100) opacityPercent = 100;
             bool sizeChanged = Math.Abs(_scale - scale) > 0.001f;
@@ -99,10 +102,16 @@ namespace DotaAssistant
             try { Opacity = Math.Max(0.25, Math.Min(1.0, opacityPercent / 100.0)); } catch { }
             if (sizeChanged)
             {
-                int w = Math.Max(400, (int)Math.Round(LogicalW * _scale));
-                int h = Math.Max(300, (int)Math.Round(LogicalH * _scale));
+                int w = Math.Max(200, (int)Math.Round(LogicalW * _scale));
+                int h = Math.Max(120, (int)Math.Round(LogicalH * _scale));
                 if (Width != w || Height != h) Size = new Size(w, h);
             }
+            Invalidate();
+        }
+
+        public void BindModel(InvokerComboModel model)
+        {
+            Model = model ?? new InvokerComboModel();
             Invalidate();
         }
 
@@ -135,7 +144,7 @@ namespace DotaAssistant
             catch { }
         }
 
-        // ===================== геометрия (логические координаты) =====================
+        // ===================== геометрия (логические координаты, компактная раскладка) =====================
 
         private static Font GetFont(float px, FontStyle style)
         {
@@ -205,7 +214,8 @@ namespace DotaAssistant
                 Color c = OrbColor(recipe[i]);
                 r += c.R; g += c.G; b += c.B;
             }
-            return Color.FromArgb(255, r / recipe.Length, g / recipe.Length, b / recipe.Length);
+            int n = recipe.Length;
+            return Color.FromArgb(255, r / n, g / n, b / n);
         }
 
         private static Color Tint(Color c, float amount)
@@ -213,16 +223,16 @@ namespace DotaAssistant
             return Color.FromArgb(255, (int)Math.Round(c.R * amount), (int)Math.Round(c.G * amount), (int)Math.Round(c.B * amount));
         }
 
-        private static RectangleF AbilityRect(int i) { return new RectangleF(18, 78 + i * 40, 346, 37); }
-        private RectangleF TabRect(int i) { return new RectangleF(382 + i * 67, 86, 62, 34); }
-        private RectangleF StripRect(int i) { return new RectangleF(382 + i * 67, 126, 62, 28); }
-        private RectangleF BigSlotRect(int i) { return new RectangleF(392 + i * 55, 205, 48, 48); }
-        private static RectangleF PlusRect() { return new RectangleF(726, 208, 42, 42); }
-        private static RectangleF EulRect() { return new RectangleF(382, 308, 122, 54); }
-        private static RectangleF RefresherRect() { return new RectangleF(512, 308, 162, 54); }
-        private static RectangleF ClearRect() { return new RectangleF(682, 308, 100, 54); }
-        private RectangleF CdRect(int i) { return new RectangleF(384 + i * 40, 398, 36, 48); }
-        private static RectangleF AutoRect() { return new RectangleF(736, 42, 36, 36); }
+        private static RectangleF AbilityRect(int i) { return new RectangleF(6, 32 + i * 18f, 164, 16.5f); }
+        private static RectangleF TabRect(int i) { return new RectangleF(180 + i * 39.2f, 34, 37.2f, 17); }
+        private static RectangleF StripRect(int i) { return new RectangleF(180 + i * 39.2f, 53, 37.2f, 14); }
+        private static RectangleF BigSlotRect(int i) { return new RectangleF(190.5f + i * 31f, 77, 29, 28); }
+        private static RectangleF PlusRect() { return new RectangleF(377.5f, 77, 26, 28); }
+        private static RectangleF EulRect() { return new RectangleF(180, 116, 75, 18); }
+        private static RectangleF RefresherRect() { return new RectangleF(259.5f, 116, 75, 18); }
+        private static RectangleF ClearRect() { return new RectangleF(339, 116, 75, 18); }
+        private static RectangleF CdRect(int i) { return new RectangleF(180 + i * 23.6f, 147, 21.6f, 31); }
+        private static RectangleF AutoRect() { return new RectangleF(399, 3.5f, 14, 14); }
 
         private PointF ToLogical(Point p)
         {
@@ -262,8 +272,20 @@ namespace DotaAssistant
         {
             base.OnMouseDown(e);
             PointF p = ToLogical(e.Location);
-            if (e.Button == MouseButtons.Left && p.Y < 40f)
+            if (p.Y < HeaderDragBottom && (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right))
             {
+                if (e.Button == MouseButtons.Right)
+                {
+                    Action sev = SettingsRequested;
+                    if (sev != null) { try { sev(); } catch { } }
+                    return;
+                }
+                if (HitTest(p) == "auto")
+                {
+                    Model.AutoSwitcher = !Model.AutoSwitcher;
+                    OnChanged();
+                    return;
+                }
                 _dragging = true;
                 _dragMoved = false;
                 _dragCursor = Cursor.Position;
@@ -411,51 +433,61 @@ namespace DotaAssistant
             g.ScaleTransform(_scale, _scale);
 
             // Фон + градиентная рамка
-            using (GraphicsPath bgPath = RoundRect(new RectangleF(1, 1, LogicalW - 2, LogicalH - 2), 14))
+            using (GraphicsPath bgPath = RoundRect(new RectangleF(1, 1, LogicalW - 2, LogicalH - 2), 9))
             using (SolidBrush bg = new SolidBrush(PanelCol))
             using (LinearGradientBrush gb = MakeFlowBrush(new RectangleF(0, 0, LogicalW, LogicalH), 0f))
-            using (Pen border = new Pen(gb, 2.2f))
+            using (Pen border = new Pen(gb, 1.8f))
             {
                 g.FillPath(bg, bgPath);
                 g.DrawPath(border, bgPath);
             }
-            using (LinearGradientBrush topGlow = MakeFlowBrush(new RectangleF(14, 40, LogicalW - 28, 2), 0f))
-                g.FillRectangle(topGlow, 14, 40, LogicalW - 28, 1.6f);
+            using (LinearGradientBrush topGlow = MakeFlowBrush(new RectangleF(12, 21, LogicalW - 24, 1.4f), 0f))
+                g.FillRectangle(topGlow, 12, 20.2f, LogicalW - 24, 1.1f);
 
             // Заголовок / подсказка перетаскивания
-            DrawText(g, "INVOKER · КОМБО-КОНСТРУКТОР", 18, FontStyle.Bold, TextCol, new RectangleF(18, 7, 500, 28), StringAlignment.Near, StringAlignment.Center, false);
-            DrawText(g, "перетащить за заголовок · данные GSI", 10.5f, FontStyle.Regular, MutedCol, new RectangleF(466, 8, 316, 26), StringAlignment.Far, StringAlignment.Center, false);
+            DrawText(g, "INVOKER · КОМБО", 9.8f, FontStyle.Bold, TextCol, new RectangleF(10, 2, 140, 17), StringAlignment.Near, StringAlignment.Center, false);
+            DrawText(g, "GSI · тянуть · ПКМ по заголовку — настройки", 6.6f, FontStyle.Regular, MutedCol, new RectangleF(150, 2, 190, 17), StringAlignment.Far, StringAlignment.Center, true);
+
+            // Авто-переключатель (зелёная/красная рамка) в шапке
+            bool auto = Model.AutoSwitcher;
+            Color ac = auto ? GreenCol : RedCol;
+            DrawText(g, "АВТО", 6.6f, FontStyle.Bold, ac, new RectangleF(346, 3, 50, 15), StringAlignment.Far, StringAlignment.Center, false);
+            RectangleF ar = AutoRect();
+            bool ahover = _hover == "auto";
+            FillRound(g, ar, 4f, ahover ? Color.FromArgb(255, 16, 17, 24) : Color.FromArgb(255, 14, 15, 21));
+            StrokeRound(g, ar, 4f, ac, 1.9f);
+            DrawText(g, auto ? "A" : "×", 7.6f, FontStyle.Bold, ac, ar, StringAlignment.Center, StringAlignment.Center, false);
 
             DrawAbilityList(g);
             DrawComboBuilder(g);
-            DrawHint(g);
+            DrawHints(g);
         }
 
         private void DrawAbilityList(Graphics g)
         {
-            DrawText(g, "СПИСОК СПОСОБНОСТЕЙ", 13f, FontStyle.Bold, TextCol, new RectangleF(20, 48, 342, 22), StringAlignment.Near, StringAlignment.Center, false);
+            DrawText(g, "СПОСОБНОСТИ", 7.2f, FontStyle.Bold, TextCol, new RectangleF(8, 21, 162, 10), StringAlignment.Near, StringAlignment.Center, false);
             for (int i = 0; i < _spells.Count; i++)
             {
                 InvokerComboCatalog.SpellDef def = _spells[i];
                 RectangleF r = AbilityRect(i);
                 bool selected = string.Equals(_selectedAbility, def.Key, StringComparison.OrdinalIgnoreCase);
                 bool hover = _hover == "ability:" + i;
-                FillRound(g, r, 9f, hover ? RowHoverCol : RowCol);
-                StrokeRound(g, r, 9f, selected ? OrangeCol : Color.FromArgb(255, 52, 56, 74), selected ? 2.2f : 1.2f);
+                FillRound(g, r, 4f, hover ? RowHoverCol : RowCol);
+                StrokeRound(g, r, 4f, selected ? OrangeCol : Color.FromArgb(255, 50, 54, 70), selected ? 1.3f : 0.8f);
 
                 // Рецепт Q/W/E — три цветных чипа
-                float cx = r.X + 8f, cy = r.Y + (r.Height - 20f) / 2f;
+                float cx = r.X + 4f, cy = r.Y + (r.Height - 11f) / 2f;
                 for (int k = 0; k < def.Recipe.Length && k < 3; k++)
                 {
                     char ch = def.Recipe[k];
                     Color oc = OrbColor(ch);
-                    RectangleF chip = new RectangleF(cx + k * 18f, cy, 16f, 20f);
-                    FillRound(g, chip, 4f, Color.FromArgb(48, oc.R, oc.G, oc.B));
-                    StrokeRound(g, chip, 4f, Color.FromArgb(205, oc.R, oc.G, oc.B), 1.1f);
-                    DrawText(g, ch.ToString(), 11f, FontStyle.Bold, oc, chip, StringAlignment.Center, StringAlignment.Center, false);
+                    RectangleF chip = new RectangleF(cx + k * 10f, cy, 9f, 11f);
+                    FillRound(g, chip, 2.2f, Color.FromArgb(48, oc.R, oc.G, oc.B));
+                    StrokeRound(g, chip, 2.2f, Color.FromArgb(205, oc.R, oc.G, oc.B), 0.8f);
+                    DrawText(g, ch.ToString(), 6.5f, FontStyle.Bold, oc, chip, StringAlignment.Center, StringAlignment.Center, false);
                 }
 
-                DrawText(g, def.Display, 13f, FontStyle.Bold, TextCol, new RectangleF(r.X + 68f, r.Y, 196f, r.Height), StringAlignment.Near, StringAlignment.Center, true);
+                DrawText(g, def.Display, 8.2f, FontStyle.Bold, TextCol, new RectangleF(r.X + 37f, r.Y, 86f, r.Height), StringAlignment.Near, StringAlignment.Center, true);
                 CooldownForm.CooldownRow cd = FindCooldown(def.Display);
                 string status;
                 Color scol;
@@ -474,23 +506,13 @@ namespace DotaAssistant
                     status = "—";
                     scol = MutedCol;
                 }
-                DrawText(g, status, 12f, FontStyle.Bold, scol, new RectangleF(r.Right - 72f, r.Y, 64f, r.Height), StringAlignment.Far, StringAlignment.Center, false);
+                DrawText(g, status, 7.4f, FontStyle.Bold, scol, new RectangleF(r.Right - 43f, r.Y, 39f, r.Height), StringAlignment.Far, StringAlignment.Center, false);
             }
         }
 
         private void DrawComboBuilder(Graphics g)
         {
-            DrawText(g, "КОНСТРУКТОР КОМБО", 13f, FontStyle.Bold, TextCol, new RectangleF(382, 48, 260, 22), StringAlignment.Near, StringAlignment.Center, false);
-
-            // Авто-переключатель (зелёная/красная рамка как в референсе)
-            bool auto = Model.AutoSwitcher;
-            Color ac = auto ? GreenCol : RedCol;
-            DrawText(g, "АВТО", 10f, FontStyle.Bold, ac, new RectangleF(682, 46, 48, 28), StringAlignment.Far, StringAlignment.Center, false);
-            RectangleF ar = AutoRect();
-            bool ahover = _hover == "auto";
-            FillRound(g, ar, 7f, ahover ? Color.FromArgb(255, 16, 17, 24) : Color.FromArgb(255, 14, 15, 21));
-            StrokeRound(g, ar, 7f, ac, 3.2f);
-            DrawText(g, auto ? "A" : "×", 15f, FontStyle.Bold, ac, ar, StringAlignment.Center, StringAlignment.Center, false);
+            DrawText(g, "КОНСТРУКТОР КОМБО", 7.2f, FontStyle.Bold, TextCol, new RectangleF(180, 21, 150, 10), StringAlignment.Near, StringAlignment.Center, false);
 
             // Вкладки комбо #1..#6
             for (int i = 0; i < InvokerComboModel.ComboCount; i++)
@@ -498,10 +520,9 @@ namespace DotaAssistant
                 RectangleF r = TabRect(i);
                 bool sel = i == Model.SelectedCombo;
                 bool hover = _hover == "tab:" + i;
-                FillRound(g, r, 8f, sel ? OrangeCol : (hover ? RowHoverCol : RowCol));
-                if (!sel) StrokeRound(g, r, 8f, Color.FromArgb(255, 54, 58, 76), 1.2f);
-                string label = "#" + (i + 1);
-                DrawText(g, label, 13f, FontStyle.Bold, sel ? Color.FromArgb(255, 24, 25, 30) : TextCol, r, StringAlignment.Center, StringAlignment.Center, false);
+                FillRound(g, r, 4f, sel ? OrangeCol : (hover ? RowHoverCol : RowCol));
+                if (!sel) StrokeRound(g, r, 4f, Color.FromArgb(255, 52, 56, 72), 0.8f);
+                DrawText(g, "#" + (i + 1), 8.2f, FontStyle.Bold, sel ? Color.FromArgb(255, 24, 25, 30) : TextCol, r, StringAlignment.Center, StringAlignment.Center, false);
             }
 
             // Компактная строка выбранного комбо (6 мини-слотов)
@@ -512,7 +533,7 @@ namespace DotaAssistant
                 bool active = s == Model.ActiveSlot;
                 bool hit = _hover == "slot:" + s;
                 Color fill = RowCol;
-                Color border = active ? OrangeCol : Color.FromArgb(255, 54, 58, 76);
+                Color border = active ? OrangeCol : Color.FromArgb(255, 52, 56, 72);
                 if (key.Length > 0)
                 {
                     string recipe = InvokerComboCatalog.Recipe(key);
@@ -521,41 +542,41 @@ namespace DotaAssistant
                     if (!active) border = Color.FromArgb(220, kc.R, kc.G, kc.B);
                 }
                 if (hit) fill = RowHoverCol;
-                FillRound(g, r, 6f, active && key.Length == 0 ? Tint(OrangeCol, 0.72f) : fill);
-                StrokeRound(g, r, 6f, border, active ? 2f : 1.2f);
-                DrawText(g, key.Length > 0 ? InvokerComboCatalog.Abbrev(key) : "·", 9.5f, FontStyle.Bold,
+                FillRound(g, r, 3.5f, active && key.Length == 0 ? Tint(OrangeCol, 0.72f) : fill);
+                StrokeRound(g, r, 3.5f, border, active ? 1.4f : 0.8f);
+                DrawText(g, key.Length > 0 ? InvokerComboCatalog.Abbrev(key) : "·", 6.2f, FontStyle.Bold,
                     active && key.Length == 0 ? Color.FromArgb(255, 24, 25, 30) : (key.Length > 0 ? TextCol : MutedCol),
                     r, StringAlignment.Center, StringAlignment.Center, true);
             }
 
             // Большая панель конструктора с 6 слотами и "+"
-            RectangleF panel = new RectangleF(382, 162, 400, 134);
-            FillRound(g, panel, 12f, Color.FromArgb(255, 22, 23, 30));
-            using (LinearGradientBrush gb = MakeFlowBrush(new RectangleF(panel.X, panel.Y, panel.Width, 2), 0f))
+            RectangleF panel = new RectangleF(180, 70, 234, 42);
+            FillRound(g, panel, 6f, Color.FromArgb(255, 22, 23, 30));
+            using (LinearGradientBrush gb = MakeFlowBrush(new RectangleF(panel.X, panel.Y, panel.Width, 1.4f), 0f))
             {
-                g.FillRectangle(gb, panel.X + 10, panel.Y, panel.Width - 20, 1.6f);
-                g.FillRectangle(gb, panel.X + 10, panel.Bottom - 1.6f, panel.Width - 20, 1.6f);
+                g.FillRectangle(gb, panel.X + 8, panel.Y, panel.Width - 16, 1.1f);
+                g.FillRectangle(gb, panel.X + 8, panel.Bottom - 1.1f, panel.Width - 16, 1.1f);
             }
             for (int s = 0; s < InvokerComboModel.SlotCount; s++)
                 DrawBigSlot(g, s);
 
             RectangleF pr = PlusRect();
             bool phover = _hover == "plus";
-            FillRound(g, pr, 9f, phover ? Color.FromArgb(255, 46, 48, 64) : RowCol);
-            StrokeRound(g, pr, 100f, Color.FromArgb(255, 72, 78, 104), 1.6f);
-            DrawText(g, "+", 26f, FontStyle.Bold, phover ? OrangeCol : TextCol, pr, StringAlignment.Center, StringAlignment.Center, false);
+            FillRound(g, pr, 5f, phover ? Color.FromArgb(255, 46, 48, 64) : RowCol);
+            StrokeRound(g, pr, 5f, Color.FromArgb(255, 72, 78, 104), 1.1f);
+            DrawText(g, "+", 15f, FontStyle.Bold, phover ? OrangeCol : TextCol, pr, StringAlignment.Center, StringAlignment.Center, false);
 
             // Кнопки Eul / Refresher / Очистить
-            DrawItemButton(g, EulRect(), "eul", "Eul's", "Scepter", GetIcon(InvokerComboAssets.EulBase64, ref _eulIcon));
-            DrawItemButton(g, RefresherRect(), "refresher", "Refresher", "Orb", GetIcon(InvokerComboAssets.RefresherBase64, ref _refresherIcon));
+            DrawItemButton(g, EulRect(), "eul", "Eul's", GetIcon(InvokerComboAssets.EulBase64, ref _eulIcon));
+            DrawItemButton(g, RefresherRect(), "refresher", "Refresher", GetIcon(InvokerComboAssets.RefresherBase64, ref _refresherIcon));
             RectangleF cr = ClearRect();
             bool chov = _hover == "clear";
-            FillRound(g, cr, 10f, chov ? Color.FromArgb(255, 54, 34, 40) : RowCol);
-            StrokeRound(g, cr, 10f, chov ? RedCol : Color.FromArgb(255, 74, 60, 72), 1.4f);
-            DrawText(g, "Очистить", 11.5f, FontStyle.Bold, chov ? Color.FromArgb(255, 255, 196, 196) : MutedCol, cr, StringAlignment.Center, StringAlignment.Center, false);
+            FillRound(g, cr, 5f, chov ? Color.FromArgb(255, 54, 34, 40) : RowCol);
+            StrokeRound(g, cr, 5f, chov ? RedCol : Color.FromArgb(255, 70, 58, 70), 1f);
+            DrawText(g, "Очистить", 7.2f, FontStyle.Bold, chov ? Color.FromArgb(255, 255, 196, 196) : MutedCol, cr, StringAlignment.Center, StringAlignment.Center, false);
 
             // CD-панель из 10 слотов
-            DrawText(g, "КУЛДАУНЫ СПОСОБНОСТЕЙ", 12f, FontStyle.Bold, Color.FromArgb(255, 196, 204, 226), new RectangleF(382, 372, 400, 22), StringAlignment.Near, StringAlignment.Center, false);
+            DrawText(g, "КУЛДАУНЫ", 6.8f, FontStyle.Bold, Color.FromArgb(255, 196, 204, 226), new RectangleF(180, 135, 234, 10), StringAlignment.Near, StringAlignment.Center, false);
             for (int i = 0; i < _spells.Count; i++) DrawCdSlot(g, i);
         }
 
@@ -567,15 +588,15 @@ namespace DotaAssistant
             bool hover = _hover == "slot:" + s;
             if (key.Length == 0)
             {
-                FillRound(g, r, 9f, active ? OrangeCol : (hover ? RowHoverCol : RowCol));
-                if (!active) StrokeRound(g, r, 9f, Color.FromArgb(255, 68, 74, 98), 1.4f);
-                DrawText(g, (s + 1).ToString(), 28f, FontStyle.Bold, active ? Color.FromArgb(255, 24, 25, 30) : TextCol, r, StringAlignment.Center, StringAlignment.Center, false);
+                FillRound(g, r, 5f, active ? OrangeCol : (hover ? RowHoverCol : RowCol));
+                if (!active) StrokeRound(g, r, 5f, Color.FromArgb(255, 64, 70, 92), 1f);
+                DrawText(g, (s + 1).ToString(), 14f, FontStyle.Bold, active ? Color.FromArgb(255, 24, 25, 30) : TextCol, r, StringAlignment.Center, StringAlignment.Center, false);
                 return;
             }
             if (InvokerComboCatalog.IsItem(key))
             {
-                FillRound(g, r, 9f, active ? Color.FromArgb(255, 70, 50, 26) : RowCol);
-                StrokeRound(g, r, 9f, active ? OrangeCol : (key == InvokerComboCatalog.ItemEul ? CyanCol : GreenCol), active ? 3f : 1.8f);
+                FillRound(g, r, 5f, active ? Color.FromArgb(255, 70, 50, 26) : RowCol);
+                StrokeRound(g, r, 5f, active ? OrangeCol : (key == InvokerComboCatalog.ItemEul ? CyanCol : GreenCol), active ? 1.8f : 1.1f);
                 Bitmap icon = key == InvokerComboCatalog.ItemEul
                     ? GetIcon(InvokerComboAssets.EulBase64, ref _eulIcon)
                     : GetIcon(InvokerComboAssets.RefresherBase64, ref _refresherIcon);
@@ -584,43 +605,45 @@ namespace DotaAssistant
                     using (ImageAttributes ia = new ImageAttributes())
                     {
                         ia.SetWrapMode(WrapMode.TileFlipXY);
-                        g.DrawImage(icon, new RectangleF(r.X + 3f, r.Y + 3f, r.Width - 6f, r.Height - 6f));
+                        g.DrawImage(icon, new RectangleF(r.X + 3.5f, r.Y + 3f, r.Width - 7f, r.Height - 6f));
                     }
                 }
                 else
                 {
-                    DrawText(g, InvokerComboCatalog.Abbrev(key), 10f, FontStyle.Bold, TextCol, r, StringAlignment.Center, StringAlignment.Center, true);
+                    DrawText(g, InvokerComboCatalog.Abbrev(key), 6.5f, FontStyle.Bold, TextCol, r, StringAlignment.Center, StringAlignment.Center, true);
                 }
-                DrawText(g, (s + 1).ToString(), 8.5f, FontStyle.Bold, active ? Color.FromArgb(255, 25, 25, 30) : MutedCol, new RectangleF(r.X + 4f, r.Y + 2f, 14f, 12f), StringAlignment.Near, StringAlignment.Center, false);
+                DrawText(g, (s + 1).ToString(), 5.4f, FontStyle.Bold, active ? Color.FromArgb(255, 25, 25, 30) : MutedCol, new RectangleF(r.X + 2f, r.Y + 1f, 8f, 8f), StringAlignment.Near, StringAlignment.Center, false);
                 return;
             }
             string recipe = InvokerComboCatalog.Recipe(key);
             Color kc = RecipeColor(recipe);
             if (active)
             {
-                FillRound(g, r, 9f, OrangeCol);
-                DrawText(g, InvokerComboCatalog.Abbrev(key), 11.5f, FontStyle.Bold, Color.FromArgb(255, 24, 25, 30), new RectangleF(r.X, r.Y + 6f, r.Width, 24f), StringAlignment.Center, StringAlignment.Center, true);
-                DrawText(g, recipe, 8.5f, FontStyle.Bold, Color.FromArgb(255, 55, 40, 22), new RectangleF(r.X, r.Y + 28f, r.Width, 14f), StringAlignment.Center, StringAlignment.Center, false);
+                FillRound(g, r, 5f, OrangeCol);
+                DrawText(g, InvokerComboCatalog.Abbrev(key), 7.6f, FontStyle.Bold, Color.FromArgb(255, 24, 25, 30), new RectangleF(r.X, r.Y + 3f, r.Width, 14f), StringAlignment.Center, StringAlignment.Center, true);
+                DrawText(g, recipe, 5.6f, FontStyle.Bold, Color.FromArgb(255, 55, 40, 22), new RectangleF(r.X, r.Y + 16f, r.Width, 10f), StringAlignment.Center, StringAlignment.Center, false);
             }
             else
             {
-                FillRound(g, r, 9f, hover ? RowHoverCol : RowCol);
-                StrokeRound(g, r, 9f, Color.FromArgb(220, kc.R, kc.G, kc.B), 1.8f);
-                DrawText(g, InvokerComboCatalog.Abbrev(key), 11.5f, FontStyle.Bold, TextCol, new RectangleF(r.X, r.Y + 6f, r.Width, 24f), StringAlignment.Center, StringAlignment.Center, true);
-                DrawText(g, recipe, 8.5f, FontStyle.Bold, kc, new RectangleF(r.X, r.Y + 28f, r.Width, 14f), StringAlignment.Center, StringAlignment.Center, false);
+                FillRound(g, r, 5f, hover ? RowHoverCol : RowCol);
+                StrokeRound(g, r, 5f, Color.FromArgb(220, kc.R, kc.G, kc.B), 1.1f);
+                DrawText(g, InvokerComboCatalog.Abbrev(key), 7.6f, FontStyle.Bold, TextCol, new RectangleF(r.X, r.Y + 3f, r.Width, 14f), StringAlignment.Center, StringAlignment.Center, true);
+                DrawText(g, recipe, 5.6f, FontStyle.Bold, kc, new RectangleF(r.X, r.Y + 16f, r.Width, 10f), StringAlignment.Center, StringAlignment.Center, false);
             }
         }
 
-        private void DrawItemButton(Graphics g, RectangleF r, string id, string line1, string line2, Bitmap icon)
+        private void DrawItemButton(Graphics g, RectangleF r, string id, string label, Bitmap icon)
         {
             bool hover = _hover == id;
-            FillRound(g, r, 10f, hover ? RowHoverCol : RowCol);
-            StrokeRound(g, r, 10f, hover ? OrangeCol : Color.FromArgb(255, 58, 62, 82), hover ? 1.8f : 1.2f);
+            FillRound(g, r, 5f, hover ? RowHoverCol : RowCol);
+            StrokeRound(g, r, 5f, hover ? OrangeCol : Color.FromArgb(255, 56, 60, 78), hover ? 1.2f : 0.8f);
+            float tx = r.X + 4f;
             if (icon != null)
-                g.DrawImage(icon, new RectangleF(r.X + 7f, r.Y + 7f, 40f, 40f));
-            float tx = icon != null ? r.X + 52f : r.X + 10f;
-            DrawText(g, line1, 11f, FontStyle.Bold, TextCol, new RectangleF(tx, r.Y + 7f, r.Right - tx - 6f, 20f), StringAlignment.Near, StringAlignment.Center, true);
-            DrawText(g, line2, 10.5f, FontStyle.Regular, MutedCol, new RectangleF(tx, r.Y + 26f, r.Right - tx - 6f, 20f), StringAlignment.Near, StringAlignment.Center, true);
+            {
+                g.DrawImage(icon, new RectangleF(r.X + 4f, r.Y + 2f, 14f, 14f));
+                tx = r.X + 20f;
+            }
+            DrawText(g, label, 6.8f, FontStyle.Bold, TextCol, new RectangleF(tx, r.Y, r.Right - tx - 3f, r.Height), StringAlignment.Near, StringAlignment.Center, true);
         }
 
         private void DrawCdSlot(Graphics g, int i)
@@ -634,30 +657,27 @@ namespace DotaAssistant
             bool hover = _hover == "cd:" + i;
             Color fill = hover ? RowHoverCol : Color.FromArgb(255, 29, 31, 42);
             if (selected) fill = Color.FromArgb(255, 55, 42, 24);
-            FillRound(g, r, 6f, fill);
+            FillRound(g, r, 3.5f, fill);
             Color border;
             if (prepared) border = GreenCol;
             else if (selected) border = OrangeCol;
             else if (cooling) border = Color.FromArgb(255, 105, 86, 72);
-            else border = Color.FromArgb(200, CyanCol.R, CyanCol.G, CyanCol.B);
-            if (!prepared && !selected && !cooling)
+            else
             {
-                // Плавный градиент по ряду слотов: cyan → pink → orange
                 float t = _spells.Count > 1 ? i / (float)(_spells.Count - 1) : 0f;
-                Color a = t < 0.5f ? Blend(CyanCol, PinkCol, t * 2f) : Blend(PinkCol, ExortCol, (t - 0.5f) * 2f);
-                border = a;
+                border = t < 0.5f ? Blend(CyanCol, PinkCol, t * 2f) : Blend(PinkCol, ExortCol, (t - 0.5f) * 2f);
             }
-            StrokeRound(g, r, 6f, border, prepared || selected ? 2.2f : 1.6f);
-            DrawText(g, def.Abbrev, 9.5f, FontStyle.Bold, prepared ? GreenCol : TextCol, new RectangleF(r.X, r.Y + 2f, r.Width, 18f), StringAlignment.Center, StringAlignment.Center, true);
+            StrokeRound(g, r, 3.5f, border, prepared || selected ? 1.5f : 1.1f);
+            DrawText(g, def.Abbrev, 5.8f, FontStyle.Bold, prepared ? GreenCol : TextCol, new RectangleF(r.X, r.Y + 1f, r.Width, 9f), StringAlignment.Center, StringAlignment.Center, true);
             if (cooling)
             {
                 using (SolidBrush dim = new SolidBrush(Color.FromArgb(120, 12, 13, 18)))
-                    g.FillRectangle(dim, r.X + 2f, r.Y + 19f, r.Width - 4f, r.Height - 21f);
-                DrawText(g, ((int)Math.Ceiling(cd.Remaining)).ToString(), 15f, FontStyle.Bold, OrangeCol, new RectangleF(r.X, r.Y + 18f, r.Width, 28f), StringAlignment.Center, StringAlignment.Center, false);
+                    g.FillRectangle(dim, r.X + 1.5f, r.Y + 11f, r.Width - 3f, r.Height - 12.5f);
+                DrawText(g, ((int)Math.Ceiling(cd.Remaining)).ToString(), 8.6f, FontStyle.Bold, OrangeCol, new RectangleF(r.X, r.Y + 10f, r.Width, 19f), StringAlignment.Center, StringAlignment.Center, false);
             }
             else if (prepared)
             {
-                DrawText(g, "OK", 8.5f, FontStyle.Bold, GreenCol, new RectangleF(r.X, r.Y + 20f, r.Width, 24f), StringAlignment.Center, StringAlignment.Center, false);
+                DrawText(g, "OK", 6.1f, FontStyle.Bold, GreenCol, new RectangleF(r.X, r.Y + 13f, r.Width, 15f), StringAlignment.Center, StringAlignment.Center, false);
             }
         }
 
@@ -671,12 +691,13 @@ namespace DotaAssistant
                 (int)Math.Round(a.B + (b.B - a.B) * t));
         }
 
-        private void DrawHint(Graphics g)
+        private void DrawHints(Graphics g)
         {
-            DrawText(g, "Клик: слот 1–6 → способность или Eul/Refresher · ПКМ по слоту — очистить · «+» — вставить выбранное",
-                10.2f, FontStyle.Regular, Color.FromArgb(255, 178, 188, 214), new RectangleF(18, 510, 764, 20), StringAlignment.Center, StringAlignment.Center, true);
-            DrawText(g, "Авто-переключатель: после каста подсветка сама перейдёт к следующему шагу и затем к следующему комбо · оранжевый слот — активный шаг",
-                10.2f, FontStyle.Regular, Color.FromArgb(255, 150, 160, 188), new RectangleF(18, 532, 764, 20), StringAlignment.Center, StringAlignment.Center, true);
+            Color hc = Color.FromArgb(255, 168, 178, 204);
+            Color hc2 = Color.FromArgb(255, 142, 152, 180);
+            DrawText(g, "ЛКМ: способность → слот · ПКМ: очистить · + вставить", 6.1f, FontStyle.Regular, hc, new RectangleF(180, 181, 234, 10), StringAlignment.Center, StringAlignment.Center, true);
+            DrawText(g, "АВТО: каст → след. шаг (Eul/Refresher пропуск)", 6.1f, FontStyle.Regular, hc2, new RectangleF(180, 192, 234, 10), StringAlignment.Center, StringAlignment.Center, true);
+            DrawText(g, "Перетащить за заголовок · ПКМ по заголовку — настройки", 5.9f, FontStyle.Regular, hc2, new RectangleF(180, 203, 234, 10), StringAlignment.Center, StringAlignment.Center, true);
         }
     }
 }

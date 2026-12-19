@@ -50,6 +50,9 @@ namespace DotaAssistant
         public string InvokerComboData { get; set; }
         public bool InvokerComboAutoSwitcher { get; set; }
         public int InvokerComboSelected { get; set; }
+        public int InvokerComboScale { get; set; }
+        public int InvokerComboOpacity { get; set; }
+        public string InvokerComboPosition { get; set; }
         public bool LotusControllerEnabled { get; set; }
         public bool LotusTurboMode { get; set; }
         public bool LotusControllerUseCustomPos { get; set; }
@@ -125,6 +128,9 @@ namespace DotaAssistant
             InvokerComboData = "";
             InvokerComboAutoSwitcher = true;
             InvokerComboSelected = 0;
+            InvokerComboScale = 100;
+            InvokerComboOpacity = 90;
+            InvokerComboPosition = "top-center";
             LotusControllerEnabled = true;
             LotusTurboMode = false;
             LotusControllerUseCustomPos = false;
@@ -178,6 +184,12 @@ namespace DotaAssistant
             if (s.SteamAccount == null) s.SteamAccount = "";
             if (s.InvokerComboData == null) s.InvokerComboData = "";
             if (s.InvokerComboSelected < 0 || s.InvokerComboSelected >= InvokerComboModel.ComboCount) s.InvokerComboSelected = 0;
+            if (s.InvokerComboScale < 60 || s.InvokerComboScale > 160) s.InvokerComboScale = 100;
+            if (s.InvokerComboOpacity < 30 || s.InvokerComboOpacity > 100) s.InvokerComboOpacity = 90;
+            if (s.InvokerComboPosition != "top-center" && s.InvokerComboPosition != "top-left" && s.InvokerComboPosition != "top-right" &&
+                s.InvokerComboPosition != "bottom-center" && s.InvokerComboPosition != "custom")
+                s.InvokerComboPosition = "top-center";
+            if (s.InvokerCooldownUseCustomPos) s.InvokerComboPosition = "custom";
             if (s.LastUpdateNotified == null) s.LastUpdateNotified = "";
             if (s.EnemyManualHeroes == null) s.EnemyManualHeroes = "";
             if (string.IsNullOrEmpty(s.BuildSource) || (s.BuildSource != "opendota" && s.BuildSource != "dotabuff")) s.BuildSource = "opendota";

@@ -61,7 +61,7 @@ namespace DotaAssistant
                 }
                 if (_invokerForm != null && _settings != null)
                 {
-                    _invokerForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
+                    _invokerForm.ApplyLook(_settings.InvokerComboScale / 100f, _settings.InvokerComboOpacity);
                     ApplyInvokerCooldownPanelPosition();
                     _invokerForm.Invalidate();
                     _invokerForm.KeepOnTop();

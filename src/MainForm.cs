@@ -1316,6 +1316,9 @@ namespace DotaAssistant
             _trayInvokerCooldownItem = new ToolStripMenuItem("Панель скиллов Invoker: вкл");
             _trayInvokerCooldownItem.Click += delegate { ToggleInvokerCooldownPanel(); };
             menu.Items.Add(_trayInvokerCooldownItem);
+            _trayInvokerSettingsItem = new ToolStripMenuItem("Настройки комбо-панели Invoker…");
+            _trayInvokerSettingsItem.Click += delegate { OnInvokerComboSettingsClick(); };
+            menu.Items.Add(_trayInvokerSettingsItem);
             _trayLotusItem = new ToolStripMenuItem("Контроллер лотосов: вкл");
             _trayLotusItem.Click += delegate { ToggleLotusController(); };
             menu.Items.Add(_trayLotusItem);
