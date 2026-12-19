@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -8,26 +9,34 @@ namespace DotaAssistant
 {
     /// <summary>
     /// Чтение среднего урона героя с HUD Dota 2 (число рядом с иконкой меча):
-    /// «54» или «72+7» → 54 / 79. Снимаем узкий кроп области между портретом и мечом
-    /// (48×28 при 1080p), затем обрезаем по ярким пикселям текста и увеличиваем в 6 раз.
-    /// Tesseract запускается редко (при смене предметов/уровня и периодически, только когда рядом крипы).
+    /// «54» или «72+7» → 54 / 79. В новых раскладках HUD (и при смене масштаба панели)
+    /// число может сдвигаться по горизонтали, поэтому снимается широкая полоса HUD-строки
+    /// урона (на 1080p: x≈480..840, y≈944..961), в ней ищутся группы ярких «цифровых» колонок,
+    /// и Tesseract последовательно распознаёт кандидатов (первым — прошлый удачный сдвиг).
     /// </summary>
     public static class HeroDamageReader
     {
-        // Координаты проверены на 1920×1080 (HUD по умолчанию):
-        // число урона прижато вправо к иконке меча и занимает x≈632..679, y=948..956.
-        // HUD привязан к низу по центру, поэтому считаем от центра экрана и низа.
-        public static Rectangle GetDamageCrop(Rectangle screen)
+        private static double _lastGoodBandOffset = double.NaN;
+        private static readonly object _cacheLock = new object();
+
+        private class DamageGroup
+        {
+            public int X0, X1, Top, Bottom, Bright;
+            public double CenterOffset;
+            public double Score;
+        }
+
+        /// <summary>Полоса HUD, в которой может находиться число урона (от центра экрана и низа).</summary>
+        public static Rectangle GetDamageBand(Rectangle screen)
         {
             double s = screen.Height / 1080.0;
             if (s < 0.4) s = 0.4;
-            // Область только с цифрами/плюсом: портрет слева (до x≈630) и меч справа (с x≈681) исключены.
-            // Так Tesseract не сбивается на портрет при разной ширине кадра (1917–1920).
-            int cw = Math.Max(24, (int)Math.Round(48 * s));
-            int ch = Math.Max(14, (int)Math.Round(28 * s));
-            int x0 = screen.Left + screen.Width / 2 - (int)Math.Round(328 * s);
-            int y0 = screen.Top + screen.Height - (int)Math.Round(142 * s);
-            return new Rectangle(x0, y0, cw, ch);
+            if (s > 4.0) s = 4.0;
+            int w = Math.Max(160, (int)Math.Round(360 * s));
+            int h = Math.Max(12, (int)Math.Round(18 * s));
+            int x0 = screen.Left + screen.Width / 2 - (int)Math.Round(480 * s);
+            int y0 = screen.Top + screen.Height - (int)Math.Round(136 * s);
+            return new Rectangle(x0, y0, w, h);
         }
 
         public static int ParseDamageText(string raw)
@@ -58,45 +67,96 @@ namespace DotaAssistant
             return sum;
         }
 
+        private static List<DamageGroup> FindGroups(Bitmap band, double s)
+        {
+            int W = band.Width, H = band.Height;
+            int[] colCount = new int[W];
+            int[] colTop = new int[W];
+            int[] colBottom = new int[W];
+            for (int x = 0; x < W; x++) { colTop[x] = H; colBottom[x] = -1; }
+            for (int y = 0; y < H; y++)
+            {
+                for (int x = 0; x < W; x++)
+                {
+                    Color c = band.GetPixel(x, y);
+                    int mx = Math.Max(c.R, Math.Max(c.G, c.B));
+                    if (mx < 150) continue;
+                    colCount[x]++;
+                    if (y < colTop[x]) colTop[x] = y;
+                    if (y > colBottom[x]) colBottom[x] = y;
+                }
+            }
+            // Яркие колонки -> пробеги -> склейка соседних глифов (внутри числа зазор ≤ ~4 px).
+            List<int[]> runs = new List<int[]>();
+            int st = -1;
+            for (int x = 0; x <= W; x++)
+            {
+                bool on = x < W && colCount[x] > 0;
+                if (on && st < 0) st = x;
+                if (!on && st >= 0) { runs.Add(new int[] { st, x - 1 }); st = -1; }
+            }
+            int maxGap = Math.Max(2, (int)Math.Round(4 * s));
+            List<int[]> merged = new List<int[]>();
+            for (int i = 0; i < runs.Count; i++)
+            {
+                if (merged.Count > 0 && runs[i][0] - merged[merged.Count - 1][1] - 1 <= maxGap)
+                    merged[merged.Count - 1][1] = runs[i][1];
+                else merged.Add(new int[] { runs[i][0], runs[i][1] });
+            }
+
+            int minW = Math.Max(6, (int)Math.Round(10 * s));
+            int maxW = Math.Max(minW + 4, (int)Math.Round(85 * s));
+            int minH = Math.Max(4, (int)Math.Round(6 * s));
+            int maxH = Math.Max(minH + 2, (int)Math.Round(16 * s));
+            double lastOff;
+            lock (_cacheLock) lastOff = _lastGoodBandOffset;
+            List<DamageGroup> groups = new List<DamageGroup>();
+            for (int i = 0; i < merged.Count; i++)
+            {
+                int x0 = merged[i][0], x1 = merged[i][1];
+                int w = x1 - x0 + 1;
+                if (w < minW || w > maxW) continue;
+                int top = H, bottom = -1, bright = 0;
+                for (int x = x0; x <= x1; x++)
+                {
+                    if (colCount[x] <= 0) continue;
+                    if (colTop[x] < top) top = colTop[x];
+                    if (colBottom[x] > bottom) bottom = colBottom[x];
+                    bright += colCount[x];
+                }
+                int h = bottom - top + 1;
+                if (top < 0 || bottom < 0 || h < minH || h > maxH) continue;
+                if (bright < Math.Max(8, (int)Math.Round(10 * s * s))) continue;
+                double density = bright / (double)Math.Max(1, w * h);
+                // Компактная строка цифр: средняя плотность ярких пикселей, не сплошной белый блок.
+                if (density < 0.08 || density > 0.72) continue;
+                DamageGroup g = new DamageGroup();
+                g.X0 = x0; g.X1 = x1; g.Top = top; g.Bottom = bottom; g.Bright = bright;
+                g.CenterOffset = (x0 + x1) / 2.0 - W / 2.0;
+                g.Score = -Math.Abs(w - 42 * s) * 0.6 - Math.Abs(h - 10 * s) * 3.0;
+                if (!double.IsNaN(lastOff) && Math.Abs(g.CenterOffset - lastOff) <= 20 * s) g.Score += 1000;
+                groups.Add(g);
+            }
+            groups.Sort(delegate(DamageGroup a, DamageGroup b) { return b.Score.CompareTo(a.Score); });
+            return groups;
+        }
+
         private static int RecognizeCrop(Bitmap crop)
         {
             if (crop == null || crop.Width < 8 || crop.Height < 6) return 0;
             try
             {
-                // Обрезаем кроп ровно по яркому тексту (+ поля 4 px): фиксированное поле вокруг
-                // глифов делает распознавание устойчивым к сдвигу HUD на 1–3 px.
-                int minX = crop.Width, maxX = -1, minY = crop.Height, maxY = -1;
-                for (int y = 0; y < crop.Height; y++)
-                {
-                    for (int x = 0; x < crop.Width; x++)
-                    {
-                        Color c = crop.GetPixel(x, y);
-                        int mx = Math.Max(c.R, Math.Max(c.G, c.B));
-                        if (mx < 120) continue;
-                        if (x < minX) minX = x;
-                        if (x > maxX) maxX = x;
-                        if (y < minY) minY = y;
-                        if (y > maxY) maxY = y;
-                    }
-                }
-                if (maxX < minX || maxY < minY) return 0;
-
-                int pad = 4;
-                int bx0 = Math.Max(0, minX - pad);
-                int by0 = Math.Max(0, minY - pad);
-                int bx1 = Math.Min(crop.Width - 1, maxX + pad);
-                int by1 = Math.Min(crop.Height - 1, maxY + pad);
-                int sw = bx1 - bx0 + 1;
-                int sh = by1 - by0 + 1;
-                int w = sw * 6;
-                int h = sh * 6;
+                // Кроп уже вырезан по группе ярких цифр с фиксированными полями (без повторной обрезки,
+                // чтобы не захватить соседний меч/иконку и не «поплыть» по ширине).
+                int w = crop.Width * 6;
+                int h = crop.Height * 6;
                 using (Bitmap scaled = new Bitmap(w, h, PixelFormat.Format24bppRgb))
                 {
                     using (Graphics g = Graphics.FromImage(scaled))
                     {
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        g.DrawImage(crop, new Rectangle(0, 0, w, h), new Rectangle(bx0, by0, sw, sh), GraphicsUnit.Pixel);
+                        g.DrawImage(crop, new Rectangle(0, 0, w, h), new Rectangle(0, 0, crop.Width, crop.Height), GraphicsUnit.Pixel);
                     }
                     string text = OcrService.RecognizeDigits(scaled);
                     return ParseDamageText(text);
@@ -105,33 +165,67 @@ namespace DotaAssistant
             catch { return 0; }
         }
 
+        private static int RecognizeBand(Bitmap band, double s)
+        {
+            if (band == null) return 0;
+            try
+            {
+                List<DamageGroup> groups = FindGroups(band, s);
+                int padL = Math.Max(2, (int)Math.Round(4 * s));
+                int padR = Math.Max(1, (int)Math.Round(1 * s));
+                int padT = Math.Max(2, (int)Math.Round(4 * s));
+                int padB = Math.Max(2, (int)Math.Round(4 * s));
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    DamageGroup g = groups[i];
+                    int x0 = Math.Max(0, g.X0 - padL);
+                    int y0 = Math.Max(0, g.Top - padT);
+                    int x1 = Math.Min(band.Width - 1, g.X1 + padR);
+                    int y1 = Math.Min(band.Height - 1, g.Bottom + padB);
+                    if (x1 - x0 < 8 || y1 - y0 < 5) continue;
+                    int value = 0;
+                    using (Bitmap crop = band.Clone(new Rectangle(x0, y0, x1 - x0 + 1, y1 - y0 + 1), PixelFormat.Format24bppRgb))
+                        value = RecognizeCrop(crop);
+                    if (value > 0)
+                    {
+                        lock (_cacheLock) _lastGoodBandOffset = g.CenterOffset;
+                        return value;
+                    }
+                }
+            }
+            catch { }
+            return 0;
+        }
+
         /// <summary>Считать урон с готового полноэкранного скриншота (для тестов/офлайн-проверки).</summary>
         public static int ReadFromScreenshot(Bitmap full)
         {
             if (full == null) return 0;
-            Rectangle cropRect = GetDamageCrop(new Rectangle(0, 0, full.Width, full.Height));
-            Rectangle safe = Rectangle.Intersect(new Rectangle(0, 0, full.Width, full.Height), cropRect);
-            if (safe.Width < 10 || safe.Height < 6) return 0;
+            Rectangle screen = new Rectangle(0, 0, full.Width, full.Height);
+            Rectangle bandRect = GetDamageBand(screen);
+            Rectangle safe = Rectangle.Intersect(screen, bandRect);
+            if (safe.Width < 20 || safe.Height < 6) return 0;
             try
             {
-                using (Bitmap crop = full.Clone(safe, PixelFormat.Format24bppRgb))
-                    return RecognizeCrop(crop);
+                using (Bitmap band = full.Clone(safe, PixelFormat.Format24bppRgb))
+                    return RecognizeBand(band, full.Height / 1080.0);
             }
             catch { return 0; }
         }
 
-        /// <summary>Снять маленький кроп HUD с экрана и распознать урон (вызывается из фонового потока).</summary>
+        /// <summary>Снять полосу HUD с экрана и распознать урон (вызывается из фонового потока).</summary>
         public static int CaptureAndRead(Rectangle screen)
         {
             try
             {
-                Rectangle rc = GetDamageCrop(screen);
-                if (rc.Width < 10 || rc.Height < 6) return 0;
-                using (Bitmap crop = new Bitmap(rc.Width, rc.Height, PixelFormat.Format24bppRgb))
+                Rectangle rc = GetDamageBand(screen);
+                rc = Rectangle.Intersect(rc, new Rectangle(screen.Left, screen.Top, Math.Max(1, screen.Width), Math.Max(1, screen.Height)));
+                if (rc.Width < 20 || rc.Height < 6) return 0;
+                using (Bitmap band = new Bitmap(rc.Width, rc.Height, PixelFormat.Format24bppRgb))
                 {
-                    using (Graphics g = Graphics.FromImage(crop))
+                    using (Graphics g = Graphics.FromImage(band))
                         g.CopyFromScreen(rc.Left, rc.Top, 0, 0, rc.Size, CopyPixelOperation.SourceCopy);
-                    return RecognizeCrop(crop);
+                    return RecognizeBand(band, screen.Height / 1080.0);
                 }
             }
             catch { return 0; }
