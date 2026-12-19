@@ -94,22 +94,19 @@ namespace DotaAssistant
                 IconRef cached;
                 if (_refs.TryGetValue(key, out cached)) return cached;
             }
-            int sx, sy;
-            if (!MinimapAssets.TryGetIconRect(heroId, out sx, out sy)) return null;
-            Bitmap sheet = MinimapAssets.SheetBitmap;
-            if (sheet == null) return null;
+            Bitmap icon = MinimapAssets.GetIconBitmap(heroId);
+            if (icon == null) return null;
+            int srcSize = MinimapAssets.SourceIconSize;
             List<int> offs = new List<int>();
             List<double> rs = new List<double>(), gs = new List<double>(), bs = new List<double>();
-            for (int y = 0; y < 32; y++)
+            for (int y = 0; y < srcSize; y++)
             {
-                for (int x = 0; x < 32; x++)
+                for (int x = 0; x < srcSize; x++)
                 {
-                    int gx = sx + x, gy = sy + y;
-                    if (gx < 0 || gy < 0 || gx >= sheet.Width || gy >= sheet.Height) continue;
-                    Color c = sheet.GetPixel(gx, gy);
+                    Color c = icon.GetPixel(x, y);
                     if (c.A < 128) continue;
-                    int dx = (int)Math.Round((x + 0.5) * size / 32.0 - 0.5);
-                    int dy = (int)Math.Round((y + 0.5) * size / 32.0 - 0.5);
+                    int dx = (int)Math.Round((x + 0.5) * size / (double)srcSize - 0.5);
+                    int dy = (int)Math.Round((y + 0.5) * size / (double)srcSize - 0.5);
                     offs.Add(dy * W + dx);
                     rs.Add(c.R); gs.Add(c.G); bs.Add(c.B);
                 }
@@ -146,22 +143,19 @@ namespace DotaAssistant
                 HalfRef cached;
                 if (_halfRefs.TryGetValue(key, out cached)) return cached;
             }
-            int sx, sy;
-            if (!MinimapAssets.TryGetIconRect(heroId, out sx, out sy)) return null;
-            Bitmap sheet = MinimapAssets.SheetBitmap;
-            if (sheet == null) return null;
+            Bitmap icon = MinimapAssets.GetIconBitmap(heroId);
+            if (icon == null) return null;
+            int srcSize = MinimapAssets.SourceIconSize;
             List<int> offs = new List<int>();
             List<float> vals = new List<float>();
-            for (int y = 0; y < 32; y++)
+            for (int y = 0; y < srcSize; y++)
             {
-                for (int x = 0; x < 32; x++)
+                for (int x = 0; x < srcSize; x++)
                 {
-                    int gx = sx + x, gy = sy + y;
-                    if (gx < 0 || gy < 0 || gx >= sheet.Width || gy >= sheet.Height) continue;
-                    Color c = sheet.GetPixel(gx, gy);
+                    Color c = icon.GetPixel(x, y);
                     if (c.A < 128) continue;
-                    int dx = (int)Math.Round((x + 0.5) * halfSize / 32.0 - 0.5);
-                    int dy = (int)Math.Round((y + 0.5) * halfSize / 32.0 - 0.5);
+                    int dx = (int)Math.Round((x + 0.5) * halfSize / (double)srcSize - 0.5);
+                    int dy = (int)Math.Round((y + 0.5) * halfSize / (double)srcSize - 0.5);
                     offs.Add(dy * W2 + dx);
                     vals.Add((float)(0.299 * c.R + 0.587 * c.G + 0.114 * c.B));
                 }

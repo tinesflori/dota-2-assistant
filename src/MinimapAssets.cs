@@ -1,26 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
-using System.Net;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Threading;
 
 namespace DotaAssistant
 {
     /// <summary>
-    /// Спрайт-лист героев для мини-карты Dota 2 (пиксельные иконки 32×32) и карта «id героя → позиция в листе».
-    /// Скачивается один раз с GitHub (бесплатный набор bontscho/dota2-minimap-hero-sprites) в cache\minimap.
+    /// Встроенный полный набор актуальных пиксельных иконок героев для мини-карты Dota 2 (127 героев, 32×32,
+    /// PNG-лист 16×8, включая Ringmaster, Marci, Primal Beast, Muerta, Kez и Largo). Данные лежат в сборке
+    /// (MinimapIconsData) — распознавание работает сразу, без интернета и внешних загрузок.
     /// </summary>
     public static class MinimapAssets
     {
-        public const string SheetUrl = "https://raw.githubusercontent.com/bontscho/dota2-minimap-hero-sprites/master/assets/images/minimap_hero_sheet.png";
-        public const string CssUrl = "https://raw.githubusercontent.com/bontscho/dota2-minimap-hero-sprites/master/assets/stylesheets/dota2minimapheroes.css";
+        public const int SourceIconSize = 32;
 
         private static readonly object _lock = new object();
-        private static bool _started = false;
-        private static Dictionary<int, int[]> _map = null; // id -> {x,y} в листе
+        private static bool _loaded = false;
+        private static Dictionary<int, int[]> _map = null; // id -> {x,y} левый верхний угол иконки в листе
         private static Bitmap _sheet = null;
         private static readonly Dictionary<int, Bitmap> _iconCache = new Dictionary<int, Bitmap>();
 
@@ -28,94 +25,72 @@ namespace DotaAssistant
         public static string SheetPath { get { return Path.Combine(CacheDir, "heroes_sheet.png"); } }
         public static string CssPath { get { return Path.Combine(CacheDir, "heroes.css"); } }
 
-        public static bool FilesPresent
-        {
-            get
-            {
-                try { return File.Exists(SheetPath) && new FileInfo(SheetPath).Length > 50000 && File.Exists(CssPath) && new FileInfo(CssPath).Length > 5000; }
-                catch { return false; }
-            }
-        }
+        /// <summary>Иконки встроены в сборку, поэтому файлы всегда «на месте».</summary>
+        public static bool FilesPresent { get { return MinimapIconsData.SheetChunks != null && MinimapIconsData.SheetChunks.Length > 0; } }
 
         public static void EnsureAllAsync()
         {
-            lock (_lock)
-            {
-                if (_started) return;
-                _started = true;
-            }
-            ThreadPool.QueueUserWorkItem(delegate { DownloadMissing(); });
-        }
-
-        private static void DownloadMissing()
-        {
-            try { Directory.CreateDirectory(CacheDir); } catch { }
-            if (!File.Exists(SheetPath) || new FileInfo(SheetPath).Length < 50000) Download(SheetUrl, SheetPath);
-            if (!File.Exists(CssPath) || new FileInfo(CssPath).Length < 5000) Download(CssUrl, CssPath);
-        }
-
-        private static void Download(string url, string dest)
-        {
-            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11; } catch { }
-            for (int attempt = 0; attempt < 3; attempt++)
-            {
-                try
-                {
-                    using (OllamaWebClient wc = new OllamaWebClient())
-                    {
-                        wc.TimeoutMs = 15000;
-                        wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant";
-                        byte[] data = wc.DownloadData(url);
-                        if (data != null && data.Length > 200)
-                        {
-                            string tmp = dest + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                            File.WriteAllBytes(tmp, data);
-                            try { if (File.Exists(dest)) File.Delete(dest); File.Move(tmp, dest); }
-                            catch { try { File.Copy(tmp, dest, true); File.Delete(tmp); } catch { } }
-                            return;
-                        }
-                    }
-                }
-                catch { }
-                try { Thread.Sleep(1000 * (attempt + 1)); } catch { }
-            }
+            EnsureLoaded();
         }
 
         private static void EnsureLoaded()
         {
-            if (_map != null && _sheet != null) return;
+            if (_loaded && _map != null && _sheet != null) return;
             lock (_lock)
             {
-                if (_map != null && _sheet != null) return;
+                if (_loaded && _map != null && _sheet != null) return;
                 try
                 {
-                    if (FilesPresent)
+                    Dictionary<int, int[]> map = new Dictionary<int, int[]>();
+                    string[] parts = (MinimapIconsData.HeroMap ?? "").Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                    int tileIndex = 0;
+                    for (int i = 0; i < parts.Length; i++)
                     {
-                        Dictionary<int, int[]> map = new Dictionary<int, int[]>();
-                        string css = File.ReadAllText(CssPath, Encoding.UTF8);
-                        foreach (Match b in Regex.Matches(css, "([^{}]+)\\{([^}]+)\\}", RegexOptions.Singleline))
-                        {
-                            string sel = b.Groups[1].Value, body = b.Groups[2].Value;
-                            Match hm = Regex.Match(sel, "\\.d2mh\\.hero-(\\d+)");
-                            Match pm = Regex.Match(body, "background-position:\\s*-(\\d+)px\\s+-(\\d+)px");
-                            if (hm.Success && pm.Success)
-                            {
-                                int id, x, y;
-                                if (int.TryParse(hm.Groups[1].Value, out id) && int.TryParse(pm.Groups[1].Value, out x) && int.TryParse(pm.Groups[2].Value, out y))
-                                    map[id] = new int[] { x, y };
-                            }
-                        }
-                        using (FileStream fs = new FileStream(SheetPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                        using (Image img = Image.FromStream(fs))
-                            _sheet = new Bitmap(img);
-                        _map = map;
+                        string[] kv = parts[i].Split('=');
+                        if (kv.Length != 2) continue;
+                        int id, idx;
+                        if (!int.TryParse(kv[0].Trim(), out id) || id <= 0) continue;
+                        if (!int.TryParse(kv[1].Trim(), out idx) || idx < 0) idx = tileIndex;
+                        int tx = (idx % MinimapIconsData.Columns) * MinimapIconsData.TileSize;
+                        int ty = (idx / MinimapIconsData.Columns) * MinimapIconsData.TileSize;
+                        map[id] = new int[] { tx, ty };
+                        tileIndex++;
                     }
+                    if (map.Count == 0) return;
+
+                    byte[] png = Convert.FromBase64String(string.Concat(MinimapIconsData.SheetChunks));
+                    Bitmap sheet;
+                    using (MemoryStream ms = new MemoryStream(png))
+                    using (Image img = Image.FromStream(ms))
+                        sheet = new Bitmap(img);
+                    _sheet = sheet;
+                    _map = map;
+                    _loaded = true;
                 }
-                catch { }
+                catch
+                {
+                    _loaded = false;
+                }
             }
         }
 
-        public static bool IsReady { get { EnsureLoaded(); return _map != null && _sheet != null && _map.Count > 0; } }
+        public static bool IsReady
+        {
+            get
+            {
+                EnsureLoaded();
+                return _sheet != null && _map != null && _map.Count > 0;
+            }
+        }
+
+        public static int IconCount
+        {
+            get
+            {
+                EnsureLoaded();
+                return _map != null ? _map.Count : 0;
+            }
+        }
 
         public static bool TryGetIconRect(int heroId, out int x, out int y)
         {
@@ -134,7 +109,7 @@ namespace DotaAssistant
             return TryGetIconRect(heroId, out x, out y);
         }
 
-        /// <summary>Все id героев, для которых в спрайт-листе есть иконка мини-карты (отсортировано).</summary>
+        /// <summary>Все id героев, для которых есть встроенная иконка (отсортировано).</summary>
         public static List<int> GetHeroIds()
         {
             EnsureLoaded();
@@ -144,7 +119,14 @@ namespace DotaAssistant
             return ids;
         }
 
-        public static Bitmap SheetBitmap { get { EnsureLoaded(); return _sheet; } }
+        public static Bitmap SheetBitmap
+        {
+            get
+            {
+                EnsureLoaded();
+                return _sheet;
+            }
+        }
 
         public static Bitmap GetIconBitmap(int heroId)
         {
@@ -158,9 +140,9 @@ namespace DotaAssistant
                 if (!_map.TryGetValue(heroId, out pos)) return null;
                 try
                 {
-                    Rectangle r = new Rectangle(pos[0], pos[1], 32, 32);
+                    Rectangle r = new Rectangle(pos[0], pos[1], MinimapAssets.SourceIconSize, MinimapAssets.SourceIconSize);
                     if (r.Right > _sheet.Width || r.Bottom > _sheet.Height) return null;
-                    Bitmap bmp = _sheet.Clone(r, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    Bitmap bmp = _sheet.Clone(r, PixelFormat.Format32bppArgb);
                     _iconCache[heroId] = bmp;
                     return bmp;
                 }
