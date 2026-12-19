@@ -928,12 +928,12 @@ namespace DotaAssistant
             lvBuild.MultiSelect = false;
             lvBuild.BorderStyle = BorderStyle.FixedSingle;
             lvBuild.BackColor = Color.White;
-            lvBuild.Columns.Add("Фаза", 88);
-            lvBuild.Columns.Add("Предмет", 168);
-            lvBuild.Columns.Add("Цена", 52);
-            lvBuild.Columns.Add("Ориентир", 82);
-            lvBuild.Columns.Add("Частота", 88);
-            lvBuild.Columns.Add("У тебя", 165);
+            lvBuild.Columns.Add("Фаза", 98);
+            lvBuild.Columns.Add("Предмет", 156);
+            lvBuild.Columns.Add("Цена", 48);
+            lvBuild.Columns.Add("Ориентир", 78);
+            lvBuild.Columns.Add("Частота", 138);
+            lvBuild.Columns.Add("У тебя", 156);
 
             txtBuildAdvice = new TextBox();
             txtBuildAdvice.Multiline = true;

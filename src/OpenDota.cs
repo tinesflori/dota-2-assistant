@@ -66,6 +66,7 @@ namespace DotaAssistant
         public string Frequency = "";
         public double TargetMin;
         public string TargetLabel = "";
+        public double Score;
     }
 
     public class ItemPopularity
@@ -894,8 +895,8 @@ namespace DotaAssistant
 
         private static readonly HashSet<string> CoreKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "power_treads","phase_boots","bfury","manta","diffusal_blade","disperser","butterfly","satanic","abyssal_blade",
-            "greater_crit","lesser_crit","monkey_king_bar","skadi","sange_and_yasha","yasha","maelstrom","mjollnir","gungir",
+            "power_treads","phase_boots","bfury","manta","diffusal_blade","diffusal_blade_2","disperser","butterfly","satanic","abyssal_blade",
+            "desolator","moon_shard","sphere","greater_crit","lesser_crit","monkey_king_bar","skadi","sange_and_yasha","yasha","maelstrom","mjollnir","gungir",
             "hurricane_pike","dragon_lance","black_king_bar","ultimate_scepter","aghanims_shard","blink","swift_blink","silver_edge",
             "invis_sword","mask_of_madness","basher","sange","kaya","yasha_and_kaya","kaya_and_sange","orchid","bloodthorn",
             "nullifier","hand_of_midas","radiance","octarine_core","sheepstick","refresher","cyclone","wind_waker","bottle",
@@ -964,7 +965,12 @@ namespace DotaAssistant
             AddPhaseRole(result, pop.Early, "early", "Ранняя игра", 1, support ? 5 : 6, pos);
             AddPhaseRole(result, pop.Mid, "mid", "Середина", 2, support ? 6 : 8, pos);
             AddPhaseRole(result, pop.Late, "late", "Поздняя игра", 3, support ? 5 : 6, pos);
-            if (support) EnsureSupportExtras(result, pos);
+            BuildSanitizer.FinalizeMain(result, pos);
+            if (support)
+            {
+                EnsureSupportExtras(result, pos);
+                BuildSanitizer.SortMainOnly(result);
+            }
             DeduplicateBootLines(result);
             return result;
         }
@@ -1228,7 +1234,7 @@ namespace DotaAssistant
             {
                 case "boots": return 1;
                 case "power_treads": return 2;
-                case "phase_boots": return 3;
+                case "phase_boots": case "berserkers_sabatons": return 3;
                 case "arcane_boots": case "guardian_greaves": return 4;
                 case "tranquil_boots": case "boots_of_bearing": return 5;
                 case "travel_boots": case "travel_boots_2": return 6;
@@ -1269,6 +1275,8 @@ namespace DotaAssistant
             if (pos >= 4 && pos <= 5 && !string.IsNullOrEmpty(key))
             {
                 if (CoreKeys.Contains(key) && !SupportKeys.Contains(key) && cost >= 500) return false;
+                // саппортам не предлагаем дорогие кор-предметы (включая новые/альтернативные ключи вроде diffusal_blade_2, sphere, moon_shard)
+                if (cost >= 2800 && !SupportKeys.Contains(key)) return false;
             }
             return true;
         }
@@ -1349,21 +1357,9 @@ namespace DotaAssistant
 
         private static void EnsureSupportExtras(List<BuildItem> result, int pos)
         {
-            string[][] extras = pos == 5
-                ? new string[][] {
-                    new string[] { "early", "ward_sentry" },
-                    new string[] { "early", "smoke_of_deceit" },
-                    new string[] { "mid", "aghanims_shard" },
-                    new string[] { "mid", "force_staff" },
-                    new string[] { "late", "glimmer_cape" },
-                    new string[] { "late", "aeon_disk" } }
-                : new string[][] {
-                    new string[] { "early", "ward_sentry" },
-                    new string[] { "early", "smoke_of_deceit" },
-                    new string[] { "mid", "aghanims_shard" },
-                    new string[] { "mid", "spirit_vessel" },
-                    new string[] { "late", "force_staff" },
-                    new string[] { "late", "lotus_orb" } };
+            string[][] extras = new string[][] {
+                new string[] { "early", "ward_sentry" },
+                new string[] { "early", "smoke_of_deceit" } };
             foreach (string[] e in extras)
             {
                 string phaseId = e[0];
@@ -1417,6 +1413,8 @@ namespace DotaAssistant
             {
                 ItemInfo info = FindItem(kv.Key);
                 string key = info != null ? (info.Key ?? "") : "";
+                // сырые компоненты, рецепты и расходники в основной билд не берём — только готовые предметы
+                if (info == null || string.IsNullOrEmpty(key) || !BuildSanitizer.IsMainCandidate(info)) continue;
                 // саппортам не предлагаем дорогие кор-предметы (кроме саппорт-предметов и дешёвых расходников/компонентов)
                 if (pos >= 4 && key.Length > 0 && CoreKeys.Contains(key) && !SupportKeys.Contains(key))
                 {
@@ -1444,6 +1442,7 @@ namespace DotaAssistant
                 BuildItem b = new BuildItem();
                 b.ItemId = itemId;
                 b.Count = cnt;
+                b.Score = kv.Value;
                 b.PhaseId = phaseId;
                 b.Phase = phaseName;
                 b.PhaseOrder = phaseOrder;

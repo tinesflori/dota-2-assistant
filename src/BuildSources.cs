@@ -220,7 +220,7 @@ namespace DotaAssistant
 
             if (needItems)
             {
-                string md = FetchWithRetry("https://r.jina.ai/https://www.dotabuff.com/heroes/" + slug + "/items", null, 3);
+                string md = FetchWithRetry("https://r.jina.ai/https://www.dotabuff.com/heroes/" + slug + "/items", null, 2);
                 if (md != null)
                 {
                     List<DotabuffItemStat> items = ParseItemsMarkdown(md);
@@ -231,7 +231,7 @@ namespace DotaAssistant
             }
             if (needBuilds)
             {
-                string html = FetchWithRetry("https://r.jina.ai/https://www.dotabuff.com/heroes/" + slug + "/builds", "html", 3);
+                string html = FetchWithRetry("https://r.jina.ai/https://www.dotabuff.com/heroes/" + slug + "/builds", "html", 2);
                 if (html != null)
                 {
                     DotabuffHeroData parsed = ParseBuildsHtml(html);
@@ -297,14 +297,15 @@ namespace DotaAssistant
         private static string FetchWithRetry(string url, string returnFormat, int attempts)
         {
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11; } catch { }
+            if (attempts > 2) attempts = 2;
             for (int i = 0; i < attempts; i++)
             {
                 try
                 {
                     HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
                     req.Method = "GET";
-                    req.Timeout = 20000;
-                    req.ReadWriteTimeout = 20000;
+                    req.Timeout = 11000;
+                    req.ReadWriteTimeout = 11000;
                     req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DotaAssistant/1.0";
                     req.Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
                     req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
@@ -321,7 +322,7 @@ namespace DotaAssistant
                 catch { }
                 if (i < attempts - 1)
                 {
-                    try { Thread.Sleep(1200 + i * 700); } catch { }
+                    try { Thread.Sleep(700); } catch { }
                 }
             }
             return null;
@@ -515,7 +516,13 @@ namespace DotaAssistant
                 {
                     if (it == null || string.IsNullOrEmpty(it.Name) || it.Cost <= 0) continue;
                     string n = NormalizeItemName(it.Name);
-                    if (n.Length > 0 && !byName.ContainsKey(n)) byName[n] = it;
+                    if (n.Length > 0)
+                    {
+                        ItemInfo prev;
+                        // при дублях имени (например, diffusal_blade / diffusal_blade_2) берём канонический ключ без _2
+                        if (!byName.TryGetValue(n, out prev)) byName[n] = it;
+                        else if ((prev.Key ?? "").IndexOf("_2", StringComparison.Ordinal) >= 0 && (it.Key ?? "").IndexOf("_2", StringComparison.Ordinal) < 0) byName[n] = it;
+                    }
                 }
             }
             catch { }
@@ -524,11 +531,7 @@ namespace DotaAssistant
             HashSet<string> usedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             long topMatches = 0;
             foreach (DotabuffItemStat st in data.Items) if (st != null && st.Matches > topMatches) topMatches = st.Matches;
-            int early = 0, mid = 0, late = 0;
-            int total = 0;
-            List<BuildItem> earlyItems = new List<BuildItem>();
-            List<BuildItem> midItems = new List<BuildItem>();
-            List<BuildItem> lateItems = new List<BuildItem>();
+            List<BuildItem> mainItems = new List<BuildItem>();
             foreach (DotabuffItemStat st in data.Items)
             {
                 if (st == null || string.IsNullOrEmpty(st.Name)) continue;
@@ -539,50 +542,34 @@ namespace DotaAssistant
                 if (key.Length == 0) continue;
                 if (key.IndexOf("recipe", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 if (skipKeys.Contains(key)) continue;
-                if (!usedKeys.Add(key)) continue;
+                if (!BuildSanitizer.IsMainCandidate(item)) continue;
                 if (!OpenDota.RoleAllowsItem(key, item.Cost, pos)) continue;
-                string phaseId, phaseName, freq;
-                int order;
+                if (!usedKeys.Add(key)) continue;
                 double ratio = topMatches > 0 ? st.Matches / (double)topMatches : 0;
-                if (ratio >= 0.5) freq = "очень часто";
+                string freq;
+                if (ratio >= 0.5) freq = "оч. часто";
                 else if (ratio >= 0.2) freq = "часто";
                 else freq = "иногда";
-                if (item.Cost <= 2500)
-                {
-                    if (early >= 4) continue;
-                    early++;
-                    phaseId = "early"; phaseName = "Ранняя игра"; order = 1;
-                }
-                else if (item.Cost <= 5000)
-                {
-                    if (mid >= 4) continue;
-                    mid++;
-                    phaseId = "mid"; phaseName = "Середина"; order = 2;
-                }
-                else
-                {
-                    if (late >= 4) continue;
-                    late++;
-                    phaseId = "late"; phaseName = "Поздняя игра"; order = 3;
-                }
+                int order = item.Cost <= 2600 ? 1 : (item.Cost <= 4800 ? 2 : 3);
+                string phaseId = order == 1 ? "early" : (order == 2 ? "mid" : "late");
+                string phaseName = order == 1 ? "Ранняя игра" : (order == 2 ? "Середина" : "Поздняя игра");
                 BuildItem b = new BuildItem();
                 b.ItemId = item.Id;
                 b.Key = key;
                 b.Name = item.Name;
                 b.Cost = item.Cost;
                 b.Count = 1;
+                b.Score = st.Matches;
                 OpenDota.ApplyPhaseMeta(b, phaseId, phaseName, order, freq + " · Dotabuff " + st.WinRate.ToString("0.#", CultureInfo.InvariantCulture) + "% WR");
-                if (order == 1) earlyItems.Add(b);
-                else if (order == 2) midItems.Add(b);
-                else lateItems.Add(b);
-                total++;
-                if (total >= 12) break;
+                mainItems.Add(b);
             }
-            result.AddRange(earlyItems);
-            result.AddRange(midItems);
-            result.AddRange(lateItems);
+            result.AddRange(mainItems);
+            // Чистим и упорядочиваем: без сырых компонентов/расходников, один ботинок, ≤9 предметов по фазам и цене
+            BuildSanitizer.FinalizeMain(result, pos);
             try { OpenDota.DeduplicateBootLines(result); } catch { }
-            if (total == 0) error = "Dotabuff: не найдено ни одного подходящего предмета для позиции.";
+            int mainCount = 0;
+            foreach (BuildItem b in result) if (b != null && b.PhaseOrder > 0) mainCount++;
+            if (mainCount == 0) error = "Dotabuff: не найдено ни одного подходящего предмета для позиции.";
             return result;
         }
 
