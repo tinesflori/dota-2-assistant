@@ -40,8 +40,13 @@ namespace DotaAssistant
 
         /// <summary>Сколько секунд метка «герой только что был здесь» считается свежей (рисуется яркое кольцо).</summary>
         public const double FreshSeconds = 1.2;
-        /// <summary>Сколько секунд метка последнего места героя остаётся на карте после того, как он пропал из видимости.</summary>
-        public const double LingerSeconds = 3.0;
+        /// <summary>
+        /// Сколько секунд красная метка последнего места героя остаётся на карте после того, как он пропал из видимости.
+        /// Враг часто виден на мини-карте всего пару секунд (и его иконка может быть перекрыта твоей), поэтому
+        /// 3 секунды было слишком мало — метка исчезала раньше, чем игрок успевал посмотреть на карту.
+        /// Теперь метка живёт 15 секунд (первые ~4 с почти яркая, затем плавно гаснет).
+        /// </summary>
+        public const double LingerSeconds = 15.0;
 
         public class Marker
         {
@@ -99,10 +104,11 @@ namespace DotaAssistant
                 bool live = m.VisibleNow && m.AgeSeconds < FreshSeconds;
                 int radius = Math.Max(12, (int)Math.Round(W * 0.062));
                 // Плавное затухание последней метки за LingerSeconds секунд после пропажи героя.
-                double fadeT = (m.AgeSeconds - FreshSeconds) / Math.Max(0.1, LingerSeconds - FreshSeconds);
+                // Первые ~4 секунды держим метку почти полностью яркой, затем плавно гасим до 15-й секунды.
+                double fadeT = (m.AgeSeconds - 4.0) / Math.Max(0.1, LingerSeconds - 4.0);
                 if (fadeT < 0) fadeT = 0;
                 if (fadeT > 1) fadeT = 1;
-                int fadeAlpha = (int)Math.Round(235 - 195 * fadeT); // 235 -> 40
+                int fadeAlpha = (int)Math.Round(240 - 190 * fadeT); // 240 -> 50
                 bool generic = m.HeroId <= 0;
                 if (generic)
                 {

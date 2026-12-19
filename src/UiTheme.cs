@@ -2,36 +2,84 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace DotaAssistant
 {
     /// <summary>
-    /// Современная светлая тема интерфейса (мягкий фон, белые карточки со скруглёнными углами,
-    /// индиго-акценты, тёмная «шапка» с градиентом, скруглённые кнопки с hover-эффектом).
+    /// Современная ТЁМНАЯ тема интерфейса (глубокий сине-чёрный фон, приподнятые тёмные карточки,
+    /// индиго-акценты, скруглённые кнопки с hover, тёмные поля ввода/списки, адаптация старых цветов текста).
     /// Применяется к MainForm и SettingsForm после построения контролов, не меняя размеры/раскладку.
     /// </summary>
     public static class UiTheme
     {
-        public static readonly Color Bg = Color.FromArgb(238, 241, 248);
-        public static readonly Color Card = Color.White;
-        public static readonly Color Field = Color.FromArgb(250, 251, 254);
-        public static readonly Color BorderCol = Color.FromArgb(220, 226, 240);
-        public static readonly Color TextCol = Color.FromArgb(27, 34, 56);
-        public static readonly Color Muted = Color.FromArgb(107, 118, 144);
-        public static readonly Color Accent = Color.FromArgb(91, 108, 249);
-        public static readonly Color AccentHover = Color.FromArgb(72, 88, 230);
-        public static readonly Color Success = Color.FromArgb(45, 190, 126);
+        public static readonly Color Bg = Color.FromArgb(10, 14, 26);
+        public static readonly Color Card = Color.FromArgb(19, 25, 43);
+        public static readonly Color Surface = Color.FromArgb(26, 34, 57);
+        public static readonly Color Field = Color.FromArgb(13, 18, 33);
+        public static readonly Color BorderCol = Color.FromArgb(42, 53, 82);
+        public static readonly Color TextCol = Color.FromArgb(231, 236, 250);
+        public static readonly Color Muted = Color.FromArgb(142, 155, 186);
+        public static readonly Color Accent = Color.FromArgb(108, 124, 255);
+        public static readonly Color AccentHover = Color.FromArgb(130, 144, 255);
+        public static readonly Color AccentText = Color.FromArgb(164, 178, 255);
+        public static readonly Color Success = Color.FromArgb(32, 170, 116);
         public static readonly Color Info = Color.FromArgb(59, 130, 246);
-        public static readonly Color Header1 = Color.FromArgb(18, 24, 44);
-        public static readonly Color Header2 = Color.FromArgb(30, 40, 76);
-        public static readonly Color HeaderMuted = Color.FromArgb(160, 173, 208);
-        public static readonly Color SoftBorder = Color.FromArgb(210, 219, 238);
-        public static readonly Color SoftHover = Color.FromArgb(233, 239, 252);
+        public static readonly Color Danger = Color.FromArgb(255, 116, 131);
+        public static readonly Color Warn = Color.FromArgb(255, 184, 92);
+        public static readonly Color SuccessText = Color.FromArgb(102, 226, 170);
+        public static readonly Color Header1 = Color.FromArgb(9, 13, 25);
+        public static readonly Color Header2 = Color.FromArgb(23, 33, 68);
+        public static readonly Color HeaderMuted = Color.FromArgb(158, 171, 206);
+        public static readonly Color SoftBorder = Color.FromArgb(52, 65, 98);
+        public static readonly Color SoftHover = Color.FromArgb(34, 45, 74);
+        public static readonly Color ButtonBg = Color.FromArgb(31, 41, 66);
 
         private static readonly HashSet<Button> _hoverHooked = new HashSet<Button>();
         private static readonly HashSet<Control> _roundedCards = new HashSet<Control>();
         private static readonly Dictionary<Button, Color> _hoverBase = new Dictionary<Button, Color>();
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr hWnd, string subApp, string subIdList);
+        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        private static void HookDarkScroll(Control c)
+        {
+            if (c == null) return;
+            EventHandler apply = delegate
+            {
+                try { if (c.IsHandleCreated) SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { }
+            };
+            c.HandleCreated += apply;
+            apply(c, EventArgs.Empty);
+        }
+
+        private static void ApplyDarkTitleBar(Form f)
+        {
+            try
+            {
+                if (f == null || !f.IsHandleCreated) return;
+                int on = 1;
+                DwmSetWindowAttribute(f.Handle, 20, ref on, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE (Win10 2004+/Win11)
+                DwmSetWindowAttribute(f.Handle, 19, ref on, sizeof(int)); // старые сборки Win10
+            }
+            catch { }
+        }
+
+        /// <summary>Адаптирует старый «светлый» цвет текста к тёмной теме: тёмный текст -> светлый, статусные цвета -> яркие.</summary>
+        public static Color AdaptTextColor(Color c)
+        {
+            if (c.IsEmpty || c == Color.Black || c == SystemColors.ControlText) return TextCol;
+            if (c == Color.Gray || c == Color.DimGray) return Muted;
+            double lum = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B;
+            if (lum >= 135) return c; // уже светлый (белый/голубой и т.п.)
+            int max = Math.Max(c.R, Math.Max(c.G, c.B));
+            int min = Math.Min(c.R, Math.Min(c.G, c.B));
+            if (max - min < 38) return TextCol; // нейтральный тёмный (почти чёрный/серый)
+            if (c.R >= c.G && c.R >= c.B) return c.G > c.R * 0.55 ? Warn : Danger;
+            if (c.G >= c.R && c.G >= c.B) return SuccessText;
+            return AccentText;
+        }
 
         public static GraphicsPath RoundedPath(Rectangle r, int radius)
         {
@@ -104,6 +152,11 @@ namespace DotaAssistant
             };
         }
 
+        private static bool Near(Color a, Color b, int tol)
+        {
+            return Math.Abs(a.R - b.R) <= tol && Math.Abs(a.G - b.G) <= tol && Math.Abs(a.B - b.B) <= tol;
+        }
+
         private static void StyleButton(Button b)
         {
             b.UseVisualStyleBackColor = false;
@@ -111,31 +164,54 @@ namespace DotaAssistant
             Color bg = b.BackColor;
             bool wasFlat = b.FlatStyle == FlatStyle.Flat;
             b.FlatStyle = FlatStyle.Flat;
-            if (bg == Color.FromArgb(46, 160, 67) || bg == Color.FromArgb(46, 130, 66) || bg == Success)
+            if (Near(bg, Color.FromArgb(46, 160, 67), 8) || Near(bg, Color.FromArgb(46, 130, 66), 8) || Near(bg, Success, 8))
             {
                 b.BackColor = Success;
                 b.ForeColor = Color.White;
                 b.FlatAppearance.BorderSize = 0;
             }
-            else if (bg == Color.FromArgb(45, 110, 190) || bg == Color.FromArgb(72, 80, 104) || bg == Color.FromArgb(48, 58, 84) || bg == Color.FromArgb(28, 32, 44) || bg == Color.FromArgb(230, 126, 34))
+            else if (Near(bg, Color.FromArgb(45, 110, 190), 12) || Near(bg, Color.FromArgb(59, 130, 246), 12))
             {
-                // цветные/тёмные кнопки шапки — оставляем их цвет (он может меняться из кода), только плоский стиль и скругление
-                if (bg == Color.FromArgb(45, 110, 190)) b.BackColor = Info;
-                if (b.ForeColor == Color.Black || b.ForeColor == SystemColors.ControlText) b.ForeColor = Color.White;
+                b.BackColor = Info;
+                b.ForeColor = Color.White;
+                b.FlatAppearance.BorderSize = 0;
+            }
+            else if (Near(bg, Color.FromArgb(192, 57, 43), 12))
+            {
+                b.BackColor = Color.FromArgb(205, 72, 84);
+                b.ForeColor = Color.White;
+                b.FlatAppearance.BorderSize = 0;
+            }
+            else if (Near(bg, Color.FromArgb(230, 126, 34), 18))
+            {
+                b.BackColor = Color.FromArgb(222, 128, 44);
+                b.ForeColor = Color.White;
+                b.FlatAppearance.BorderSize = 0;
+            }
+            else if ((bg.R < 95 && bg.G < 100 && bg.B < 125) || bg == Color.Transparent)
+            {
+                // тёмные/прозрачные кнопки шапки и панелей — оставляем тёмный стиль, светлый текст
+                if (bg == Color.Transparent || bg == Color.FromArgb(28, 32, 44)) b.BackColor = Color.FromArgb(34, 45, 78);
+                if (b.ForeColor == Color.Black || b.ForeColor == SystemColors.ControlText || b.ForeColor.R < 120 && b.ForeColor.G < 120 && b.ForeColor.B < 160) b.ForeColor = Color.White;
                 b.FlatAppearance.BorderSize = 0;
             }
             else
             {
-                // светлая кнопка (в т.ч. старая объёмная) -> современная белая с тонкой рамкой
-                b.BackColor = Color.White;
-                bool darkFore = b.ForeColor == Color.Black || b.ForeColor == SystemColors.ControlText || (b.ForeColor.R < 120 && b.ForeColor.G < 120 && b.ForeColor.B < 150);
-                if (darkFore) b.ForeColor = TextCol;
+                // светлая кнопка -> тёмная мягкая с тонкой рамкой
+                b.BackColor = ButtonBg;
+                if (b.ForeColor == Color.Black || b.ForeColor == SystemColors.ControlText || (b.ForeColor.R < 130 && b.ForeColor.G < 130 && b.ForeColor.B < 170)) b.ForeColor = TextCol;
                 b.FlatAppearance.BorderSize = 1;
                 b.FlatAppearance.BorderColor = SoftBorder;
             }
             if (!wasFlat && b.Height <= 44) { b.Padding = new Padding(6, 2, 6, 2); }
             HookHover(b);
             RoundControl(b, 9);
+        }
+
+        private static bool IsLightBg(Color c)
+        {
+            if (c.A < 200) return false;
+            return (c.R > 228 && c.G > 228 && c.B > 232);
         }
 
         public static void StyleControl(Control c)
@@ -149,19 +225,22 @@ namespace DotaAssistant
                     tb.BorderStyle = BorderStyle.FixedSingle;
                     tb.BackColor = Field;
                     tb.ForeColor = TextCol;
+                    HookDarkScroll(tb);
                 }
                 else if (c is RichTextBox)
                 {
                     RichTextBox rtb = (RichTextBox)c;
-                    rtb.BackColor = Color.White;
+                    rtb.BackColor = Field;
                     rtb.ForeColor = TextCol;
+                    HookDarkScroll(rtb);
                 }
                 else if (c is ListView)
                 {
                     ListView lv = (ListView)c;
-                    lv.BackColor = Color.White;
+                    lv.BackColor = Field;
                     lv.ForeColor = TextCol;
                     lv.BorderStyle = BorderStyle.FixedSingle;
+                    HookDarkScroll(lv);
                 }
                 else if (c is ComboBox)
                 {
@@ -183,55 +262,54 @@ namespace DotaAssistant
                 }
                 else if (c is CheckBox || c is RadioButton)
                 {
-                    c.ForeColor = TextCol;
-                    if (c.BackColor == Color.White) c.BackColor = Color.Transparent;
+                    c.ForeColor = AdaptTextColor(c.ForeColor);
+                    if (IsLightBg(c.BackColor)) c.BackColor = Color.Transparent;
                 }
                 else if (c is Label)
                 {
-                    Color fc = c.ForeColor;
-                    if (fc == SystemColors.ControlText || fc == Color.Black) c.ForeColor = TextCol;
-                    else if (fc == Color.DimGray || fc == Color.Gray) c.ForeColor = Muted;
-                    else if (fc.R < 110 && fc.G < 110 && fc.B < 150)
-                    {
-                        // тёмно-синие заголовки секций -> индиго-акцент, прочий тёмный текст -> основной цвет
-                        if (fc.B > fc.R + 25 && c.Font != null && c.Font.Bold) c.ForeColor = Color.FromArgb(64, 78, 200);
-                        else c.ForeColor = TextCol;
-                    }
+                    c.ForeColor = AdaptTextColor(c.ForeColor);
+                    if (IsLightBg(c.BackColor)) c.BackColor = Color.Transparent;
                 }
                 else if (c is TabPage)
                 {
-                    Color bg = c.BackColor;
-                    if (bg == Color.FromArgb(245, 246, 250) || bg == Color.FromArgb(232, 235, 242)) c.BackColor = Bg;
+                    if (IsLightBg(c.BackColor)) c.BackColor = Bg;
                 }
                 else if (c is Panel || c is TableLayoutPanel || c is FlowLayoutPanel)
                 {
                     Color bg = c.BackColor;
-                    if (bg == Color.FromArgb(245, 246, 250) || bg == Color.FromArgb(232, 235, 242)) c.BackColor = Bg;
-                    else if (bg == Color.FromArgb(215, 219, 230)) c.BackColor = BorderCol;
-                    else if (bg == Color.White)
+                    if (bg == Color.Transparent) { }
+                    else if (IsLightBg(bg))
                     {
-                        Panel p = c as Panel;
-                        if (p != null && p.BorderStyle == BorderStyle.FixedSingle)
+                        if (bg.R >= 250 && bg.G >= 250 && bg.B >= 250)
                         {
-                            p.BorderStyle = BorderStyle.None;
-                            if (_roundedCards.Add(p))
+                            // белая карточка -> тёмная приподнятая карточка
+                            c.BackColor = Card;
+                            Panel p = c as Panel;
+                            if (p != null && p.BorderStyle == BorderStyle.FixedSingle)
                             {
-                                RoundControl(p, 12);
-                                p.Paint += delegate(object s, PaintEventArgs pe)
+                                p.BorderStyle = BorderStyle.None;
+                                if (_roundedCards.Add(p))
                                 {
-                                    try
+                                    RoundControl(p, 12);
+                                    p.Paint += delegate(object s, PaintEventArgs pe)
                                     {
-                                        if (p.Width <= 2 || p.Height <= 2) return;
-                                        pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                                        using (GraphicsPath path = RoundedPath(new Rectangle(0, 0, p.Width - 1, p.Height - 1), 12))
-                                        using (Pen pen = new Pen(BorderCol, 1f))
-                                            pe.Graphics.DrawPath(pen, path);
-                                    }
-                                    catch { }
-                                };
+                                        try
+                                        {
+                                            if (p.Width <= 2 || p.Height <= 2) return;
+                                            pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                                            using (GraphicsPath path = RoundedPath(new Rectangle(0, 0, p.Width - 1, p.Height - 1), 12))
+                                            using (Pen pen = new Pen(BorderCol, 1f))
+                                                pe.Graphics.DrawPath(pen, path);
+                                        }
+                                        catch { }
+                                    };
+                                }
                             }
                         }
+                        else c.BackColor = Bg; // светло-серый фон -> фон окна
                     }
+                    else if (bg.A > 200 && bg.R < 225 && bg.R > 180 && bg.G > 190 && bg.B > 200) c.BackColor = Bg; // системный светло-серый
+                    else if (bg.A > 200 && bg.R > 200 && bg.G > 205 && bg.B > 215) c.BackColor = BorderCol; // разделитель
                 }
                 else if (c is SplitContainer)
                 {
@@ -246,6 +324,8 @@ namespace DotaAssistant
             if (f == null) return;
             f.BackColor = Bg;
             f.ForeColor = TextCol;
+            f.HandleCreated += delegate { ApplyDarkTitleBar(f); };
+            ApplyDarkTitleBar(f);
             ApplyChildren(f);
             StyleStatusStrips(f);
         }
@@ -257,7 +337,7 @@ namespace DotaAssistant
                 if (c is StatusStrip)
                 {
                     StatusStrip s = (StatusStrip)c;
-                    s.BackColor = Color.FromArgb(249, 250, 253);
+                    s.BackColor = Color.FromArgb(8, 12, 23);
                     s.ForeColor = Muted;
                     foreach (ToolStripItem it in s.Items) it.ForeColor = Muted;
                 }
@@ -298,11 +378,12 @@ namespace DotaAssistant
         }
     }
 
-    /// <summary>Современный TabControl: скруглённые «пилюли»-вкладки на мягком фоне, выбранная — индиго.</summary>
+    /// <summary>Современный TabControl: скруглённые «пилюли»-вкладки на тёмном фоне, выбранная — индиго.</summary>
     public class ModernTabControl : TabControl
     {
         public ModernTabControl()
         {
+            Appearance = TabAppearance.FlatButtons;
             DrawMode = TabDrawMode.OwnerDrawFixed;
             SizeMode = TabSizeMode.Fixed;
             ItemSize = new Size(178, 40);
@@ -323,15 +404,15 @@ namespace DotaAssistant
                 using (SolidBrush stripBg = new SolidBrush(UiTheme.Bg)) g.FillRectangle(stripBg, r);
                 bool selected = e.Index == SelectedIndex;
                 Rectangle pill = new Rectangle(r.X + 4, r.Y + 5, r.Width - 8, r.Height - 8);
-                Color fill = selected ? UiTheme.Accent : Color.White;
-                Color fore = selected ? Color.White : Color.FromArgb(78, 91, 122);
+                Color fill = selected ? UiTheme.Accent : UiTheme.Card;
+                Color fore = selected ? Color.White : UiTheme.Muted;
                 using (GraphicsPath path = UiTheme.RoundedPath(pill, 10))
                 {
                     if (!selected)
                     {
                         Rectangle sh = pill; sh.Y += 1;
                         using (GraphicsPath shadow = UiTheme.RoundedPath(sh, 10))
-                        using (SolidBrush sb = new SolidBrush(Color.FromArgb(226, 231, 243))) g.FillPath(sb, shadow);
+                        using (SolidBrush sb = new SolidBrush(Color.FromArgb(5, 8, 16))) g.FillPath(sb, shadow);
                     }
                     using (SolidBrush br = new SolidBrush(fill)) g.FillPath(br, path);
                     if (!selected)

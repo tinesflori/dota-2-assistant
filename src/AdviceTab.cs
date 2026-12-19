@@ -84,7 +84,7 @@ namespace DotaAssistant
             lblAiState.AutoSize = true;
             lblAiState.MaximumSize = new Size(900, 0);
             lblAiState.Font = new Font("Segoe UI", 9f);
-            lblAiState.ForeColor = Color.FromArgb(50, 62, 90);
+            lblAiState.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(50, 62, 90));
             lblAiState.Margin = new Padding(4, 9, 3, 0);
             lblAiState.Text = "ИИ: проверяю доступность...";
 
@@ -314,7 +314,7 @@ namespace DotaAssistant
             _aiChecking = true;
             if (lblAiState != null)
             {
-                lblAiState.ForeColor = Color.FromArgb(50, 62, 90);
+                lblAiState.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(50, 62, 90));
                 lblAiState.Text = "ИИ: проверяю доступность (" + (_settings.AiModel ?? "") + ")...";
             }
             AppSettings snapshot = _settings;
@@ -331,7 +331,7 @@ namespace DotaAssistant
                         _aiLastCheck = DateTime.Now;
                         if (lblAiState != null)
                         {
-                            lblAiState.ForeColor = ok ? Color.FromArgb(30, 110, 50) : Color.FromArgb(160, 95, 20);
+                            lblAiState.ForeColor = UiTheme.AdaptTextColor(ok ? Color.FromArgb(30, 110, 50) : Color.FromArgb(160, 95, 20));
                             lblAiState.Text = (ok ? "● ИИ готов: " : "○ ИИ недоступен: ") + info;
                         }
                         if (notify)
@@ -557,7 +557,7 @@ namespace DotaAssistant
                             txtAdvice.Text = ToCrlf(local + "\r\n\r\n⚠ ИИ не ответил: " + error + "\r\nБыстрые советы без ИИ выше. Проверь ИИ кнопкой «🔄 Проверить ИИ» или в настройках.");
                             lblAdviceSource.Text = "💡 Быстрые советы без ИИ (ИИ недоступен) · " + DateTime.Now.ToString("HH:mm:ss");
                             SetStatus("⚠ ИИ не ответил", AiClient.Truncate(error, 150));
-                            lblAiState.ForeColor = Color.FromArgb(160, 95, 20);
+                            lblAiState.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(160, 95, 20));
                             lblAiState.Text = "○ ИИ недоступен: " + AiClient.Truncate(error, 120);
                         }
                         else
@@ -565,7 +565,7 @@ namespace DotaAssistant
                             txtAdvice.Text = ToCrlf("🤖 Ответ ИИ (" + snapshot.AiModel + "):\r\n\r\n" + CleanAiText(result) + "\r\n\r\n──────────────────────────────\r\n" + local);
                             lblAdviceSource.Text = "🤖 Ответ ИИ · " + snapshot.AiModel + " · " + DateTime.Now.ToString("HH:mm:ss");
                             SetStatus("✅ Помощник ответил", "Ответ — на вкладке «Что делать?»");
-                            lblAiState.ForeColor = Color.FromArgb(30, 110, 50);
+                            lblAiState.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(30, 110, 50));
                             lblAiState.Text = "● ИИ готов: " + (AiClient.IsLocalUrl(snapshot.AiBaseUrl) ? "локальный Ollama" : "API") + " · модель " + snapshot.AiModel;
                         }
                     });

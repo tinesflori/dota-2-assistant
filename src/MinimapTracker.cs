@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -148,16 +149,26 @@ namespace DotaAssistant
                                 using (Bitmap map = screen.Clone(safe, PixelFormat.Format24bppRgb))
                                 {
                                     float hintPx = hints != null ? hints.IconSizeHintPx(scr.Height) : 0f;
+                                    float hintScale = hints != null && hints.HeroSize > 1 ? hints.IconScaleHint(scr.Height) : 0f;
                                     MinimapDetection own = ownHero > 0 ? MinimapVision.CalibrateIconSize(map, ownHero, hintPx) : null;
-                                    if (own != null && own.IconSize >= 10) calibrated = own.IconSize / 34f;
-                                    else if (hints != null && hints.HeroSize > 1) calibrated = hints.IconScaleHint(scr.Height);
+                                    if (own != null && own.IconSize >= 10)
+                                    {
+                                        float cal = own.IconSize / 34f;
+                                        // Если конфиг Dota доступен и калибровка почти совпадает с ним (в пределах 15%),
+                                        // берём стабильное значение из настроек — иначе перекрытая/окружённая иконка своего героя
+                                        // может «плавать» на несколько пикселей между проверками.
+                                        if (hintScale > 0.15f && Math.Abs(cal - hintScale) <= hintScale * 0.15f) cal = hintScale;
+                                        calibrated = cal;
+                                    }
+                                    else if (hintScale > 0.15f) calibrated = hintScale;
                                     else calibrated = 0.608f * (scr.Height / 1080f);
+                                    MinimapDiag.Log("geom side=" + geo.Side + " rect=" + geo.Rect + " strong=" + geo.Strong + " hint=" + (hints != null ? hints.Side + "/" + hints.HeroSize.ToString("0.#") : "none") + " own=" + (own != null ? own.IconSize + "@" + own.Score.ToString("0.00") : "null") + " hintScale=" + hintScale.ToString("0.000") + " cal=" + calibrated.ToString("0.000"));
                                 }
                             }
                         }
                     }
                 }
-                catch { geo = null; calibrated = 0f; }
+                catch (Exception ex) { geo = null; calibrated = 0f; MinimapDiag.Log("geom EX: " + ex.GetType().Name + ": " + ex.Message); }
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
@@ -186,6 +197,7 @@ namespace DotaAssistant
                 || (geo.Strong && geo.Side != _minimapSide && _minimapSide.Length > 0));
             if (bigChange)
             {
+                MinimapDiag.Log("geometry apply side=" + geo.Side + " abs=" + abs + " strong=" + geo.Strong + " cal=" + calibrated.ToString("0.000"));
                 _minimapMapRect = abs;
                 _minimapSide = geo.Side;
                 _minimapGeometryStrong = geo.Strong;
@@ -340,9 +352,12 @@ namespace DotaAssistant
                         }
                     }
                 }
-                catch { dets = null; ownContact = false; }
+                catch (Exception ex) { dets = null; ownContact = false; MinimapDiag.Log("scan EX: " + ex.GetType().Name + ": " + ex.Message); }
                 try
                 {
+                    StringBuilder dsb = new StringBuilder();
+                    if (dets != null) foreach (KeyValuePair<int, MinimapDetection> kv in dets) dsb.Append(kv.Key + ":" + kv.Value.Score.ToString("0.00") + (kv.Value.EnemyArrow ? "E" : "a") + "/" + kv.Value.RedComponent + "-" + kv.Value.GreenComponent + " ");
+                    MinimapDiag.Log("scan disc=" + disc + " rect=" + rect + " scale=" + iconScale.ToString("0.000") + " ownContact=" + ownContact + " dets=[" + dsb + "] tracked=" + trackedIds.Count);
                     BeginInvoke((MethodInvoker)delegate
                     {
                         if (!IsDisposed) OnMinimapDetected(epoch, dets, trackedIds, rect, disc, ownHero, ownContact, ownCx, ownCy);
@@ -435,6 +450,18 @@ namespace DotaAssistant
                 ce.NormY = Math.Max(0f, Math.Min(1f, ownCy / rect.Height));
                 ce.LastSeenUtc = now;
                 ce.Score = 1.0;
+            }
+            if (MinimapDiag.Enabled)
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.Append("apply disc=" + discovery + " enemies=[");
+                foreach (int id in enemyDets.Keys) sb.Append(id + " ");
+                sb.Append("] lastSeen=[");
+                foreach (int id in _enemyLastSeen.Keys) sb.Append(id + " ");
+                sb.Append("] auto=[");
+                foreach (int id in _minimapAutoEnemies) sb.Append(id + " ");
+                sb.Append("] ownContact=" + ownContact);
+                MinimapDiag.Log(sb.ToString());
             }
             UpdateMinimapMarkers();
         }

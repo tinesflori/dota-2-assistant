@@ -294,7 +294,7 @@ namespace DotaAssistant
             item.SubItems.Add(r.SeverityRu);
             item.SubItems.Add(r.Title);
             item.Tag = f;
-            item.ForeColor = Color.FromArgb(170, 30, 30);
+            item.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(170, 30, 30));
             lvFindings.Items.Insert(0, item);
             SelectFinding(f);
             txtOcr.Text = "Dota 2 has crashed\r\nК сожалению, Dota 2 аварийно завершилась.\r\nНажмите «Закрыть» для выхода.";
@@ -476,6 +476,7 @@ namespace DotaAssistant
             b.Margin = new Padding(0, 3, 6, 3);
             b.Padding = new Padding(6, 2, 6, 2);
             b.TabStop = false;
+            UiTheme.StyleControl(b);
             return b;
         }
 
@@ -1325,7 +1326,7 @@ namespace DotaAssistant
                 _timer.Interval = Math.Max(2, _settings.IntervalSeconds) * 1000;
                 _timer.Start();
                 btnToggle.Text = "■ Остановить мониторинг";
-                btnToggle.BackColor = Color.FromArgb(192, 57, 43);
+                btnToggle.BackColor = Color.FromArgb(205, 72, 84);
                 SetStatus("● Мониторинг включён", string.Format("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу", _settings.IntervalSeconds));
                 OnTimerTick(null, EventArgs.Empty);
             }
@@ -1333,7 +1334,7 @@ namespace DotaAssistant
             {
                 _timer.Stop();
                 btnToggle.Text = "▶ Включить мониторинг";
-                btnToggle.BackColor = Color.FromArgb(46, 160, 67);
+                btnToggle.BackColor = UiTheme.Success;
                 SetStatus("○ Мониторинг выключен", "Нажмите «Включить мониторинг» или Ctrl+Shift+D для разовой проверки");
             }
         }
@@ -1533,8 +1534,8 @@ namespace DotaAssistant
             item.SubItems.Add(rm.Rule.SeverityRu);
             item.SubItems.Add(rm.Rule.Title);
             item.Tag = f;
-            if (rm.Rule.SeverityRank == 3) item.ForeColor = Color.FromArgb(170, 30, 30);
-            else if (rm.Rule.SeverityRank == 2) item.ForeColor = Color.FromArgb(165, 95, 0);
+            if (rm.Rule.SeverityRank == 3) item.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(170, 30, 30));
+            else if (rm.Rule.SeverityRank == 2) item.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(165, 95, 0));
             lvFindings.Items.Insert(0, item);
             while (lvFindings.Items.Count > 500) lvFindings.Items.RemoveAt(lvFindings.Items.Count - 1);
             return f;
@@ -1568,7 +1569,7 @@ namespace DotaAssistant
         {
             rtbDetails.Clear();
             rtbDetails.SelectionFont = new Font("Segoe UI", 10f);
-            rtbDetails.SelectionColor = Color.Black;
+            rtbDetails.SelectionColor = UiTheme.TextCol;
             rtbDetails.Text = ToCrlf(text);
         }
 
@@ -1577,7 +1578,7 @@ namespace DotaAssistant
             rtbDetails.SelectionStart = rtbDetails.TextLength;
             rtbDetails.SelectionLength = 0;
             rtbDetails.SelectionFont = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
-            rtbDetails.SelectionColor = color;
+            rtbDetails.SelectionColor = UiTheme.AdaptTextColor(color);
             rtbDetails.AppendText(text);
         }
 
@@ -1981,7 +1982,7 @@ namespace DotaAssistant
                 it.SubItems.Add(m.Xpm.ToString());
                 it.SubItems.Add(m.LastHits + "/" + m.Denies);
                 it.SubItems.Add(Math.Round(m.Minutes).ToString());
-                if (!m.Win) it.ForeColor = Color.FromArgb(165, 35, 35);
+                if (!m.Win) it.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(165, 35, 35));
                 it.Tag = m;
                 lvMatches.Items.Add(it);
             }
@@ -2501,7 +2502,7 @@ namespace DotaAssistant
                 li.SubItems.Add(bi.Frequency);
                 li.SubItems.Add("—");
                 li.Tag = bi;
-                if (bi.PhaseOrder == 0) li.ForeColor = Color.FromArgb(110, 110, 110);
+                if (bi.PhaseOrder == 0) li.ForeColor = UiTheme.Muted;
                 lvBuild.Items.Add(li);
             }
             lvBuild.EndUpdate();
@@ -3013,9 +3014,9 @@ namespace DotaAssistant
         {
             bool on = _overlay != null && _overlay.Visible;
             string txt = on ? "🖥 Оверлей: вкл" : "🖥 Оверлей: выкл";
-            Color back = on ? Color.FromArgb(46, 160, 67) : Color.White;
-            Color fore = on ? Color.White : Color.FromArgb(35, 45, 70);
-            Color border = on ? Color.FromArgb(46, 160, 67) : Color.FromArgb(190, 197, 214);
+            Color back = on ? UiTheme.Success : UiTheme.ButtonBg;
+            Color fore = on ? Color.White : UiTheme.TextCol;
+            Color border = on ? UiTheme.Success : UiTheme.SoftBorder;
             if (btnOverlayBuild != null)
             {
                 btnOverlayBuild.Text = txt;
