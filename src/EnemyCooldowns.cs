@@ -273,6 +273,7 @@ namespace DotaAssistant
             if (_enemyScanBusy) return;
             if (_busy || _screenAiBusy || _overlayAiBusy || AiClient.IsBusy) return;
             if (!SteamLocator.IsDotaRunning()) return;
+            if (!SteamLocator.IsDotaForeground()) return;
             if (st != null && (!st.IsPlaying || st.IsMenuState || st.ClockTime < 0)) return;
             if (!AiClient.IsConfigured(_settings)) return;
             if ((DateTime.Now - _enemyScanLastStart).TotalSeconds < 25) return;

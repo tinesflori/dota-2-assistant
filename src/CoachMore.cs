@@ -416,6 +416,7 @@ namespace DotaAssistant
         {
             if (st == null || !st.InGame) return;
             if (!_settings.ScreenAutoAi || !AiClient.IsConfigured(_settings)) return;
+            if (!SteamLocator.IsDotaForeground()) return;
             if (_screenAiBusy || _busy || _enemyScanBusy || _overlayAiBusy || AiClient.IsBusy) return;
             if (!AiClient.AutoGapElapsed()) return;
             if ((DateTime.Now - _screenAiAskedAt).TotalSeconds < 30) return;

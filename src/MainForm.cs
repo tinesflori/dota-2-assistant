@@ -3366,6 +3366,7 @@ namespace DotaAssistant
         private void OverlayAutoAiTick(GsiState st)
         {
             if (st == null || !st.InGame) return;
+            if (!SteamLocator.IsDotaForeground()) return;
             if (_overlayAiBusy || _screenAiBusy || _enemyScanBusy || _busy || AiClient.IsBusy) return;
             if (!AiClient.AutoGapElapsed()) return;
             // событие (куплен предмет / сменилась цель) — обновляем совет ИИ сразу, не дожидаясь таймера

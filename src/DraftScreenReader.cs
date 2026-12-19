@@ -44,6 +44,7 @@ namespace DotaAssistant
         {
             if (st == null || !IsDraftPregameState(st.GameState)) return;
             if (!SteamLocator.IsDotaRunning()) return;
+            if (!SteamLocator.IsDotaForeground()) return;
             if (_draftScanBusy) return;
             if ((DateTime.Now - _draftScanLast).TotalMilliseconds < 700) return;
             if (SystemGuard.AutoPaused("распознавание драфта")) return;
