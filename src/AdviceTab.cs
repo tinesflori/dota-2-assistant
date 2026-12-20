@@ -467,17 +467,29 @@ namespace DotaAssistant
                         {
                             tips.Add("Стартовый закуп: купи «" + nextLabel + "» (" + nextCost + " зол.) — на старте это важнее, чем сразу копить на сапоги или крупные предметы.");
                         }
-                        else if (st.Gold >= nextCost)
-                        {
-                            tips.Add("Золота (" + st.Gold + ") хватает на «" + nextLabel + "» (" + nextCost + " зол.) — купи его при первой возможности (через курьера или после смерти) и возвращайся на линию/в лес.");
-                        }
                         else
                         {
-                            int need = nextCost - st.Gold;
-                            double gpm = Math.Max(150.0, st.Gpm);
-                            tips.Add("Следующий предмет по билду — «" + nextLabel + "» (" + nextCost + " зол., цель " + next.TargetLabel + "). Не хватает " + need + " зол. — это примерно " + ((int)Math.Round(need / gpm)) + " мин при твоём GPM " + st.Gpm + ".");
-                            if (next.TargetMin > 0 && min > next.TargetMin + 2)
-                                tips.Add("Тайминг «" + nextLabel + "» уже уходит — не отвлекайся на драки без цели: добери золото на линии/в лесу и купи предмет.");
+                            int need = Math.Max(0, nextCost - st.Gold);
+                            double unlockMin;
+                            if (OpenDota.IsItemLockedNow(next, st.ClockTime, out unlockMin))
+                            {
+                                int leftMin = (int)Math.Ceiling(Math.Max(0.0, unlockMin - min));
+                                string goldTxt = need == 0
+                                    ? "золота (" + st.Gold + ") уже хватает"
+                                    : "не хватает " + need + " зол.";
+                                tips.Add("Следующий предмет по билду — «" + nextLabel + "» (" + nextCost + " зол., цель " + next.TargetLabel + "). Он появляется в магазине в " + OpenDota.FormatShopMinute(unlockMin) + " (через ~" + leftMin + " мин; в Turbo — с 7:30) — " + goldTxt + ", так что до этого времени спокойно фарми линию/лес.");
+                            }
+                            else if (st.Gold >= nextCost)
+                            {
+                                tips.Add("Золота (" + st.Gold + ") хватает на «" + nextLabel + "» (" + nextCost + " зол.) — купи его при первой возможности (через курьера или после смерти) и возвращайся на линию/в лес.");
+                            }
+                            else
+                            {
+                                double gpm = Math.Max(150.0, st.Gpm);
+                                tips.Add("Следующий предмет по билду — «" + nextLabel + "» (" + nextCost + " зол., цель " + next.TargetLabel + "). Не хватает " + need + " зол. — это примерно " + ((int)Math.Round(need / gpm)) + " мин при твоём GPM " + st.Gpm + ".");
+                                if (next.TargetMin > 0 && min > next.TargetMin + 2)
+                                    tips.Add("Тайминг «" + nextLabel + "» уже уходит — не отвлекайся на драки без цели: добери золото на линии/в лесу и купи предмет.");
+                            }
                         }
                     }
                 }

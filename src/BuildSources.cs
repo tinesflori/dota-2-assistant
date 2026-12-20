@@ -538,7 +538,7 @@ namespace DotaAssistant
                 if (ratio >= 0.5) freq = "оч. часто";
                 else if (ratio >= 0.2) freq = "часто";
                 else freq = "иногда";
-                int order = item.Cost <= 2600 ? 1 : (item.Cost <= 4800 ? 2 : 3);
+                int order = OpenDota.PhaseOrderForItem(key, item.Cost);
                 string phaseId = order == 1 ? "early" : (order == 2 ? "mid" : "late");
                 string phaseName = order == 1 ? "Ранняя игра" : (order == 2 ? "Середина" : "Поздняя игра");
                 BuildItem b = new BuildItem();

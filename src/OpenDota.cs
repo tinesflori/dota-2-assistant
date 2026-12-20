@@ -1393,14 +1393,60 @@ namespace DotaAssistant
             }
         }
 
-        private static void SetTargetTiming(BuildItem b)
+        /// <summary>Время появления Aghanim's Shard в магазине (обычный матч, патч 7.31+ / 7.42).</summary>
+        public const double AghanimShardShopMin = 15.0;
+        /// <summary>Время появления Aghanim's Shard в магазине в Turbo-режиме.</summary>
+        public const double AghanimShardTurboShopMin = 7.5;
+
+        public static bool IsAghanimShardKey(string key)
         {
+            string k = (key ?? "").Trim();
+            if (k.StartsWith("item_", StringComparison.OrdinalIgnoreCase)) k = k.Substring(5);
+            return string.Equals(k, "aghanims_shard", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Минута, раньше которой предмет нельзя купить в магазине (0 — без ограничения).</summary>
+        public static double ItemShopMinute(string key)
+        {
+            return IsAghanimShardKey(key) ? AghanimShardShopMin : 0.0;
+        }
+
+        /// <summary>Фаза предмета: Shard появляется на 15:00, поэтому относится к середине игры, а не к ранней.</summary>
+        public static int PhaseOrderForItem(string key, int cost)
+        {
+            if (IsAghanimShardKey(key)) return 2;
+            if (cost <= 2600) return 1;
+            if (cost <= 4800) return 2;
+            return 3;
+        }
+
+        /// <summary>Закрыт ли предмет в магазине в данный момент (например, Aghanim's Shard до 15:00).</summary>
+        public static bool IsItemLockedNow(BuildItem b, int clockSeconds, out double unlockMinute)
+        {
+            unlockMinute = b != null ? ItemShopMinute(b.Key) : 0.0;
+            if (unlockMinute <= 0) return false;
+            double nowMin = clockSeconds >= 0 ? clockSeconds / 60.0 : 0.0;
+            return nowMin + 0.0001 < unlockMinute;
+        }
+
+        public static string FormatShopMinute(double minute)
+        {
+            int total = (int)Math.Round(Math.Max(0.0, minute) * 60.0);
+            int mm = total / 60, ss = total % 60;
+            return mm.ToString("00", CultureInfo.InvariantCulture) + ":" + ss.ToString("00", CultureInfo.InvariantCulture);
+        }
+
+        public static void SetTargetTiming(BuildItem b)
+        {
+            if (b == null) return;
             if (b.PhaseOrder == 0) { b.TargetMin = 0; b.TargetLabel = "старт (0:00)"; return; }
             double cost = Math.Max(0, b.Cost);
             double tm;
             if (b.PhaseOrder == 1) { tm = cost / 250.0 + 2.0; if (tm < 4) tm = 4; if (tm > 12) tm = 12; }
             else if (b.PhaseOrder == 2) { tm = 12.0 + cost / 450.0; if (tm < 14) tm = 14; if (tm > 28) tm = 28; }
             else { tm = 22.0 + cost / 300.0; if (tm < 28) tm = 28; if (tm > 55) tm = 55; }
+            double shopGate = ItemShopMinute(b.Key);
+            if (shopGate > 0 && tm < shopGate) tm = shopGate;
             b.TargetMin = tm;
             b.TargetLabel = "~" + ((int)Math.Round(tm)).ToString(CultureInfo.InvariantCulture) + " мин";
         }

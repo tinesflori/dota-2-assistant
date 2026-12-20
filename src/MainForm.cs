@@ -2339,6 +2339,19 @@ namespace DotaAssistant
             if (parts.Count > 0) sb.AppendLine("• " + phase + ": " + string.Join(", ", parts.ToArray()));
         }
 
+        /// <summary>Пояснение по Aghanim's Shard: он появляется в магазине только с 15:00 (в Turbo — с 7:30).</summary>
+        private void AppendShardTimingNote(StringBuilder sb)
+        {
+            bool has = false;
+            if (_buildItems != null)
+            {
+                foreach (BuildItem bi in _buildItems)
+                    if (bi != null && OpenDota.IsAghanimShardKey(bi.Key)) { has = true; break; }
+            }
+            if (!has) return;
+            sb.AppendLine("ℹ Aghanim's Shard появляется в магазине с 15:00 (в Turbo — с 7:30). Бесплатный шард с Tormentor даётся только со 2-го убийства: в 7.42 первый Tormentor спавнится на 15:00 и шард не даёт.");
+        }
+
         private void UpdateFarmAdvice(GsiState st)
         {
             if (st != null && _buildHeroId > 0 && st.HeroId != _buildHeroId) st = null;
@@ -2358,6 +2371,7 @@ namespace DotaAssistant
                 AppendPhaseLine(sb, "Ранняя игра", 1);
                 AppendPhaseLine(sb, "Середина", 2);
                 AppendPhaseLine(sb, "Поздняя игра", 3);
+                AppendShardTimingNote(sb);
                 sb.AppendLine();
                 sb.AppendLine("Подключите связь с Dota 2 (GSI) и зайдите в матч — программа покажет твой инвентарь, фактические тайминги покупок и что покупать дальше. Тайминги — ориентир по цене предмета и фазе игры.");
                 AppendSkillBuildInfo(sb);
@@ -2393,7 +2407,14 @@ namespace DotaAssistant
                 int lineCost = Math.Max(0, bi.Cost) * Math.Max(1, bi.Count);
                 int need = Math.Max(0, lineCost - st.Gold);
                 string eta;
-                if (need == 0) eta = "золота хватает — можно покупать";
+                double unlockMin;
+                if (OpenDota.IsItemLockedNow(bi, st.ClockTime, out unlockMin))
+                {
+                    int leftMin = (int)Math.Ceiling(Math.Max(0.0, unlockMin - st.ClockTime / 60.0));
+                    eta = "появится в магазине в " + OpenDota.FormatShopMinute(unlockMin) + " (через ~" + leftMin + " мин; в Turbo — с 7:30)" +
+                          (need == 0 ? " — золота уже хватает" : " · не хватает " + need + " зол.");
+                }
+                else if (need == 0) eta = "золота хватает — можно покупать";
                 else eta = string.Format(CultureInfo.InvariantCulture, "не хватает {0} зол. (≈ {1:0} мин при твоём GPM)", need, need / Math.Max(150.0, st.Gpm));
                 string phaseText = bi.PhaseOrder == 0 ? "старт (0:00)" : bi.Phase + (bi.TargetMin > 0 && st.ClockTime / 60.0 > bi.TargetMin + 2 ? " · цель " + bi.TargetLabel + " уже прошла" : " · цель " + bi.TargetLabel);
                 sb.AppendLine("• " + BuildItemLabel(bi) + " (" + lineCost + " зол., " + phaseText + ") — " + eta);
@@ -2406,6 +2427,7 @@ namespace DotaAssistant
                 string compLine = BuildComponentsText(st, candidates[0], out missLeaves);
                 if (compLine.Length > 0) sb.AppendLine("   " + compLine);
             }
+            AppendShardTimingNote(sb);
 
             List<string> timingNotes = new List<string>();
             foreach (KeyValuePair<int, double> kv in _itemTimes)
@@ -3250,7 +3272,14 @@ namespace DotaAssistant
                         {
                             int need = Math.Max(0, nextItem.Cost - st.Gold);
                             string nextLabel = BuildItemLabel(nextItem);
-                            if (need == 0) next = "Цель: " + nextLabel + " (" + nextItem.Cost + " зол.) — хватает, покупай!  ·  ориентир " + nextItem.TargetLabel;
+                            double unlockMin;
+                            if (OpenDota.IsItemLockedNow(nextItem, st.ClockTime, out unlockMin))
+                            {
+                                int leftMin = (int)Math.Ceiling(Math.Max(0.0, unlockMin - st.ClockTime / 60.0));
+                                next = "Цель: " + nextLabel + " (" + nextItem.Cost + " зол.) — в магазине с " + OpenDota.FormatShopMinute(unlockMin) + " (через ~" + leftMin + " мин; в Turbo с 7:30)" +
+                                       (need == 0 ? ", золота уже хватает" : ", не хватает " + need + " зол.") + "  ·  ориентир " + nextItem.TargetLabel;
+                            }
+                            else if (need == 0) next = "Цель: " + nextLabel + " (" + nextItem.Cost + " зол.) — хватает, покупай!  ·  ориентир " + nextItem.TargetLabel;
                             else next = string.Format(CultureInfo.InvariantCulture, "Цель: {0} ({1} зол.) — не хватает {2} ≈ {3:0} мин  ·  ориентир {4}",
                                 nextLabel, nextItem.Cost, need, need / Math.Max(150.0, st.Gpm), nextItem.TargetLabel);
                             if (upcoming.Count > 1)

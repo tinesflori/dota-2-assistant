@@ -201,17 +201,7 @@ namespace DotaAssistant
                 b.PhaseOrder = PhaseOrder(b.PhaseId);
                 b.Count = 1;
                 b.Frequency = "своя сборка";
-                if (b.PhaseOrder == 0) { b.TargetMin = 0; b.TargetLabel = "старт (0:00)"; }
-                else
-                {
-                    double cost = Math.Max(0, b.Cost);
-                    double tm;
-                    if (b.PhaseOrder == 1) { tm = cost / 250.0 + 2.0; if (tm < 4) tm = 4; if (tm > 12) tm = 12; }
-                    else if (b.PhaseOrder == 2) { tm = 12.0 + cost / 450.0; if (tm < 14) tm = 14; if (tm > 28) tm = 28; }
-                    else { tm = 22.0 + cost / 300.0; if (tm < 28) tm = 28; if (tm > 55) tm = 55; }
-                    b.TargetMin = tm;
-                    b.TargetLabel = "~" + ((int)Math.Round(tm)) + " мин";
-                }
+                OpenDota.SetTargetTiming(b);
                 res.Add(b);
             }
             return res;

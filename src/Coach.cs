@@ -208,12 +208,14 @@ namespace DotaAssistant
             BuildItem nextItem = FindNextBuildItem(st);
             if (nextItem != null && nextItem.Cost > 0 && nextItem.PhaseOrder > 0)
             {
-                if (st.Gold >= nextItem.Cost)
+                double unlockMin;
+                bool locked = OpenDota.IsItemLockedNow(nextItem, clock, out unlockMin);
+                if (!locked && st.Gold >= nextItem.Cost)
                 {
                     if (_announced.Add("gold_" + nextItem.ItemId))
                         PushCoachEvent("Хватает золота на " + nextItem.Name + " (" + nextItem.Cost + " зол.) — покупай!");
                 }
-                else
+                else if (!locked)
                 {
                     List<ItemInfo> missLeaves;
                     BuildComponentsText(st, nextItem, out missLeaves);

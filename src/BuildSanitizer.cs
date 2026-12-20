@@ -113,13 +113,6 @@ namespace DotaAssistant
             return true;
         }
 
-        private static int PhaseByCost(int cost)
-        {
-            if (cost <= 2600) return 1;
-            if (cost <= 4800) return 2;
-            return 3;
-        }
-
         private static string PhaseId(int order) { return order == 1 ? "early" : (order == 2 ? "mid" : "late"); }
         private static string PhaseName(int order) { return order == 1 ? "Ранняя игра" : (order == 2 ? "Середина" : "Поздняя игра"); }
 
@@ -201,7 +194,7 @@ namespace DotaAssistant
             {
                 if (selected.Count >= maxTotal) break;
                 if (ReferenceEquals(b, chosenBoot)) continue;
-                int ph = PhaseByCost(b.Cost);
+                int ph = OpenDota.PhaseOrderForItem(b.Key, b.Cost);
                 if (ph == 1 && e >= maxEarly) continue;
                 if (ph == 2 && m >= maxMid) continue;
                 if (ph == 3 && l >= maxLate) continue;
@@ -210,10 +203,10 @@ namespace DotaAssistant
                 if (ph == 1) e++; else if (ph == 2) m++; else l++;
             }
 
-            // Фаза по цене и порядок: дешевле → дороже внутри фазы
+            // Фаза по предмету/цене и порядок: дешевле → дороже внутри фазы
             foreach (BuildItem b in selected)
             {
-                int ph = PhaseByCost(b.Cost);
+                int ph = OpenDota.PhaseOrderForItem(b.Key, b.Cost);
                 b.PhaseOrder = ph;
                 b.PhaseId = PhaseId(ph);
                 b.Phase = PhaseName(ph);
