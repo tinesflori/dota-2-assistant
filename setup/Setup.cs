@@ -11,27 +11,24 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
-using DotaAssistant;
 
 namespace DotaAssistantSetup
 {
     /// <summary>
     /// Единый установщик «скачал один файл — всё работает»:
     /// распаковывает программу, создаёт ярлык, настраивает связь с Dota 2 (GSI),
-    /// при желании сам ставит бесплатный ИИ (Ollama + gemma3:4b) и запускает программу.
+    /// настраивает GSI и запускает программу.
     /// </summary>
     class SetupForm : Form
     {
         private readonly string _targetDir;
         private readonly bool _noShortcut;
         private readonly bool _noLaunch;
-        private readonly bool _noAi;
         private readonly bool _auto;
         private readonly bool _autoClose;
         private readonly string _logFile;
         private readonly int _waitPid;
 
-        private CheckBox chkAi;
         private CheckBox chkShortcut;
         private Button btnInstall;
         private ProgressBar bar;
@@ -73,7 +70,6 @@ namespace DotaAssistantSetup
             _targetDir = targetDir;
             _noShortcut = noShortcut;
             _noLaunch = noLaunch;
-            _noAi = noAi;
             _auto = auto;
             _autoClose = autoClose;
             _logFile = logFile;
@@ -91,10 +87,9 @@ namespace DotaAssistantSetup
             t.Dock = DockStyle.Fill;
             t.Padding = new Padding(16, 14, 16, 12);
             t.ColumnCount = 1;
-            t.RowCount = 8;
+            t.RowCount = 7;
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
@@ -111,19 +106,13 @@ namespace DotaAssistantSetup
             Label info = new Label();
             info.Dock = DockStyle.Fill;
             info.ForeColor = Color.FromArgb(70, 80, 100);
-            info.Text = "Один раз нажми «Установить» — и всё готово: программа, ярлык на рабочем столе, связь с Dota 2 (GSI) и бесплатный локальный ИИ. Платить и регистрироваться не нужно.";
+            info.Text = "Один раз нажми «Установить» — и всё готово: программа, ярлык на рабочем столе, связь с Dota 2 (GSI) и голосовые подсказки. Платить и регистрироваться не нужно.";
 
             Label lDir = new Label();
             lDir.Dock = DockStyle.Fill;
             lDir.ForeColor = Color.FromArgb(45, 55, 80);
             lDir.TextAlign = ContentAlignment.MiddleLeft;
             lDir.Text = "Папка установки: " + _targetDir;
-
-            chkAi = new CheckBox();
-            chkAi.Dock = DockStyle.Fill;
-            chkAi.Text = "Установить бесплатный ИИ: Ollama + gemma3:4b (~5.5 ГБ, скачивается один раз, интернет нужен)";
-            chkAi.Checked = true;
-            chkAi.Font = new Font("Segoe UI", 9f);
 
             chkShortcut = new CheckBox();
             chkShortcut.Dock = DockStyle.Fill;
@@ -174,17 +163,15 @@ namespace DotaAssistantSetup
             t.Controls.Add(title, 0, 0);
             t.Controls.Add(info, 0, 1);
             t.Controls.Add(lDir, 0, 2);
-            t.Controls.Add(chkAi, 0, 3);
-            t.Controls.Add(chkShortcut, 0, 4);
-            t.Controls.Add(bar, 0, 5);
-            t.Controls.Add(lblStatus, 0, 6);
-            t.Controls.Add(txtLog, 0, 7);
-            t.Controls.Add(flp, 0, 8);
-            t.RowCount = 9;
+            t.Controls.Add(chkShortcut, 0, 3);
+            t.Controls.Add(bar, 0, 4);
+            t.Controls.Add(lblStatus, 0, 5);
+            t.Controls.Add(txtLog, 0, 6);
+            t.Controls.Add(flp, 0, 7);
+            t.RowCount = 8;
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
             Controls.Add(t);
 
-            if (_noAi) { chkAi.Checked = false; chkAi.Enabled = false; chkAi.Text = "Бесплатный ИИ не выбран (параметр /noai)"; }
             if (_noShortcut) { chkShortcut.Checked = false; chkShortcut.Enabled = false; }
             Load += delegate
             {
@@ -225,14 +212,12 @@ namespace DotaAssistantSetup
         {
             _installing = true;
             btnInstall.Enabled = false;
-            chkAi.Enabled = false;
             chkShortcut.Enabled = false;
-            bool wantAi = chkAi.Checked;
             bool wantShortcut = chkShortcut.Checked;
-            ThreadPool.QueueUserWorkItem(delegate { InstallWorker(wantAi, wantShortcut); });
+            ThreadPool.QueueUserWorkItem(delegate { InstallWorker(wantShortcut); });
         }
 
-        private void InstallWorker(bool wantAi, bool wantShortcut)
+        private void InstallWorker(bool wantShortcut)
         {
             string error = "";
             bool ok = false;
@@ -335,33 +320,7 @@ namespace DotaAssistantSetup
                 catch (Exception ex) { UiLog("Не удалось настроить GSI автоматически: " + ex.Message + " (это можно сделать в программе кнопкой «Подключить Dota 2 (GSI)»)."); }
                 UiProgress(56);
 
-                // 4) Бесплатный локальный ИИ (Ollama + модель)
-                if (wantAi && !_noAi)
-                {
-                    UiLog("");
-                    UiLog("--- Установка бесплатного ИИ (Ollama + " + OllamaInstaller.DefaultModel + ") ---");
-                    UiStatus("Установка бесплатного ИИ...");
-                    string aiErr;
-                    bool aiOk = false;
-                    try
-                    {
-                        aiOk = OllamaInstaller.InstallAll(OllamaInstaller.DefaultModel,
-                            delegate(string msg) { UiLog(msg); },
-                            delegate(int p) { UiProgress(56 + p * 40 / 100); },
-                            out aiErr);
-                    }
-                    catch (Exception ex) { aiErr = ex.Message; }
-                    if (!aiOk)
-                    {
-                        UiLog("ИИ не установлен: " + aiErr);
-                        UiLog("Это не страшно: программа всё равно работает (советы без ИИ, билд, тайминги, ошибки, диагностика, матчи). Установить ИИ можно позже кнопкой «⬇ Установить бесплатный ИИ» в программе.");
-                    }
-                }
-                else
-                {
-                    UiLog("Бесплатный ИИ не выбран — при желании его можно установить позже кнопкой «⬇ Установить бесплатный ИИ» на вкладке «Что делать?».");
-                }
-                // 4.5) Русские голоса для озвучки событий (Piper + Ирина, Денис, Дмитрий, Руслан) — уже внутри установщика, бесплатно, офлайн
+                // 4) Русские голоса для озвучки событий (Piper + Ирина, Денис, Дмитрий, Руслан) — уже внутри установщика, бесплатно, офлайн
                 try
                 {
                     string piperExe = Path.Combine(_targetDir, "tools", "piper", "piper.exe");

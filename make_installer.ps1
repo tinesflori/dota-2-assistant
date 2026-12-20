@@ -1,4 +1,4 @@
-# Builds the single-file installer DotaAssistant_Setup.exe (program + shortcut + GSI setup + optional free AI).
+# Builds the single-file installer DotaAssistant_Setup.exe (program + shortcut + GSI setup + voices).
 # Run build.ps1 first, then run this script.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -33,6 +33,6 @@ Write-Host ("payload: {0:0.0} MB" -f ((Get-Item $zip).Length / 1MB))
 
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $setupExe = Join-Path $outDir 'DotaAssistant_Setup.exe'
-& $csc /nologo /target:winexe "/out:$setupExe" /codepage:65001 /optimize+ "/win32icon:$(Join-Path $root 'app.ico')" "/resource:$zip,payload.zip" /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $root 'setup\Setup.cs') (Join-Path $root 'src\OllamaInstaller.cs')
+& $csc /nologo /target:winexe "/out:$setupExe" /codepage:65001 /optimize+ "/win32icon:$(Join-Path $root 'app.ico')" "/resource:$zip,payload.zip" /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $root 'setup\Setup.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Setup build failed.' }
 Write-Host ("installer: {0} ({1:0.0} MB)" -f $setupExe, ((Get-Item $setupExe).Length / 1MB))

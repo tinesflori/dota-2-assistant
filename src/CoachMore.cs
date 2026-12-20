@@ -11,7 +11,7 @@ namespace DotaAssistant
 {
     public partial class MainForm
     {
-        // ============================ ВРАГИ ИЗ ДРАФТА, КОМПОНЕНТЫ ПРЕДМЕТОВ, ИИ-ВЗГЛЯД НА ЭКРАН ============================
+        // ============================ ВРАГИ ИЗ ДРАФТА, КОМПОНЕНТЫ ПРЕДМЕТОВ ============================
 
         /// <summary>
         /// Вражеские герои из драфта (GSI). Dota 2 присылает блок draft обычно только во время драфта/стратегии,
@@ -351,7 +351,6 @@ namespace DotaAssistant
             try { UpdateFarmAdvice(st); } catch { }
             try { UpdateAdviceContext(st); } catch { }
             if (_overlay != null && _overlay.Visible) TryUpdateOverlay(st);
-            ScheduleOverlayAiRefresh(1);
             if (footText != null) SetFoot(footText);
         }
 
@@ -365,7 +364,7 @@ namespace DotaAssistant
                 return;
             }
             _manualOwned.Add(bi.ItemId);
-            RefreshAfterOwnershipChange("Отмечено: " + bi.Name + " куплен — цель и совет ИИ обновлены");
+            RefreshAfterOwnershipChange("Отмечено: " + bi.Name + " куплен — цель и подсказки обновлены");
         }
 
         /// <summary>Снять ручную отметку «куплено» с выбранного предмета.</summary>
@@ -383,125 +382,5 @@ namespace DotaAssistant
                 SetFoot("«" + bi.Name + "» не был отмечен вручную");
         }
 
-        // ----- локальное определение состояния экрана -----
-
-        private static string DetectScreenState(GsiState st)
-        {
-            if (st == null) return "нет данных GSI";
-            string gs = st.GameState ?? "";
-            if (gs == "DOTA_GAMERULES_STATE_HERO_SELECTION") return "выбор героя";
-            if (gs == "DOTA_GAMERULES_STATE_STRATEGY_TIME") return "стадия стратегии (закуп и план)";
-            if (gs == "DOTA_GAMERULES_STATE_WAIT_FOR_PLAYERS_TO_LOAD") return "загрузка матча";
-            if (st.IsMainMenu) return "главное меню";
-            if (st.IsPlaying && st.ClockTime >= 0)
-            {
-                bool alive = st.HeroAlive && !(st.HeroMaxHealth > 0 && st.HeroHealth <= 0);
-                if (!alive) return "герой мёртв (экран смерти)";
-                if (st.Paused) return "игра на паузе";
-                return "идёт матч";
-            }
-            if (st.Activity == "spectating") return "наблюдение за матчем";
-            return gs.Length > 0 ? gs.Replace("DOTA_GAMERULES_STATE_", "") : "не в игре";
-        }
-
-        // ----- ИИ-взгляд на экран -----
-
-        private void OnScreenAiHotkey()
-        {
-            if (_overlay == null || !_overlay.Visible) ShowOverlay();
-            AskScreenAi(false);
-        }
-
-        private void ScreenAutoAiTick(GsiState st)
-        {
-            if (st == null || !st.InGame) return;
-            if (!_settings.ScreenAutoAi || !AiClient.IsConfigured(_settings)) return;
-            if (!SteamLocator.IsDotaForeground()) return;
-            if (_screenAiBusy || _busy || _enemyScanBusy || _overlayAiBusy || AiClient.IsBusy) return;
-            if (!AiClient.AutoGapElapsed()) return;
-            if ((DateTime.Now - _screenAiAskedAt).TotalSeconds < 30) return;
-            if (SystemGuard.AutoPaused("ИИ-взгляд на экран")) return;
-            AskScreenAi(true);
-        }
-
-        private void AskScreenAi(bool auto)
-        {
-            if (_screenAiBusy) return;
-            if (auto && (_enemyScanBusy || _overlayAiBusy || AiClient.IsBusy || _busy)) return;
-            if (!AiClient.IsConfigured(_settings))
-            {
-                if (!auto)
-                {
-                    _screenAiText = "ИИ не настроен — бесплатный ИИ: Ollama + gemma3:4b (см. настройки).";
-                    TryUpdateOverlay(LiveState());
-                }
-                return;
-            }
-            _screenAiBusy = true;
-            _screenAiAskedAt = DateTime.Now;
-            if (!auto)
-            {
-                _screenAiText = "⏳ ИИ смотрит на экран...";
-                TryUpdateOverlay(LiveState());
-            }
-            GsiState st = LiveState();
-            string ctx = BuildContextText(st, true);
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("Посмотри на скриншот моего экрана в Dota 2 и коротко скажи: что сейчас происходит на экране (экран смерти / магазин / таблица счёта / драфт / идёт игра / меню / ошибка) и что мне делать дальше.");
-            sb.AppendLine("Состояние по данным игры: " + DetectScreenState(st) + ".");
-            if (!string.IsNullOrEmpty(ctx)) sb.AppendLine("Контекст игры: " + AiClient.Truncate(ctx, 1200));
-            List<string> counters = GetEnemyCounterCategories();
-            if (_enemyHeroIds != null && _enemyHeroIds.Count > 0)
-            {
-                List<string> names = new List<string>();
-                foreach (int id in _enemyHeroIds) names.Add(OpenDota.HeroDisplayName(id));
-                sb.AppendLine("Враги из драфта: " + string.Join(", ", names.ToArray()) + ".");
-            }
-            sb.AppendLine("Если на экране таблица счёта или магазин — назови ключевые предметы/героев и что с этим делать. Если экран смерти — что успеть сделать. Если идёт игра — что делать прямо сейчас.");
-            sb.AppendLine("Не советуй покупать предметы, которые уже есть у игрока (в инвентаре или отмечены купленными), и не советуй вторые ботинки — только улучшение уже имеющейся обуви.");
-            sb.AppendLine("Ответ: максимум 3 пункта, не длиннее 260 символов, без markdown-разметки — он показывается в маленьком оверлее.");
-            string prompt = sb.ToString();
-            AppSettings snapshot = _settings;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string result = null;
-                string error = null;
-                byte[] jpeg = null;
-                try
-                {
-                    Bitmap bmp = AppServices.ScreenCapture.CaptureAll();
-                    try { jpeg = AppServices.ScreenCapture.ToJpeg(bmp, auto ? 1280 : 1600, auto ? 75 : 80); }
-                    finally { bmp.Dispose(); }
-                }
-                catch (Exception ex) { error = ex.Message; }
-                if (error == null)
-                {
-                    try { result = AiClient.Chat(snapshot, prompt, jpeg); }
-                    catch (Exception ex) { error = ex.Message; }
-                }
-                if (jpeg != null && !auto)
-                {
-                    try { File.WriteAllBytes(Path.Combine(AppPaths.ReportsDir, "screen_ai_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".jpg"), jpeg); } catch { }
-                }
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        _screenAiBusy = false;
-                        if (error != null)
-                        {
-                            if (!auto) _screenAiText = "⚠ ИИ-взгляд не ответил: " + AiClient.Truncate(error, 90);
-                        }
-                        else
-                        {
-                            string clean = CleanAiText(result).Trim();
-                            _screenAiText = AiClient.Truncate(clean, 320);
-                        }
-                        TryUpdateOverlay(LiveState());
-                    });
-                }
-                catch { _screenAiBusy = false; }
-            });
-        }
     }
 }

@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 namespace DotaAssistant
 {
-    /// <summary>Сбор технической информации о ПК, Steam и Dota 2 для отчёта и ИИ-разбора.</summary>
+    /// <summary>Сбор технической информации о ПК, Steam и Dota 2 для отчёта.</summary>
     public static class Diagnostics
     {
         public static string Collect()

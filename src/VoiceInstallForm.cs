@@ -135,7 +135,7 @@ namespace DotaAssistant
                             }
                             else
                             {
-                                lblStatus.Text = "Не удалось установить голос: " + AiClient.Truncate(error, 120);
+                                lblStatus.Text = "Не удалось установить голос: " + TextUtil.Truncate(error, 120);
                                 lblStatus.ForeColor = Color.FromArgb(170, 60, 30);
                                 AppendLog("ОШИБКА: " + error);
                             }

@@ -13,22 +13,13 @@ namespace DotaAssistant
         private CheckBox chkOnlyDota;
         private CheckBox chkSound;
         private CheckBox chkTray;
-        private TextBox txtBaseUrl;
-        private TextBox txtModel;
-        private TextBox txtKey;
-        private CheckBox chkShowKey;
-        private CheckBox chkOverlayAutoAi;
         private ComboBox cboOverlayPos;
         private ComboBox cboOverlayMode;
-        private CheckBox chkScreenAutoAi;
         private NumericUpDown nudOverlayOpacity;
         private NumericUpDown nudOverlayScale;
         private CheckBox chkOverlayTips;
-        private CheckBox chkOverlayAiBlock;
-        private CheckBox chkOverlayScrBlock;
         private CheckBox chkOverlayBar;
         private CheckBox chkCooldownPanel;
-        private CheckBox chkEnemyAiScan;
         private CheckBox chkVoice;
         private ComboBox cboBuildSource;
         private CheckBox chkOverlayCounters;
@@ -43,7 +34,7 @@ namespace DotaAssistant
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(620, 1028);
+            ClientSize = new Size(620, 760);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(245, 246, 250);
 
@@ -72,12 +63,10 @@ namespace DotaAssistant
             t.Controls.Add(cboBuildSource, 1, t.RowCount);
             t.RowCount++;
             chkOverlayCounters = AddCheck(t, "Ветка «Контр-предметы против врагов» в оверлее и на вкладке билда", s.OverlayShowCounters);
-            chkOverlayAutoAi = AddCheck(t, "Автосоветы ИИ в оверлее (примерно каждые 45 секунд в матче)", s.OverlayAutoAi);
-            chkScreenAutoAi = AddCheck(t, "Авто-взгляд ИИ на экран (каждые ~30 секунд в матче, Ctrl+Shift+Q — сейчас)", s.ScreenAutoAi);
             t.Controls.Add(MakeLabel("Вид оверлея:"), 0, t.RowCount);
             cboOverlayMode = new ComboBox();
             cboOverlayMode.DropDownStyle = ComboBoxStyle.DropDownList;
-            cboOverlayMode.Items.AddRange(new object[] { "Полный (герой, статистика, сборка, советы, ИИ)", "Только сборка (компактный)" });
+            cboOverlayMode.Items.AddRange(new object[] { "Полный (герой, статистика, сборка, советы)", "Только сборка (компактный)" });
             cboOverlayMode.SelectedIndex = s.OverlayMode == "build" ? 1 : 0;
             cboOverlayMode.Width = 280;
             cboOverlayMode.Anchor = AnchorStyles.Left;
@@ -130,12 +119,8 @@ namespace DotaAssistant
             lBlk.Font = new Font("Segoe UI", 8.5f);
             lBlk.Margin = new Padding(0, 5, 6, 0);
             chkOverlayTips = new CheckBox(); chkOverlayTips.Text = "советы"; chkOverlayTips.Checked = s.OverlayShowTips; chkOverlayTips.AutoSize = true; chkOverlayTips.Font = new Font("Segoe UI", 8.5f); chkOverlayTips.Margin = new Padding(0, 3, 6, 0);
-            chkOverlayAiBlock = new CheckBox(); chkOverlayAiBlock.Text = "совет ИИ"; chkOverlayAiBlock.Checked = s.OverlayShowAi; chkOverlayAiBlock.AutoSize = true; chkOverlayAiBlock.Font = new Font("Segoe UI", 8.5f); chkOverlayAiBlock.Margin = new Padding(0, 3, 6, 0);
-            chkOverlayScrBlock = new CheckBox(); chkOverlayScrBlock.Text = "ИИ-взгляд на экран"; chkOverlayScrBlock.Checked = s.OverlayShowScreenAi; chkOverlayScrBlock.AutoSize = true; chkOverlayScrBlock.Font = new Font("Segoe UI", 8.5f); chkOverlayScrBlock.Margin = new Padding(0, 3, 6, 0);
             flpOvBlocks.Controls.Add(lBlk);
             flpOvBlocks.Controls.Add(chkOverlayTips);
-            flpOvBlocks.Controls.Add(chkOverlayAiBlock);
-            flpOvBlocks.Controls.Add(chkOverlayScrBlock);
             t.Controls.Add(flpOvBlocks, 0, t.RowCount);
             t.SetColumnSpan(flpOvBlocks, 2);
             t.RowCount++;
@@ -143,8 +128,6 @@ namespace DotaAssistant
             chkOverlayBar.Font = new Font("Segoe UI", 8.5f);
             chkCooldownPanel = AddCheck(t, "Отдельное окно «КД врагов» поверх игры — не зависит от оверлея, двигать за заголовок", s.EnemyCooldownPanelEnabled);
             chkCooldownPanel.Font = new Font("Segoe UI", 8.5f);
-            chkEnemyAiScan = AddCheck(t, "Автоопределение вражеских кастов ИИ по экрану (медленно, может ошибаться; выкл)", s.EnemyAiScanEnabled);
-            chkEnemyAiScan.Font = new Font("Segoe UI", 8.5f);
             t.Controls.Add(MakeLabel("Положение оверлея на экране:"), 0, t.RowCount);
             cboOverlayPos = new ComboBox();
             cboOverlayPos.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -158,7 +141,7 @@ namespace DotaAssistant
             ovHint.AutoSize = true;
             ovHint.MaximumSize = new Size(580, 0);
             ovHint.ForeColor = Color.DimGray;
-            ovHint.Text = "Ctrl+Shift+O — оверлей. Ctrl+Shift+E — двигать оверлей; окно «КД врагов» двигай за заголовок, клик по строке — каст врага. Ctrl+Shift+A — ИИ, Ctrl+Shift+Q — взгляд на экран.";
+            ovHint.Text = "Ctrl+Shift+O — оверлей. Ctrl+Shift+E — двигать оверлей; окно «КД врагов» двигай за заголовок, клик по строке — каст врага.";
             t.Controls.Add(ovHint, 0, t.RowCount);
             t.SetColumnSpan(ovHint, 2);
             t.RowCount++;
@@ -196,26 +179,6 @@ namespace DotaAssistant
             t.SetColumnSpan(lblVoiceStatus, 2);
             t.RowCount++;
 
-            AddHeader(t, "ИИ-анализ (необязательно, можно бесплатно)");
-            txtBaseUrl = AddText(t, "Base URL (OpenAI-совместимый API):", s.AiBaseUrl);
-            txtModel = AddText(t, "Модель:", s.AiModel);
-            txtKey = AddText(t, "API-ключ:", s.AiApiKey);
-            txtKey.UseSystemPasswordChar = true;
-            chkShowKey = AddCheck(t, "Показать API-ключ", false);
-            chkShowKey.CheckedChanged += delegate { txtKey.UseSystemPasswordChar = !chkShowKey.Checked; };
-
-            Label hint = new Label();
-            hint.AutoSize = true;
-            hint.MaximumSize = new Size(570, 0);
-            hint.ForeColor = Color.DimGray;
-            hint.Text = "Программа полностью бесплатна. По умолчанию ИИ работает локально и бесплатно через Ollama " +
-                        "(Base URL http://127.0.0.1:11434/v1, модель gemma3:4b, API-ключ пустой — нужен только установленный Ollama с этой моделью). " +
-                        "Можно указать и любой другой OpenAI-совместимый сервер/бесплатный тариф — тогда впиши его Base URL, модель и ключ. " +
-                        "Без ИИ работают база ошибок, OCR, диагностика, билд героя, советы помощника и разбор матчей.";
-            t.Controls.Add(hint, 0, t.RowCount);
-            t.SetColumnSpan(hint, 2);
-            t.RowCount++;
-
             FlowLayoutPanel buttons = new FlowLayoutPanel();
             buttons.FlowDirection = FlowDirection.RightToLeft;
             buttons.Dock = DockStyle.Fill;
@@ -234,42 +197,8 @@ namespace DotaAssistant
             btnOk.FlatStyle = FlatStyle.Flat;
             btnOk.FlatAppearance.BorderSize = 0;
             btnOk.Click += delegate { ApplyTo(s); DialogResult = DialogResult.OK; };
-            Button btnTest = new Button();
-            btnTest.Text = "Проверить ИИ";
-            btnTest.Width = 120;
-            btnTest.Height = 32;
-            btnTest.Click += delegate
-            {
-                AppSettings tmp = new AppSettings();
-                tmp.AiBaseUrl = txtBaseUrl.Text.Trim();
-                tmp.AiModel = txtModel.Text.Trim();
-                tmp.AiApiKey = txtKey.Text.Trim();
-                btnTest.Enabled = false;
-                btnTest.Text = "Проверяю...";
-                ThreadPool.QueueUserWorkItem(delegate
-                {
-                    string info;
-                    List<string> models;
-                    bool ok = AiClient.Ping(tmp, out info, out models);
-                    try
-                    {
-                        BeginInvoke((MethodInvoker)delegate
-                        {
-                            if (IsDisposed) return;
-                            btnTest.Enabled = true;
-                            btnTest.Text = "Проверить ИИ";
-                            string msg = (ok ? "✅ " : "⚠ ") + info + (ok
-                                ? "\n\nИИ готов отвечать."
-                                : "\n\nБез ИИ все остальные функции программы работают. Для бесплатного локального ИИ установи Ollama (ollama.com) и загрузи модель: ollama pull gemma3:4b");
-                            MessageBox.Show(this, msg, "Проверка ИИ", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
-                        });
-                    }
-                    catch { }
-                });
-            };
             buttons.Controls.Add(btnCancel);
             buttons.Controls.Add(btnOk);
-            buttons.Controls.Add(btnTest);
             t.Controls.Add(buttons, 0, t.RowCount);
             t.SetColumnSpan(buttons, 2);
             t.RowCount++;
@@ -393,11 +322,6 @@ namespace DotaAssistant
             s.OnlyWhenDota = chkOnlyDota.Checked;
             s.SoundEnabled = chkSound.Checked;
             s.TrayNotifications = chkTray.Checked;
-            s.AiBaseUrl = txtBaseUrl.Text.Trim();
-            s.AiModel = txtModel.Text.Trim();
-            s.AiApiKey = txtKey.Text.Trim();
-            s.OverlayAutoAi = chkOverlayAutoAi.Checked;
-            s.ScreenAutoAi = chkScreenAutoAi.Checked;
             s.BuildSource = cboBuildSource.SelectedIndex == 1 ? "dotabuff" : "opendota";
             s.OverlayShowCounters = chkOverlayCounters.Checked;
             s.OverlayMode = cboOverlayMode.SelectedIndex == 1 ? "build" : "full";
@@ -405,11 +329,8 @@ namespace DotaAssistant
             s.OverlayOpacity = (int)nudOverlayOpacity.Value;
             s.OverlayScale = (int)nudOverlayScale.Value;
             s.OverlayShowTips = chkOverlayTips.Checked;
-            s.OverlayShowAi = chkOverlayAiBlock.Checked;
-            s.OverlayShowScreenAi = chkOverlayScrBlock.Checked;
             s.OverlayShowBar = chkOverlayBar.Checked;
             s.EnemyCooldownPanelEnabled = chkCooldownPanel.Checked;
-            s.EnemyAiScanEnabled = chkEnemyAiScan.Checked;
         }
 
         private static int PosToIndex(string pos)

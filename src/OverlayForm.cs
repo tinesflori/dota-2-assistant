@@ -35,15 +35,13 @@ namespace DotaAssistant
         private const float BASE_TIPS = 120f;
         private const float BASE_PAD_BOTTOM = 8f;
 
-        // 0 title, 1 event, 2 stats, 3 next, 4 components, 5 countersTitle, 6 counters, 7 tips (percent), 8 aiTitle, 9 ai, 10 scrTitle, 11 scr, 12 toolbar
-        private static readonly float[] RowBase = new float[] { 26f, 22f, 38f, 60f, 40f, 20f, 78f, 0f, 20f, 72f, 20f, 54f, 44f };
+        // 0 title, 1 event, 2 stats, 3 next, 4 components, 5 countersTitle, 6 counters, 7 tips (percent), 8 toolbar
+        private static readonly float[] RowBase = new float[] { 26f, 22f, 38f, 60f, 40f, 20f, 78f, 0f, 44f };
 
         private float _scale = 1f;
         private bool _buildOnly = false;
         private bool _interactive = false;
         private bool _showTips = true;
-        private bool _showAi = true;
-        private bool _showScreenAi = true;
         private bool _showCounters = true;
         private bool _hasCounters = false;
 
@@ -59,10 +57,6 @@ namespace DotaAssistant
         private Label lblCountersTitle;
         private Label lblCounters;
         private Label lblTips;
-        private Label lblAiTitle;
-        private Label lblAi;
-        private Label lblScreenAiTitle;
-        private Label lblScreenAi;
         private PictureBox picNext;
         private FlowLayoutPanel flpInteractive;
         private Button btnBuy;
@@ -70,7 +64,7 @@ namespace DotaAssistant
         private Label lblDragHint;
         private Image _nextImg = null;
         private string _nextIconKey = null;
-        private string _cTitle = null, _cEvent = null, _cStats = null, _cNext = null, _cComponents = null, _cTips = null, _cAi = null, _cScreenAi = null;
+        private string _cTitle = null, _cEvent = null, _cStats = null, _cNext = null, _cComponents = null, _cTips = null;
         private Color _cAccent = Color.Empty;
         private string _lastCountersTitle = null, _lastCountersText = null;
 
@@ -115,9 +109,9 @@ namespace DotaAssistant
             table = new TableLayoutPanel();
             table.Dock = DockStyle.Fill;
             table.ColumnCount = 1;
-            table.RowCount = 13;
+            table.RowCount = 9;
             table.BackColor = Color.FromArgb(16, 20, 30);
-            for (int i = 0; i < 13; i++) table.RowStyles.Add(new RowStyle(SizeType.Absolute, RowBase[i]));
+            for (int i = 0; i < 9; i++) table.RowStyles.Add(new RowStyle(SizeType.Absolute, RowBase[i]));
             table.RowStyles[7] = new RowStyle(SizeType.Percent, 100);
 
             lblTitle = MakeLabel(12.5f, FontStyle.Bold, Color.White, ContentAlignment.MiddleLeft, true);
@@ -148,18 +142,6 @@ namespace DotaAssistant
             lblTips = MakeLabel(9.5f, FontStyle.Regular, Color.FromArgb(240, 243, 250), ContentAlignment.TopLeft, true);
             lblTips.Margin = new Padding(0, 2, 0, 2);
             lblTips.Text = "";
-
-            lblAiTitle = MakeLabel(8.5f, FontStyle.Bold, Color.FromArgb(140, 195, 255), ContentAlignment.MiddleLeft, true);
-            lblAiTitle.Text = "Совет ИИ (Ctrl+Shift+A — спросить сейчас):";
-
-            lblAi = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(225, 232, 245), ContentAlignment.TopLeft, true);
-            lblAi.Text = "";
-
-            lblScreenAiTitle = MakeLabel(8.5f, FontStyle.Bold, Color.FromArgb(150, 230, 200), ContentAlignment.MiddleLeft, true);
-            lblScreenAiTitle.Text = "ИИ-взгляд на экран (Ctrl+Shift+Q — посмотреть сейчас):";
-
-            lblScreenAi = MakeLabel(9f, FontStyle.Regular, Color.FromArgb(225, 232, 245), ContentAlignment.TopLeft, true);
-            lblScreenAi.Text = "";
 
             // строка цели покупки: иконка предмета + текст
             pNextRow = new TableLayoutPanel();
@@ -238,11 +220,7 @@ namespace DotaAssistant
             table.Controls.Add(lblCountersTitle, 0, 5);
             table.Controls.Add(lblCounters, 0, 6);
             table.Controls.Add(lblTips, 0, 7);
-            table.Controls.Add(lblAiTitle, 0, 8);
-            table.Controls.Add(lblAi, 0, 9);
-            table.Controls.Add(lblScreenAiTitle, 0, 10);
-            table.Controls.Add(lblScreenAi, 0, 11);
-            table.Controls.Add(flpInteractive, 0, 12);
+            table.Controls.Add(flpInteractive, 0, 8);
 
             root.Controls.Add(table);
             root.Controls.Add(pnlAccent);
@@ -321,8 +299,6 @@ namespace DotaAssistant
             bool full = !_buildOnly;
             bool visStats = full;
             bool visTips = full && _showTips;
-            bool visAi = full && _showAi;
-            bool visScr = full && _showScreenAi;
             bool visTools = _interactive;
             bool visCounters = _showCounters && _hasCounters;
 
@@ -330,16 +306,12 @@ namespace DotaAssistant
             lblCountersTitle.Visible = visCounters;
             lblCounters.Visible = visCounters;
             lblTips.Visible = visTips;
-            lblAiTitle.Visible = visAi;
-            lblAi.Visible = visAi;
-            lblScreenAiTitle.Visible = visScr;
-            lblScreenAi.Visible = visScr;
             flpInteractive.Visible = visTools;
 
             table.SuspendLayout();
             table.RowStyles.Clear();
             float fixedSum = 0;
-            for (int i = 0; i < 13; i++)
+            for (int i = 0; i < 9; i++)
             {
                 if (i == 7)
                 {
@@ -351,9 +323,7 @@ namespace DotaAssistant
                 {
                     case 2: vis = visStats; break;
                     case 5: case 6: vis = visCounters; break;
-                    case 8: case 9: vis = visAi; break;
-                    case 10: case 11: vis = visScr; break;
-                    case 12: vis = visTools; break;
+                    case 8: vis = visTools; break;
                 }
                 float h = vis ? RowBase[i] * s : 0;
                 table.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
@@ -384,7 +354,7 @@ namespace DotaAssistant
         }
 
         /// <summary>Применить пользовательские настройки оверлея (масштаб, прозрачность, блоки, режим).</summary>
-        public void ApplySettings(float scale, int opacityPercent, bool showTips, bool showAi, bool showScreenAi, bool buildOnly, bool showCounters = true)
+        public void ApplySettings(float scale, int opacityPercent, bool showTips, bool buildOnly, bool showCounters = true)
         {
             if (scale < 0.5f) scale = 0.5f;
             if (scale > 2.0f) scale = 2.0f;
@@ -393,8 +363,6 @@ namespace DotaAssistant
             _scale = scale;
             try { Opacity = opacityPercent / 100.0; } catch { }
             _showTips = showTips;
-            _showAi = showAi;
-            _showScreenAi = showScreenAi;
             _buildOnly = buildOnly;
             _showCounters = showCounters;
             LayoutRows();
@@ -507,7 +475,7 @@ namespace DotaAssistant
             base.WndProc(ref m);
         }
 
-        public void SetContent(string title, string eventText, string stats, string next, string components, string tips, Color accent, string aiText, string screenAiText)
+        public void SetContent(string title, string eventText, string stats, string next, string components, string tips, Color accent)
         {
             string t = title ?? "";
             string ev = eventText ?? "";
@@ -515,21 +483,17 @@ namespace DotaAssistant
             string nx = next ?? "";
             string co = components ?? "";
             string tp = tips ?? "";
-            string ai = !string.IsNullOrEmpty(aiText) ? aiText : "Пока нет совета ИИ. Нажми Ctrl+Shift+A во время игры — ИИ подскажет, что делать прямо сейчас.";
-            string scr = !string.IsNullOrEmpty(screenAiText) ? screenAiText : "Нажми Ctrl+Shift+Q — ИИ посмотрит на экран игры и подскажет, что происходит и что делать.";
-            // UpdateOverlayContent вызывается раз в секунду: не трогаем 9 меток и не перерисовываем оверлей, если текст тот же.
+            // UpdateOverlayContent вызывается раз в секунду: не трогаем 6 меток и не перерисовываем оверлей, если текст тот же.
             if (_cTitle == t && _cEvent == ev && _cStats == st && _cNext == nx && _cComponents == co &&
-                _cTips == tp && _cAi == ai && _cScreenAi == scr && _cAccent == accent) return;
+                _cTips == tp && _cAccent == accent) return;
             _cTitle = t; _cEvent = ev; _cStats = st; _cNext = nx; _cComponents = co;
-            _cTips = tp; _cAi = ai; _cScreenAi = scr; _cAccent = accent;
+            _cTips = tp; _cAccent = accent;
             lblTitle.Text = t;
             lblEvent.Text = ev;
             lblStats.Text = st;
             lblNext.Text = nx;
             lblComponents.Text = co;
             lblTips.Text = tp;
-            lblAi.Text = ai;
-            lblScreenAi.Text = scr;
             pnlAccent.BackColor = accent;
         }
 

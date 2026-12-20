@@ -33,10 +33,6 @@ namespace DotaAssistant
             _lastEventText = "";
             _lastEventAt = DateTime.MinValue;
             _wasAlive = true;
-            _screenAiText = "";
-            _screenAiAskedAt = DateTime.MinValue;
-            _lastNextItemId = -1;
-            _overlayAiRefreshDue = DateTime.MinValue;
             _enemyHeroIds.Clear();
             _matchups.Clear();
             _matchupsHeroId = 0;
@@ -354,44 +350,6 @@ namespace DotaAssistant
                 }
                 catch { }
             }
-
-            // если ИИ подключён — сразу просим короткий разбор матча
-            if (!AiClient.IsConfigured(_settings)) return;
-            AppSettings snapshot = _settings;
-            List<MatchInfo> one = new List<MatchInfo>();
-            one.Add(m);
-            string prompt = OpenDota.BuildMatchesPrompt(one, 1) + "\n\nЛокальный разбор статистики этого матча:\n" + analysis +
-                "\n\nЭто матч, который только что закончился. Дай короткий разбор: 3 главные ошибки и 2–3 совета на следующий матч. Пиши по-русски, без markdown-разметки.";
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string res = null;
-                string err = null;
-                try { res = AiClient.Chat(snapshot, prompt, null); }
-                catch (Exception ex) { err = ex.Message; }
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        if (err != null)
-                        {
-                            try { txtMatchAnalysis.AppendText("\r\n\r\n================ ИИ НЕ ОТВЕТИЛ ================\r\n" + ToCrlf(AiClient.Truncate(err, 300)) + "\r\n"); } catch { }
-                            return;
-                        }
-                        string clean = CleanAiText(res);
-                        try
-                        {
-                            txtMatchAnalysis.AppendText("\r\n\r\n================ ОТВЕТ ИИ (авторазбор матча) ================\r\n" + ToCrlf(clean) + "\r\n");
-                            File.AppendAllText(fileName, "\r\n\r\n================ ОТВЕТ ИИ ================\r\n" + clean + "\r\n", new UTF8Encoding(false));
-                        }
-                        catch { }
-                        if (_tray != null && _settings.TrayNotifications)
-                        {
-                            try { _tray.ShowBalloonTip(7000, "Dota 2 Помощник — ИИ разобрал матч", hero + ": советы ИИ готовы.\r\nОткрой вкладку «Разбор матчей».", ToolTipIcon.Info); } catch { }
-                        }
-                    });
-                }
-                catch { }
-            });
         }
     }
 }

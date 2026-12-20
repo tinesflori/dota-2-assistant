@@ -18,14 +18,6 @@ namespace DotaAssistant
         public string[] Aliases = new string[0];
     }
 
-    /// <summary>Результат распознавания применения вражеской способности на скриншоте.</summary>
-    public class EnemyCastInfo
-    {
-        public string EnemyHero = "";
-        public string Ability = "";
-        public int CooldownSeconds;
-    }
-
     /// <summary>Справочник вражеских способностей обзора/вижена с ориентировочными кулдаунами.</summary>
     public static class EnemyVisionCatalog
     {
@@ -128,102 +120,9 @@ namespace DotaAssistant
         }
     }
 
-    /// <summary>Разбор ответа локальной vision-модели о применении вражеской способности обзора.</summary>
-    public static class EnemyCooldownParser
-    {
-        private static string Normalize(string s)
-        {
-            if (s == null) return "";
-            return Regex.Replace(s.Trim().ToLowerInvariant(), "\\s+", " ");
-        }
-
-        private static string MatchEnemy(string rawHero, List<string> enemyNames)
-        {
-            string raw = (rawHero ?? "").Trim().Trim('"', '\'', '.', '-', ' ');
-            if (enemyNames == null || enemyNames.Count == 0) return raw;
-            if (raw.Length == 0) return "";
-            string r = Normalize(raw);
-            foreach (string e in enemyNames)
-            {
-                if (string.IsNullOrEmpty(e)) continue;
-                string n = Normalize(e);
-                if (n.Length == 0) continue;
-                if (r == n || r.IndexOf(n, StringComparison.Ordinal) >= 0 || n.IndexOf(r, StringComparison.Ordinal) >= 0) return e;
-            }
-            return "";
-        }
-
-        private static void AddCast(List<EnemyCastInfo> res, string heroRaw, string abilityRaw, List<string> enemyNames)
-        {
-            EnemyVisionAbility ab;
-            if (!EnemyVisionCatalog.TryMatch(abilityRaw, out ab)) return;
-            bool hasHero = !string.IsNullOrWhiteSpace(heroRaw);
-            string enemy = hasHero ? MatchEnemy(heroRaw, enemyNames) : "";
-            if (enemy.Length == 0 && !hasHero) enemy = MatchEnemy(ab.OwnerHero, enemyNames);
-            if (enemy.Length == 0)
-            {
-                // если список врагов неизвестен — берём героя из ответа или владельца способности
-                if (enemyNames == null || enemyNames.Count == 0)
-                    enemy = hasHero ? heroRaw.Trim() : ab.OwnerHero;
-                else
-                    return;
-            }
-            foreach (EnemyCastInfo c in res)
-                if (string.Equals(c.EnemyHero, enemy, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(c.Ability, ab.Display, StringComparison.OrdinalIgnoreCase)) return;
-            EnemyCastInfo info = new EnemyCastInfo();
-            info.EnemyHero = enemy;
-            info.Ability = ab.Display;
-            info.CooldownSeconds = ab.Cooldown;
-            res.Add(info);
-        }
-
-        /// <summary>
-        /// Разбирает ответ модели вида «CAST: Bounty Hunter | Track» (несколько строк) или NONE.
-        /// enemyNames — список вражеских героев из драфта (если известен); чужие/союзные герои игнорируются.
-        /// </summary>
-        public static List<EnemyCastInfo> Parse(string response, List<string> enemyNames)
-        {
-            List<EnemyCastInfo> res = new List<EnemyCastInfo>();
-            if (string.IsNullOrWhiteSpace(response)) return res;
-            string text = response.Trim();
-            if (text.StartsWith("NONE", StringComparison.OrdinalIgnoreCase)) return res;
-            MatchCollection ms = Regex.Matches(text, @"CAST\s*:\s*([^|\r\n]+?)\s*\|\s*([^\r\n]+)", RegexOptions.IgnoreCase);
-            foreach (Match m in ms)
-            {
-                string heroRaw = m.Groups[1].Value.Trim();
-                string abRaw = m.Groups[2].Value.Trim();
-                // обрезаем возможные хвосты после способности (скобки, пояснения)
-                int cut = abRaw.IndexOfAny(new char[] { '(', '[', '—', ';' });
-                if (cut > 0) abRaw = abRaw.Substring(0, cut).Trim();
-                AddCast(res, heroRaw, abRaw, enemyNames);
-            }
-            if (ms.Count == 0)
-            {
-                // мягкий разбор: модель назвала способность без формата CAST
-                string lower = text.ToLowerInvariant();
-                foreach (EnemyVisionAbility ab in EnemyVisionCatalog.All)
-                {
-                    string disp = ab.Display.ToLowerInvariant();
-                    bool mentioned = lower.IndexOf(disp, StringComparison.Ordinal) >= 0;
-                    if (!mentioned)
-                    {
-                        foreach (string al in ab.Aliases)
-                            if (al.Length >= 4 && lower.IndexOf(al, StringComparison.Ordinal) >= 0) { mentioned = true; break; }
-                    }
-                    if (!mentioned) continue;
-                    string enemy = MatchEnemy(ab.OwnerHero, enemyNames);
-                    if (enemy.Length == 0) continue;
-                    AddCast(res, enemy, ab.Display, enemyNames);
-                }
-            }
-            return res;
-        }
-    }
-
     public partial class MainForm
     {
-        // ============================ КД СПОСОБНОСТЕЙ ВРАГОВ (ПО ЭКРАНУ / ЛОКАЛЬНЫЙ ИИ) ============================
+        // ============================ КД СПОСОБНОСТЕЙ ВРАГОВ (РУЧНАЯ ОТМЕТКА КАСТОВ) ============================
 
         private class EnemyCooldownEntry
         {
@@ -235,152 +134,10 @@ namespace DotaAssistant
         }
 
         private readonly Dictionary<string, EnemyCooldownEntry> _enemyCooldownEntries = new Dictionary<string, EnemyCooldownEntry>();
-        private bool _enemyScanBusy = false;
-        private DateTime _enemyScanLastStart = DateTime.MinValue;
-        private DateTime _enemyScanLastDone = DateTime.MinValue;
-        private string _enemyScanError = "";
-        private int _enemyScanEpoch = 0;
 
         private void ResetEnemyCooldownTracker()
         {
             _enemyCooldownEntries.Clear();
-            _enemyScanError = "";
-            _enemyScanEpoch++;
-            _enemyScanBusy = false;
-            _enemyScanLastStart = DateTime.MinValue;
-        }
-
-        private string BuildEnemyScanPrompt(List<string> enemyNames)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("Ты — анализатор скриншота Dota 2. Определи, применил ли ВРАЖЕСКИЙ герой прямо сейчас способность обзора/вижена (vision/reveal).");
-            sb.AppendLine("Примеры таких способностей: Track (Bounty Hunter), Amplify Damage / Corrosive Haze (Slardar), Thundergod's Wrath (Zeus), Haunt (Spectre), Psionic Trap (Templar Assassin), Firefly (Batrider), Arctic Burn (Winter Wyvern), Wave of Terror (Vengeful Spirit), Rocket Flare (Clockwerk), Illusory Orb (Puck), Spark Wraith (Arc Warden), Plague Ward (Venomancer), Shrapnel (Sniper), Illuminate (Keeper of the Light), Ice Blast (Ancient Apparition), Thunder Strike (Disruptor), Call of the Wild / Wild Axes (Beastmaster), Wrath of Nature (Nature's Prophet), Spin Web (Broodmother), Serpent Ward (Shadow Shaman), Dark Ascension (Night Stalker), Eyes in the Forest (Treant Protector), Proximity Mines / Remote Mines (Techies).");
-            if (enemyNames != null && enemyNames.Count > 0)
-                sb.AppendLine("Враги в этом матче: " + string.Join(", ", enemyNames.ToArray()) + ". Если способность применил НЕ враг из этого списка (союзник или сам игрок) — ответь NONE.");
-            else
-                sb.AppendLine("Список врагов неизвестен — ориентируйся по экрану: способность должен применить вражеский герой (не твой герой и не союзник).");
-            sb.AppendLine("Если на экране явно видно применение такой способности врагом — ответь ОДНОЙ строкой строго в формате:");
-            sb.AppendLine("CAST: <Enemy Hero> | <Ability>");
-            sb.AppendLine("Если применения не видно или ты не уверен — ответь строго: NONE");
-            sb.AppendLine("Без пояснений и markdown.");
-            return sb.ToString();
-        }
-
-        /// <summary>Запускает фоновое сканирование экрана локальным ИИ (не чаще раза в ~25 сек), если идёт матч Dota 2.</summary>
-        private void EnemyScanTick(GsiState st)
-        {
-            if (_settings == null || !_settings.EnemyCooldownPanelEnabled || !_settings.EnemyAiScanEnabled) return;
-            if (_enemyScanBusy) return;
-            if (_busy || _screenAiBusy || _overlayAiBusy || AiClient.IsBusy) return;
-            if (!SteamLocator.IsDotaRunning()) return;
-            if (!SteamLocator.IsDotaForeground()) return;
-            if (st != null && (!st.IsPlaying || st.IsMenuState || st.ClockTime < 0)) return;
-            if (!AiClient.IsConfigured(_settings)) return;
-            if ((DateTime.Now - _enemyScanLastStart).TotalSeconds < 25) return;
-            if (!AiClient.AutoGapElapsed()) return;
-            if (SystemGuard.AutoPaused("авто-сканирование кастов")) return;
-
-            List<string> enemyNames = new List<string>();
-            if (_enemyPanelNames != null) foreach (string n in _enemyPanelNames) if (!string.IsNullOrEmpty(n) && !enemyNames.Contains(n)) enemyNames.Add(n);
-            if (enemyNames.Count == 0)
-            {
-                List<int> ids = new List<int>();
-                if (st != null)
-                {
-                    HashSet<int> seen = new HashSet<int>();
-                    foreach (int id in GetEnemyHeroIds(st)) if (id > 0 && seen.Add(id)) ids.Add(id);
-                }
-                if (ids.Count == 0 && _enemyHeroIds != null)
-                {
-                    HashSet<int> seen = new HashSet<int>();
-                    foreach (int id in _enemyHeroIds) if (id > 0 && seen.Add(id)) ids.Add(id);
-                }
-                foreach (int id in ids)
-                {
-                    string n = OpenDota.HeroDisplayName(id);
-                    if (!string.IsNullOrEmpty(n) && !n.StartsWith("Герой #") && !enemyNames.Contains(n)) enemyNames.Add(n);
-                }
-            }
-
-            _enemyScanBusy = true;
-            _enemyScanLastStart = DateTime.Now;
-            int epoch = ++_enemyScanEpoch;
-            string prompt = BuildEnemyScanPrompt(enemyNames);
-            AppSettings snapshot = _settings;
-            List<string> namesSnapshot = new List<string>(enemyNames);
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string result = null;
-                string error = null;
-                byte[] jpeg = null;
-                try
-                {
-                    Bitmap bmp = AppServices.ScreenCapture.CaptureAll();
-                    try { jpeg = AppServices.ScreenCapture.ToJpeg(bmp, 1280, 75); }
-                    finally { bmp.Dispose(); }
-                }
-                catch (Exception ex) { error = ex.Message; }
-                if (error == null)
-                {
-                    try { result = AiClient.Chat(snapshot, prompt, jpeg); }
-                    catch (Exception ex) { error = ex.Message; }
-                }
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        if (IsDisposed) return;
-                        OnEnemyScanDone(epoch, result, error, namesSnapshot);
-                    });
-                }
-                catch { _enemyScanBusy = false; }
-            });
-        }
-
-        private void OnEnemyScanDone(int epoch, string result, string error, List<string> enemyNames)
-        {
-            _enemyScanBusy = false;
-            _enemyScanLastDone = DateTime.Now;
-            if (epoch != _enemyScanEpoch) return;
-            if (error != null)
-            {
-                _enemyScanError = error ?? "";
-                UpdateCooldownPanel(LiveState());
-                return;
-            }
-            _enemyScanError = "";
-            try
-            {
-                List<EnemyCastInfo> casts = EnemyCooldownParser.Parse(result, enemyNames);
-                if (casts.Count > 0) ApplyEnemyCasts(casts);
-            }
-            catch { }
-            try { UpdateCooldownPanel(LiveState()); } catch { }
-        }
-
-        /// <summary>Применяет распознанные вражеские касты: ставит КД, озвучивает и обновляет отдельное окно.</summary>
-        private void ApplyEnemyCasts(List<EnemyCastInfo> casts)
-        {
-            if (casts == null || casts.Count == 0) return;
-            DateTime now = DateTime.UtcNow;
-            int announced = 0;
-            foreach (EnemyCastInfo c in casts)
-            {
-                if (c == null || string.IsNullOrEmpty(c.EnemyHero) || string.IsNullOrEmpty(c.Ability)) continue;
-                string key = c.EnemyHero + "|" + c.Ability;
-                EnemyCooldownEntry e = new EnemyCooldownEntry();
-                e.Hero = c.EnemyHero;
-                e.Ability = c.Ability;
-                e.Cooldown = Math.Max(2, c.CooldownSeconds);
-                e.CastAtUtc = now;
-                e.Ultimate = e.Cooldown >= 45;
-                _enemyCooldownEntries[key] = e;
-                if (announced < 2)
-                {
-                    PushCoachEvent("Враг " + e.Hero + " применил " + e.Ability + " — КД примерно " + e.Cooldown + " сек.");
-                    announced++;
-                }
-            }
         }
 
         /// <summary>Актуальные враги для окна КД: ручной выбор из настроек (если задан) или враги из драфта GSI.</summary>
@@ -516,7 +273,6 @@ namespace DotaAssistant
                 e.CastAtUtc = DateTime.UtcNow;
                 e.Ultimate = e.Cooldown >= 45;
                 _enemyCooldownEntries[hero + "|" + info.Display] = e;
-                _enemyScanError = "";
                 PushCoachEvent("Враг " + hero + " применил " + info.Display + " — КД примерно " + e.Cooldown + " сек.");
                 UpdateCooldownPanel(LiveState());
             }

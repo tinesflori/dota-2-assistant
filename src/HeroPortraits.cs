@@ -99,7 +99,7 @@ namespace DotaAssistant
             {
                 try
                 {
-                    using (OllamaWebClient wc = new OllamaWebClient())
+                    using (TimeoutWebClient wc = new TimeoutWebClient())
                     {
                         wc.TimeoutMs = 12000;
                         wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant";

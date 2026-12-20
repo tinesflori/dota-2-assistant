@@ -12,30 +12,21 @@ namespace DotaAssistant
         public bool SoundEnabled { get; set; }
         public bool TrayNotifications { get; set; }
         public int CooldownSeconds { get; set; }
-        public string AiBaseUrl { get; set; }
-        public string AiModel { get; set; }
-        public string AiApiKey { get; set; }
         public string SteamAccount { get; set; }
         public bool OverlayEnabled { get; set; }
         public string OverlayPosition { get; set; }
-        public bool OverlayAutoAi { get; set; }
-        public bool AiPromptShown { get; set; }
         public bool VoiceEnabled { get; set; }
         public string VoiceName { get; set; }
         public int PreferredPosition { get; set; }
         public string OverlayMode { get; set; }
-        public bool ScreenAutoAi { get; set; }
         public int OverlayOpacity { get; set; }
         public int OverlayScale { get; set; }
         public bool OverlayShowTips { get; set; }
-        public bool OverlayShowAi { get; set; }
-        public bool OverlayShowScreenAi { get; set; }
         public bool OverlayUseCustomPos { get; set; }
         public int OverlayLeft { get; set; }
         public int OverlayTop { get; set; }
         public bool OverlayShowBar { get; set; }
         public bool EnemyCooldownPanelEnabled { get; set; }
-        public bool EnemyAiScanEnabled { get; set; }
         public bool MinimapOverlayEnabled { get; set; }
         public string EnemyManualHeroes { get; set; }
         public int EnemyCooldownScale { get; set; }
@@ -89,31 +80,21 @@ namespace DotaAssistant
             SoundEnabled = true;
             TrayNotifications = true;
             CooldownSeconds = 120;
-            // Бесплатный локальный ИИ (Ollama) по умолчанию — без ключа и без оплаты.
-            AiBaseUrl = "http://127.0.0.1:11434/v1";
-            AiModel = "gemma3:4b";
-            AiApiKey = "";
             SteamAccount = "";
             OverlayEnabled = false;
             OverlayPosition = "top-right";
-            OverlayAutoAi = true;
-            AiPromptShown = false;
             VoiceEnabled = true;
             VoiceName = "auto";
             PreferredPosition = 0;
             OverlayMode = "full";
-            ScreenAutoAi = true;
             OverlayOpacity = 86;
             OverlayScale = 100;
             OverlayShowTips = true;
-            OverlayShowAi = true;
-            OverlayShowScreenAi = true;
             OverlayUseCustomPos = false;
             OverlayLeft = 0;
             OverlayTop = 0;
             OverlayShowBar = true;
             EnemyCooldownPanelEnabled = true;
-            EnemyAiScanEnabled = false;
             MinimapOverlayEnabled = true;
             EnemyManualHeroes = "";
             EnemyCooldownScale = 100;
@@ -169,18 +150,6 @@ namespace DotaAssistant
                 }
             }
             catch { }
-            if (s.AiApiKey == null) s.AiApiKey = "";
-            // Миграция со старых настроек: если ключ не задан, а адрес — облачный OpenAI,
-            // переключаем на бесплатный локальный Ollama (пользователь может сменить в настройках).
-            bool hasKey = s.AiApiKey.Trim().Length > 0;
-            bool oldCloudDefault = string.IsNullOrEmpty(s.AiBaseUrl) || s.AiBaseUrl.IndexOf("api.openai.com", StringComparison.OrdinalIgnoreCase) >= 0;
-            if (!hasKey && oldCloudDefault)
-            {
-                s.AiBaseUrl = "http://127.0.0.1:11434/v1";
-                if (string.IsNullOrEmpty(s.AiModel) || s.AiModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)) s.AiModel = "gemma3:4b";
-            }
-            if (string.IsNullOrEmpty(s.AiBaseUrl)) s.AiBaseUrl = "http://127.0.0.1:11434/v1";
-            if (string.IsNullOrEmpty(s.AiModel)) s.AiModel = "gemma3:4b";
             if (s.SteamAccount == null) s.SteamAccount = "";
             if (s.InvokerComboData == null) s.InvokerComboData = "";
             if (s.InvokerComboSelected < 0 || s.InvokerComboSelected >= InvokerComboModel.ComboCount) s.InvokerComboSelected = 0;

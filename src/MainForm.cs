@@ -28,8 +28,6 @@ namespace DotaAssistant
         private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
         private const int HOTKEY_ID = 0x1447;
         private const int HOTKEY_ID_OVERLAY = 0x1448;
-        private const int HOTKEY_ID_ASK = 0x1449;
-        private const int HOTKEY_ID_SCREEN = 0x144A;
         private const int HOTKEY_ID_EDIT = 0x144B;
         private const uint MOD_CONTROL = 0x0002;
         private const uint MOD_SHIFT = 0x0004;
@@ -135,11 +133,6 @@ namespace DotaAssistant
         private bool _enemyPanelInMatch = false;
         private Dictionary<int, double> _matchups = new Dictionary<int, double>();
         private int _matchupsHeroId = 0;
-        private string _screenAiText = "";
-        private bool _screenAiBusy = false;
-        private DateTime _screenAiAskedAt = DateTime.MinValue;
-        private int _lastNextItemId = -1;
-        private DateTime _overlayAiRefreshDue = DateTime.MinValue;
         private HashSet<int> _manualOwned = new HashSet<int>();
         private ImageList _invIcons;
         private ImageList _buildIcons;
@@ -156,26 +149,21 @@ namespace DotaAssistant
         private RichTextBox rtbDetails;
         private FlowLayoutPanel flpActions;
         private TextBox txtOcr;
-        private TextBox txtAi;
-        private Button btnAiShot;
         private Button btnCopyOcr;
 
         // вкладка "Диагностика"
         private TextBox txtDiag;
         private Button btnDiagCollect;
-        private Button btnDiagAi;
         private Button btnDiagCopy;
         private Button btnDiagSave;
 
         // вкладка "Разбор матчей"
         private TextBox txtAccount;
         private Button btnLoadMatches;
-        private Button btnAiMatches;
         private Label lblMatchesSummary;
         private ListView lvMatches;
         private Label lblMatchTitle;
         private TextBox txtMatchAnalysis;
-        private Button btnAiMatch;
         private Button btnCopyMatch;
 
         // оверлей поверх игры (окнами владеет OverlayService; свойства ниже — удобные ссылки для partial-файлов)
@@ -184,14 +172,10 @@ namespace DotaAssistant
         private OverlayForm _overlay { get { return _overlayService.Window; } }
         private OverlayBarForm _overlayBar { get { return _overlayService.Bar; } }
         private Bitmap _checkCapture = null;
-        private string _overlayAiText = "";
-        private bool _overlayAiBusy = false;
-        private DateTime _overlayAiAskedAt = DateTime.MinValue;
         private Button btnOverlayBuild;
         private Button btnOverlayAdvice;
 
         private bool _demo = false;
-        private bool _demoAiAsked = false;
 
         public MainForm() : this(false) { }
 
@@ -233,7 +217,7 @@ namespace DotaAssistant
                 }
                 if (_safeModeNotice.Length > 0)
                 {
-                    SetStatus("⚠ Безопасный режим после сбоя", "Авто-ИИ и частое сканирование отключены; включить можно в «Настройках»");
+                    SetStatus("⚠ Безопасный режим после сбоя", "Частое сканирование экрана ограничено; интервал можно изменить в «Настройках»");
                     SetFoot(_safeModeNotice);
                     try { if (_tray != null) _tray.ShowBalloonTip(7000, "Dota 2 Помощник — безопасный режим", _safeModeNotice, ToolTipIcon.Warning); } catch { }
                 }
@@ -289,12 +273,10 @@ namespace DotaAssistant
                         catch { }
                     });
                 }
-                CheckAiAsync(false);
                 if (EnsureGsiConfigInstalled() && _tray != null)
                 {
                     try { _tray.ShowBalloonTip(8000, "Dota 2 Помощник", "Связь с Dota 2 настроена или обновлена. Если игра уже запущена — перезапустите её, чтобы герой, предметы и покупки обновлялись мгновенно.", ToolTipIcon.Info); } catch { }
                 }
-                PromptAiIfNeeded();
                 if (_settings.OverlayEnabled) ShowOverlay();
                 UpdateOverlayButtons();
                 // фоновая проверка обновлений на GitHub (не мешает работе; при наличии новой версии — кнопка и уведомление)
@@ -311,7 +293,7 @@ namespace DotaAssistant
 
         /// <summary>
         /// Если прошлый запуск не завершился штатно (зависание/перезагрузка ПК), при следующем старте
-        /// включаем безопасный режим: отключаем тяжёлые авто-функции ИИ и частый OCR, чтобы дать ПК стабильность.
+        /// включаем безопасный режим: ограничиваем частоту OCR, чтобы дать ПК стабильность.
         /// </summary>
         private void CheckSessionSafety()
         {
@@ -322,16 +304,13 @@ namespace DotaAssistant
                 if (File.Exists(_sessionLockFile))
                 {
                     bool changed = false;
-                    if (_settings.ScreenAutoAi) { _settings.ScreenAutoAi = false; changed = true; }
-                    if (_settings.EnemyAiScanEnabled) { _settings.EnemyAiScanEnabled = false; changed = true; }
-                    if (_settings.OverlayAutoAi) { _settings.OverlayAutoAi = false; changed = true; }
                     if (_settings.IntervalSeconds < MinAutoCheckSeconds) { _settings.IntervalSeconds = MinAutoCheckSeconds; changed = true; }
                     if (changed) _settings.Save();
-                    _safeModeNotice = "⚠ Прошлый запуск завершился аварийно (зависание/перезагрузка ПК). Авто-ИИ и частое сканирование отключены до включения в «Настройках». Если ПК снова зависает — проверь питание и охлаждение.";
+                    _safeModeNotice = "⚠ Прошлый запуск завершился аварийно (зависание/перезагрузка ПК). Частое сканирование экрана ограничено до " + MinAutoCheckSeconds + " с. Если ПК снова зависает — проверь питание и охлаждение.";
                     try
                     {
                         File.AppendAllText(Path.Combine(AppPaths.ReportsDir, "safety.log"),
-                            DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " обнаружено аварийное завершение прошлого запуска — включён безопасный режим (авто-ИИ выключен, OCR не чаще " + MinAutoCheckSeconds + " с)" + Environment.NewLine,
+                            DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " обнаружено аварийное завершение прошлого запуска — включён безопасный режим (OCR не чаще " + MinAutoCheckSeconds + " с)" + Environment.NewLine,
                             new UTF8Encoding(false));
                     }
                     catch { }
@@ -662,7 +641,7 @@ namespace DotaAssistant
             tl.Controls.Add(pDet, 0, 1);
             split.Panel1.Controls.Add(tl);
 
-            // ----- правая часть: OCR и ИИ -----
+            // ----- правая часть: OCR -----
             Panel pRight = new Panel();
             pRight.Dock = DockStyle.Fill;
             pRight.Padding = new Padding(8, 6, 2, 8);
@@ -671,12 +650,9 @@ namespace DotaAssistant
             TableLayoutPanel tRight = new TableLayoutPanel();
             tRight.Dock = DockStyle.Fill;
             tRight.ColumnCount = 1;
-            tRight.RowCount = 6;
+            tRight.RowCount = 3;
             tRight.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            tRight.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
-            tRight.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            tRight.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            tRight.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
+            tRight.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             tRight.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             Label lOcr = new Label();
@@ -693,49 +669,19 @@ namespace DotaAssistant
             txtOcr.BackColor = Color.White;
             txtOcr.Font = new Font("Segoe UI", 8.5f);
 
-            FlowLayoutPanel flpAiBtns = new FlowLayoutPanel();
-            flpAiBtns.Dock = DockStyle.Fill;
-            flpAiBtns.AutoSize = true;
-            flpAiBtns.WrapContents = false;
-            flpAiBtns.BackColor = Color.Transparent;
+            FlowLayoutPanel flpOcrBtns = new FlowLayoutPanel();
+            flpOcrBtns.Dock = DockStyle.Fill;
+            flpOcrBtns.AutoSize = true;
+            flpOcrBtns.WrapContents = false;
+            flpOcrBtns.BackColor = Color.Transparent;
 
-            btnAiShot = MakeSmallButton("🤖 ИИ-анализ скриншота");
-            btnAiShot.Click += delegate { OnAiScreenshotClick(); };
             btnCopyOcr = MakeSmallButton("📋 Копировать текст");
             btnCopyOcr.Click += delegate { CopyToClipboard(txtOcr.Text); SetFoot("Распознанный текст скопирован"); };
-            flpAiBtns.Controls.Add(btnAiShot);
-            flpAiBtns.Controls.Add(btnCopyOcr);
-
-            Label lAi = new Label();
-            lAi.Text = "Ответ ИИ:";
-            lAi.AutoSize = true;
-            lAi.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            lAi.ForeColor = Color.FromArgb(45, 55, 80);
-            lAi.Margin = new Padding(3, 6, 3, 3);
-
-            txtAi = new TextBox();
-            txtAi.Multiline = true;
-            txtAi.ReadOnly = true;
-            txtAi.ScrollBars = ScrollBars.Vertical;
-            txtAi.Dock = DockStyle.Fill;
-            txtAi.BackColor = Color.White;
-            txtAi.Font = new Font("Segoe UI", 9f);
-
-            Label lAiHint = new Label();
-            lAiHint.Text = "ИИ разберёт ошибку со скриншота или подскажет игровые ошибки по кадру. API настраивается в «Настройках».";
-            lAiHint.AutoSize = false;
-            lAiHint.Dock = DockStyle.Fill;
-            lAiHint.Height = 36;
-            lAiHint.ForeColor = Color.DimGray;
-            lAiHint.Font = new Font("Segoe UI", 8.5f);
-            lAiHint.Margin = new Padding(3, 4, 3, 0);
+            flpOcrBtns.Controls.Add(btnCopyOcr);
 
             tRight.Controls.Add(lOcr, 0, 0);
             tRight.Controls.Add(txtOcr, 0, 1);
-            tRight.Controls.Add(flpAiBtns, 0, 2);
-            tRight.Controls.Add(lAi, 0, 3);
-            tRight.Controls.Add(txtAi, 0, 4);
-            tRight.Controls.Add(lAiHint, 0, 5);
+            tRight.Controls.Add(flpOcrBtns, 0, 2);
             pRight.Controls.Add(tRight);
             split.Panel2.Controls.Add(pRight);
 
@@ -1066,8 +1012,6 @@ namespace DotaAssistant
 
             btnDiagCollect = MakeSmallButton("🩺 Собрать диагностику");
             btnDiagCollect.Click += delegate { CollectDiagnostics(); };
-            btnDiagAi = MakeSmallButton("🤖 ИИ: разобрать отчёт");
-            btnDiagAi.Click += delegate { OnDiagAiClick(); };
             btnDiagCopy = MakeSmallButton("📋 Копировать");
             btnDiagCopy.Click += delegate { CopyToClipboard(txtDiag.Text); SetFoot("Отчёт скопирован в буфер обмена"); };
             btnDiagSave = MakeSmallButton("💾 Сохранить в файл");
@@ -1081,7 +1025,6 @@ namespace DotaAssistant
             hint.Margin = new Padding(6, 9, 0, 0);
 
             flp.Controls.Add(btnDiagCollect);
-            flp.Controls.Add(btnDiagAi);
             flp.Controls.Add(btnDiagCopy);
             flp.Controls.Add(btnDiagSave);
             flp.Controls.Add(hint);
@@ -1135,14 +1078,10 @@ namespace DotaAssistant
             btnLoadMatches = MakeSmallButton("🔄 Загрузить матчи");
             btnLoadMatches.Margin = new Padding(0, 4, 6, 0);
             btnLoadMatches.Click += delegate { OnLoadMatchesClick(); };
-            btnAiMatches = MakeSmallButton("🤖 ИИ: разбор последних матчей");
-            btnAiMatches.Margin = new Padding(0, 4, 6, 0);
-            btnAiMatches.Click += delegate { OnAiMatchesClick(); };
 
             flp.Controls.Add(lAcc);
             flp.Controls.Add(txtAccount);
             flp.Controls.Add(btnLoadMatches);
-            flp.Controls.Add(btnAiMatches);
 
             lblMatchesSummary = new Label();
             lblMatchesSummary.AutoSize = true;
@@ -1221,11 +1160,8 @@ namespace DotaAssistant
             flpB.WrapContents = false;
             flpB.BackColor = Color.White;
             flpB.Padding = new Padding(0, 4, 0, 0);
-            btnAiMatch = MakeSmallButton("🤖 ИИ: разобрать матч");
-            btnAiMatch.Click += delegate { OnAiMatchClick(); };
             btnCopyMatch = MakeSmallButton("📋 Копировать разбор");
             btnCopyMatch.Click += delegate { CopyToClipboard(txtMatchAnalysis.Text); SetFoot("Разбор матча скопирован"); };
-            flpB.Controls.Add(btnAiMatch);
             flpB.Controls.Add(btnCopyMatch);
 
             tr.Controls.Add(lblMatchTitle, 0, 0);
@@ -1379,8 +1315,6 @@ namespace DotaAssistant
             try { _hotkeyOk = RegisterHotKey(Handle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, (uint)Keys.D); }
             catch { _hotkeyOk = false; }
             try { RegisterHotKey(Handle, HOTKEY_ID_OVERLAY, MOD_CONTROL | MOD_SHIFT, (uint)Keys.O); } catch { }
-            try { RegisterHotKey(Handle, HOTKEY_ID_ASK, MOD_CONTROL | MOD_SHIFT, (uint)Keys.A); } catch { }
-            try { RegisterHotKey(Handle, HOTKEY_ID_SCREEN, MOD_CONTROL | MOD_SHIFT, (uint)Keys.Q); } catch { }
             try { RegisterHotKey(Handle, HOTKEY_ID_EDIT, MOD_CONTROL | MOD_SHIFT, (uint)Keys.E); } catch { }
         }
 
@@ -1397,16 +1331,6 @@ namespace DotaAssistant
                 if (id == HOTKEY_ID_OVERLAY)
                 {
                     ToggleOverlay();
-                    return;
-                }
-                if (id == HOTKEY_ID_ASK)
-                {
-                    OnOverlayAskHotkey();
-                    return;
-                }
-                if (id == HOTKEY_ID_SCREEN)
-                {
-                    OnScreenAiHotkey();
                     return;
                 }
                 if (id == HOTKEY_ID_EDIT)
@@ -1507,7 +1431,6 @@ namespace DotaAssistant
             {
                 string cooling;
                 if (AppServices.Ocr.IsCoolingDown(out cooling)) return;
-                if (AiClient.IsBusy || _screenAiBusy || _overlayAiBusy || _enemyScanBusy) return;
                 DateTime now = DateTime.Now;
                 int minSec = EffectiveCheckSeconds();
                 if (_lastAutoCheckStartedAt != DateTime.MinValue && (now - _lastAutoCheckStartedAt).TotalSeconds < minSec - 0.2) return;
@@ -1628,7 +1551,7 @@ namespace DotaAssistant
             _lastJpeg = jpeg;
             _lastShotTime = DateTime.Now;
             _lastOcrText = ocr != null ? ocr.Text : "";
-            txtOcr.Text = ToCrlf(AiClient.Truncate(_lastOcrText, 30000));
+            txtOcr.Text = ToCrlf(TextUtil.Truncate(_lastOcrText, 30000));
 
             int matchCount = matches != null ? matches.Count : 0;
             if (matchCount == 0)
@@ -1777,7 +1700,7 @@ namespace DotaAssistant
                 "1. Запустите Dota 2 и нажмите «Включить мониторинг» — программа раз в несколько секунд делает скриншот экрана и ищет на нём сообщения об ошибках Dota 2, Steam и Windows.\n\n" +
                 "2. Если ошибка найдена — она появится в списке слева, прозвучит сигнал, а здесь появятся объяснение, шаги исправления и кнопки быстрых действий.\n\n" +
                 "3. «Проверить сейчас» или Ctrl+Shift+D — разовая проверка экрана в любой момент (работает и во время игры в оконном/безрамочном режиме).\n\n" +
-                "4. Справа — распознанный текст и кнопка «ИИ-анализ скриншота»: ИИ разберёт ошибку или подскажет игровые ошибки по кадру (нужен API-ключ в «Настройках»).\n\n" +
+                "4. Справа — распознанный текст с экрана (его можно скопировать кнопкой «Копировать текст»).\n\n" +
                 "5. Вкладка «Диагностика» собирает отчёт о ПК, Steam и Dota 2, вкладка «Разбор матчей» анализирует последние матчи с OpenDota.");
         }
 
@@ -1797,8 +1720,7 @@ namespace DotaAssistant
             lblMeta.Text = "Проверено в " + DateTime.Now.ToString("HH:mm:ss");
             SetDetails(
                 "Текст с экрана распознан, но известных ошибок Dota 2, Steam или Windows в нём не найдено.\n\n" +
-                "• Посмотрите распознанный текст справа: если там есть сообщение об ошибке, которой нет в базе — нажмите «ИИ-анализ скриншота» (нужен API-ключ в настройках) или добавьте своё правило в rules.json.\n\n" +
-                "• Если на скриншоте игровой момент — ИИ также разберёт ошибки по кадру.\n\n" +
+                "• Посмотрите распознанный текст справа: если там есть сообщение об ошибке, которой нет в базе — добавьте своё правило в rules.json.\n\n" +
                 "• Для технической проверки ПК откройте вкладку «Диагностика».");
         }
 
@@ -1916,112 +1838,6 @@ namespace DotaAssistant
             }
         }
 
-        // ============================ ИИ ============================
-
-        private void ShowAiNotConfigured()
-        {
-            MessageBox.Show(this,
-                "ИИ сейчас недоступен — но это необязательная функция: вся остальная программа (база ошибок, OCR, диагностика, герой/билд/тайминги, советы без ИИ, разбор матчей) бесплатна и работает без него.\n\n" +
-                "Бесплатный локальный ИИ (без ключа и оплаты):\n" +
-                "1) Установи Ollama с ollama.com (если ещё не установлен).\n" +
-                "2) Выполни в терминале: ollama pull " + _settings.AiModel + "\n" +
-                "3) В «Настройках → ИИ-анализ» уже указано: Base URL http://127.0.0.1:11434/v1, модель " + _settings.AiModel + ", API-ключ пустой.\n\n" +
-                "Также можно использовать любой бесплатный тариф облачного OpenAI-совместимого API (например, OpenRouter с моделями :free) — впиши его Base URL, модель и ключ в настройках.",
-                "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-
-        private static string BuildAiShotPrompt(string ocrText)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("Проанализируй скриншот моего экрана (сделан только что).");
-            if (!string.IsNullOrEmpty(ocrText) && ocrText.Trim().Length > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine("Текст, распознанный с экрана (OCR, может содержать ошибки распознавания):");
-                sb.AppendLine(AiClient.Truncate(ocrText, 3500));
-            }
-            sb.AppendLine();
-            sb.AppendLine("Если на скриншоте ошибка, диалог, консоль или сообщение Steam / Windows / Dota 2 — объясни простыми словами, в чём причина, и дай пошаговый план исправления (с конкретными командами, путями и настройками).");
-            sb.AppendLine("Если на скриншоте игровой процесс Dota 2 — разбери мои ошибки по этому кадру: позиционирование, работа с картой и вардами, фарм (LH/DN, GPM/XPM), участие в драках, закуп и тайминги; дай 3–7 конкретных советов, что исправить в следующей игре. Если на кадре мало данных для выводов — скажи об этом честно.");
-            sb.AppendLine("Пиши по-русски, структурированно и без воды.");
-            return sb.ToString();
-        }
-
-        private void OnAiScreenshotClick()
-        {
-            if (!AiClient.IsConfigured(_settings)) { ShowAiNotConfigured(); return; }
-            if (_busy)
-            {
-                SetStatus("⏳ Подождите", "Предыдущая операция ещё выполняется");
-                return;
-            }
-            _busy = true;
-            btnAiShot.Enabled = false;
-            txtAi.Text = "Делаю скриншот и отправляю в ИИ, подождите...";
-            SetStatus("🤖 ИИ анализирует скриншот...", "Обычно это занимает 5–30 секунд");
-            string ocrForPrompt = (DateTime.Now - _lastShotTime).TotalSeconds < 90 ? _lastOcrText : "";
-            AppSettings snapshot = _settings;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string result = null;
-                string error = null;
-                try
-                {
-                    byte[] jpeg;
-                    using (Bitmap bmp = AppServices.ScreenCapture.CaptureAll())
-                        jpeg = AppServices.ScreenCapture.ToJpeg(bmp, 1600, 80);
-                    result = AiClient.Chat(snapshot, BuildAiShotPrompt(ocrForPrompt), jpeg);
-                    try { File.WriteAllBytes(Path.Combine(AppPaths.ReportsDir, "ai_shot_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".jpg"), jpeg); } catch { }
-                }
-                catch (Exception ex) { error = ex.Message; }
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        _busy = false;
-                        btnAiShot.Enabled = true;
-                        if (error != null)
-                        {
-                            txtAi.Text = "Ошибка ИИ: " + error;
-                            SetStatus("⚠ Ошибка ИИ", AiClient.Truncate(error, 150));
-                        }
-                        else
-                        {
-                            txtAi.Text = ToCrlf(CleanAiText(result));
-                            SetStatus("✅ Ответ ИИ получен", "Текст ответа — в поле «Ответ ИИ» справа");
-                        }
-                    });
-                }
-                catch { _busy = false; }
-            });
-        }
-
-        private void AskAiText(Button btn, string busyText, string prompt, Action<string, string> callback)
-        {
-            if (!AiClient.IsConfigured(_settings)) { ShowAiNotConfigured(); return; }
-            btn.Enabled = false;
-            SetStatus("🤖 ИИ думает...", busyText);
-            AppSettings snapshot = _settings;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string result = null;
-                string error = null;
-                try { result = AiClient.Chat(snapshot, prompt, null); }
-                catch (Exception ex) { error = ex.Message; }
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        btn.Enabled = true;
-                        callback(error == null ? CleanAiText(result) : result, error);
-                        if (error != null) SetStatus("⚠ Ошибка ИИ", AiClient.Truncate(error, 160));
-                        else SetStatus("✅ Ответ ИИ получен", "Готово");
-                    });
-                }
-                catch { try { btn.Enabled = true; } catch { } }
-            });
-        }
-
         // ============================ ДИАГНОСТИКА ============================
 
         private void CollectDiagnostics()
@@ -2055,25 +1871,6 @@ namespace DotaAssistant
                     });
                 }
                 catch { }
-            });
-        }
-
-        private void OnDiagAiClick()
-        {
-            string diag = _lastDiag.Length > 0 ? _lastDiag : txtDiag.Text;
-            if (diag.Trim().Length == 0 || diag.StartsWith("Нажмите «Собрать"))
-            {
-                MessageBox.Show(this, "Сначала нажмите «Собрать диагностику».", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            string prompt = "Вот диагностика моего компьютера, Steam и Dota 2:\n\n" + AiClient.Truncate(diag, 9000) +
-                "\n\nНайди вероятные причины проблем с Dota 2 / Steam на этом ПК, оцени рискованные места (драйверы, диск, сеть, параметры запуска) и дай конкретный пошаговый план исправления. Если всё выглядит нормально — так и скажи. Пиши по-русски, структурированно и без воды.";
-            AskAiText(btnDiagAi, "ИИ разбирает отчёт диагностики", prompt, delegate(string result, string error)
-            {
-                if (error != null)
-                    txtDiag.AppendText("\r\n\r\n================ ОШИБКА ИИ ================\r\n" + ToCrlf(error) + "\r\n");
-                else
-                    txtDiag.AppendText("\r\n\r\n================ ОТВЕТ ИИ ================\r\n" + ToCrlf(result) + "\r\n");
             });
         }
 
@@ -2212,41 +2009,6 @@ namespace DotaAssistant
             txtMatchAnalysis.Text = ToCrlf(OpenDota.AnalyzeMatch(m));
         }
 
-        private void OnAiMatchClick()
-        {
-            MatchInfo m = SelectedMatch();
-            if (m == null)
-            {
-                MessageBox.Show(this, "Сначала загрузите матчи и выберите матч в списке.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            List<MatchInfo> one = new List<MatchInfo>();
-            one.Add(m);
-            string prompt = OpenDota.BuildMatchesPrompt(one, 1) + "\n\nЛокальный разбор статистики этого матча:\n" + OpenDota.AnalyzeMatch(m);
-            AskAiText(btnAiMatch, "ИИ разбирает матч", prompt, delegate(string result, string error)
-            {
-                if (error != null) txtMatchAnalysis.AppendText("\r\n\r\n================ ОШИБКА ИИ ================\r\n" + ToCrlf(error) + "\r\n");
-                else txtMatchAnalysis.AppendText("\r\n\r\n================ ОТВЕТ ИИ ================\r\n" + ToCrlf(result) + "\r\n");
-            });
-        }
-
-        private void OnAiMatchesClick()
-        {
-            if (_matches == null || _matches.Count == 0)
-            {
-                MessageBox.Show(this, "Сначала загрузите матчи кнопкой «Загрузить матчи».", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            List<MatchInfo> list = _matches;
-            string prompt = OpenDota.BuildMatchesPrompt(list, Math.Min(10, list.Count));
-            if (txtMatchAnalysis.Text.Trim().Length == 0) lblMatchTitle.Text = "Разбор последних матчей";
-            AskAiText(btnAiMatches, "ИИ разбирает последние матчи", prompt, delegate(string result, string error)
-            {
-                if (error != null) txtMatchAnalysis.AppendText("\r\n\r\n================ ОШИБКА ИИ ================\r\n" + ToCrlf(error) + "\r\n");
-                else txtMatchAnalysis.AppendText("\r\n\r\n================ ОТВЕТ ИИ (последние матчи) ================\r\n" + ToCrlf(result) + "\r\n");
-            });
-        }
-
         // ============================ ГЕРОЙ, БИЛД И СВЯЗЬ С DOTA 2 (GSI) ============================
 
         private void StartGsi()
@@ -2290,7 +2052,6 @@ namespace DotaAssistant
             try { UpdateLotusControllerPanel(st); } catch { }
             try { UpdateRuneTrackerPanel(st); } catch { }
             try { UpdateLastHitTrainingPanel(st); } catch { }
-            try { EnemyScanTick(st); } catch { }
             if (st == null)
             {
                 if (_lastGsi != null)
@@ -2321,13 +2082,9 @@ namespace DotaAssistant
                 {
                     try { EvaluateCoachEvents(st); } catch { }
                 }
-                if (_tabAdvice != null && tabs.SelectedTab == _tabAdvice && !_aiChecking && (DateTime.Now - _aiLastCheck).TotalSeconds > 25)
-                    CheckAiAsync(false);
                 if (_overlay != null && _overlay.Visible)
                 {
                     TryUpdateOverlay(st);
-                    OverlayAutoAiTick(st);
-                    ScreenAutoAiTick(st);
                 }
                 CheckPendingPostMatch();
                 return;
@@ -2342,8 +2099,6 @@ namespace DotaAssistant
             if (_overlay != null && _overlay.Visible)
             {
                 TryUpdateOverlay(st);
-                OverlayAutoAiTick(st);
-                ScreenAutoAiTick(st);
             }
             CheckPendingPostMatch();
         }
@@ -2386,8 +2141,6 @@ namespace DotaAssistant
                 _sessionKey = sess;
                 ResetItemTracking();
                 ResetCoachForNewMatch();
-                _overlayAiText = "";
-                _overlayAiAskedAt = DateTime.MinValue;
                 if (st.HeroId > 0)
                 {
                     SelectHeroInCombo(st.HeroId);
@@ -2451,8 +2204,7 @@ namespace DotaAssistant
                     _knownItems.Add(it.Id);
                     _itemTimes[it.Id] = st.ClockTime;
                     try { CoachOnItemPurchased(it.Id, st.ClockTime); } catch { }
-                    // купил предмет — сразу обновляем оверлей и совет ИИ, не дожидаясь таймера
-                    ScheduleOverlayAiRefresh(2);
+                    // купил предмет — сразу обновляем оверлей, не дожидаясь таймера
                     if (_overlay != null && _overlay.Visible) TryUpdateOverlay(st);
                 }
             }
@@ -2782,11 +2534,6 @@ namespace DotaAssistant
                         if (_demo)
                         {
                             ShowLocalAdvice();
-                            if (!_demoAiAsked && Environment.GetEnvironmentVariable("DOTAASSISTANT_DEMO_AI") == "1" && AiClient.IsConfigured(_settings) && !_adviceBusy)
-                            {
-                                _demoAiAsked = true;
-                                AskAdvice(null);
-                            }
                         }
                     });
                 }
@@ -3197,7 +2944,7 @@ namespace DotaAssistant
                 ApplyOverlaySettings();
                 _overlayService.KeepOnTop();
                 UpdateOverlayButtons();
-                SetFoot("Оверлей включён · Ctrl+Shift+O — вкл/выкл · Ctrl+Shift+E — настройка · Ctrl+Shift+A — спросить ИИ");
+                SetFoot("Оверлей включён · Ctrl+Shift+O — вкл/выкл · Ctrl+Shift+E — настройка");
             }
             catch (Exception ex)
             {
@@ -3321,7 +3068,7 @@ namespace DotaAssistant
                 return;
             }
             _manualOwned.Add(ni.ItemId);
-            RefreshAfterOwnershipChange("Отмечено: " + ni.Name + " куплен — цель и совет ИИ обновлены");
+            RefreshAfterOwnershipChange("Отмечено: " + ni.Name + " куплен — цель и подсказки обновлены");
         }
 
         private void HideOverlay()
@@ -3355,59 +3102,12 @@ namespace DotaAssistant
             }
         }
 
-        private void OnOverlayAskHotkey()
-        {
-            if (_overlay == null || !_overlay.Visible) ShowOverlay();
-            AskOverlayAi();
-        }
-
-        private void ScheduleOverlayAiRefresh(int seconds)
-        {
-            _overlayAiRefreshDue = DateTime.Now.AddSeconds(seconds);
-        }
-
-        private void OverlayAutoAiTick(GsiState st)
-        {
-            if (st == null || !st.InGame) return;
-            if (!SteamLocator.IsDotaForeground()) return;
-            if (_overlayAiBusy || _screenAiBusy || _enemyScanBusy || _busy || AiClient.IsBusy) return;
-            if (!AiClient.AutoGapElapsed()) return;
-            // событие (куплен предмет / сменилась цель) — обновляем совет ИИ сразу, не дожидаясь таймера
-            if (_overlayAiRefreshDue != DateTime.MinValue)
-            {
-                if (DateTime.Now < _overlayAiRefreshDue) return;
-                _overlayAiRefreshDue = DateTime.MinValue;
-                if (AiClient.IsConfigured(_settings))
-                {
-                    if (SystemGuard.AutoPaused("ИИ оверлея")) return;
-                    _overlayAiAskedAt = DateTime.Now;
-                    AskOverlayAi();
-                    return;
-                }
-            }
-            if (!_settings.OverlayAutoAi || !AiClient.IsConfigured(_settings)) return;
-            if ((DateTime.Now - _overlayAiAskedAt).TotalSeconds < 45) return;
-            if (SystemGuard.AutoPaused("ИИ оверлея")) return;
-            AskOverlayAi();
-        }
-
         private void TryUpdateOverlay(GsiState st)
         {
             try
             {
                 UpdateOverlayContent(st);
                 _overlayService.KeepAttachedOnTop();
-                // если следующая цель по сборке изменилась (купил предмет) — сразу обновляем ИИ-совет
-                if (st != null && st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0)
-                {
-                    BuildItem ni = FindNextBuildItem(st);
-                    int nid = ni != null ? ni.ItemId : 0;
-                    if (nid != _lastNextItemId)
-                    {
-                        _lastNextItemId = nid;
-                        ScheduleOverlayAiRefresh(2);
-                    }
-                }
             }
             catch { }
         }
@@ -3501,53 +3201,6 @@ namespace DotaAssistant
                 }
             }
             catch { }
-        }
-
-        private void AskOverlayAi()
-        {
-            if (_overlayAiBusy) return;
-            if (!AiClient.IsConfigured(_settings))
-            {
-                _overlayAiText = "ИИ не настроен — работают быстрые советы выше. Бесплатный ИИ: Ollama + gemma3:4b (см. настройки).";
-                TryUpdateOverlay(LiveState());
-                return;
-            }
-            _overlayAiBusy = true;
-            _overlayAiAskedAt = DateTime.Now;
-            _overlayAiText = "⏳ ИИ думает...";
-            TryUpdateOverlay(LiveState());
-            GsiState st = LiveState();
-            string question = "Что мне делать прямо сейчас? Что купить дальше и на что смотреть в ближайшие 2–3 минуты?";
-            string local = "";
-            try { local = BuildLocalAdvice(st, question); } catch { }
-            string prompt = BuildAdvicePrompt(st, question, local, true, true) +
-                "\r\nВАЖНО: ответ должен быть очень коротким — максимум 3 пункта и не длиннее 280 символов, без markdown-разметки, чтобы поместиться в маленьком оверлее.";
-            AppSettings snapshot = _settings;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string result = null;
-                string error = null;
-                try { result = AiClient.Chat(snapshot, prompt, null); }
-                catch (Exception ex) { error = ex.Message; }
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        _overlayAiBusy = false;
-                        if (error != null)
-                        {
-                            _overlayAiText = "⚠ ИИ не ответил: " + AiClient.Truncate(error, 100);
-                        }
-                        else
-                        {
-                            string clean = CleanAiText(result).Trim();
-                            _overlayAiText = AiClient.Truncate(clean, 320);
-                        }
-                        TryUpdateOverlay(LiveState());
-                    });
-                }
-                catch { _overlayAiBusy = false; }
-            });
         }
 
         private void UpdateOverlayContent(GsiState st)
@@ -3696,7 +3349,7 @@ namespace DotaAssistant
                 }
             }
             string evText = (DateTime.Now - _lastEventAt).TotalSeconds <= 10 ? _lastEventText : "";
-            _overlayService.SetContent(title, evText, stats, next, componentsText, tips, accent, _overlayAiText, _screenAiText);
+            _overlayService.SetContent(title, evText, stats, next, componentsText, tips, accent);
             _overlayService.SetCounters(countersTitle, countersText);
             _overlayService.SetNextIcon(nextIconKey);
             _overlayService.SetBuyText(nextItemName);
@@ -3826,7 +3479,6 @@ namespace DotaAssistant
                         SetStatus("● Мониторинг включён", string.Format("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу", sec));
                     }
                     SetFoot("Настройки сохранены");
-                    CheckAiAsync(false);
                     if (!string.Equals(oldSource, _settings.BuildSource, StringComparison.OrdinalIgnoreCase))
                     {
                         SetBuildSourceCombo();
@@ -3883,16 +3535,5 @@ namespace DotaAssistant
             return s.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
         }
 
-        /// <summary>Убирает markdown-разметку из ответа ИИ, чтобы текст аккуратно выглядел в обычном поле.</summary>
-        private static string CleanAiText(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            string t = s.Replace("\r\n", "\n");
-            t = Regex.Replace(t, "^\\s{0,3}#{1,6}\\s*", "", RegexOptions.Multiline);
-            t = t.Replace("**", "");
-            t = t.Replace("__", "");
-            t = t.Replace("`", "");
-            return t;
-        }
     }
 }

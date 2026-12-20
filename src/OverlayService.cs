@@ -76,8 +76,7 @@ namespace DotaAssistant
         {
             if (_window == null || s == null) return;
             _window.ApplySettings(s.OverlayScale / 100f, s.OverlayOpacity,
-                s.OverlayShowTips, s.OverlayShowAi, s.OverlayShowScreenAi,
-                s.OverlayMode == "build", s.OverlayShowCounters);
+                s.OverlayShowTips, s.OverlayMode == "build", s.OverlayShowCounters);
             Rectangle scr = Screen.PrimaryScreen.Bounds;
             if (s.OverlayUseCustomPos)
             {
@@ -154,9 +153,9 @@ namespace DotaAssistant
         }
 
         public void SetContent(string title, string eventText, string stats, string next, string components,
-            string tips, Color accent, string aiText, string screenAiText)
+            string tips, Color accent)
         {
-            if (_window != null) _window.SetContent(title, eventText, stats, next, components, tips, accent, aiText, screenAiText);
+            if (_window != null) _window.SetContent(title, eventText, stats, next, components, tips, accent);
         }
 
         public void SetCounters(string title, string text)

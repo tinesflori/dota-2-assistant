@@ -243,7 +243,7 @@ namespace DotaAssistant
                 if (arr == null)
                 {
                     // OpenDota может вернуть объект с ошибкой
-                    error = "OpenDota вернул неожиданный ответ: " + AiClient.Truncate(json, 300);
+                    error = "OpenDota вернул неожиданный ответ: " + TextUtil.Truncate(json, 300);
                     return list;
                 }
                 Dictionary<int, string> heroes = LoadHeroes();
@@ -1452,22 +1452,5 @@ namespace DotaAssistant
             }
         }
 
-        public static string BuildMatchesPrompt(List<MatchInfo> matches, int count)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("Проанализируй мои последние матчи в Dota 2 и помоги исправить ошибки. Вот статистика (OpenDota):");
-            int n = Math.Min(count, matches.Count);
-            for (int i = 0; i < n; i++)
-            {
-                MatchInfo m = matches[i];
-                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "{0}. {1} | {2} | {3} | {4} мин | K/D/A {5}/{6}/{7} | GPM {8} | XPM {9} | LH/DN {10}/{11} | урон героям {12} | по строениям {13}",
-                    i + 1, m.StartLocal.ToString("dd.MM HH:mm"), m.HeroName, m.Win ? "победа" : "поражение", Math.Round(m.Minutes),
-                    m.Kills, m.Deaths, m.Assists, m.Gpm, m.Xpm, m.LastHits, m.Denies, m.HeroDamage, m.TowerDamage));
-            }
-            sb.AppendLine();
-            sb.AppendLine("Что нужно: 1) выдели 3–5 главных ошибок, которые повторяются из матча в матч (смерти, фарм, участие в драках, предметы, влияние на карту); 2) для каждой ошибки дай конкретное упражнение или правило на следующую игру; 3) в конце — короткий план на 3 следующих матча. Учти, что роль игрока в матчах могла отличаться (кор/мид/саппорт), поэтому делай поправку на роль. Пиши по-русски, структурированно и без воды.");
-            return sb.ToString();
-        }
     }
 }

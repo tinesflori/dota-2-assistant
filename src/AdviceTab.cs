@@ -20,22 +20,15 @@ namespace DotaAssistant
         private TextBox txtAdvice;
         private CheckBox chkAddContext;
         private CheckBox chkAddBuildInfo;
-        private Button btnAdviceAsk;
         private Button btnAdviceQuick;
         private Button btnAdviceLocal;
         private Button btnAdviceCopyQ;
         private Button btnAdviceCopy;
         private Button btnAdviceClear;
-        private Button btnAiRecheck;
-        private Button btnInstallAi;
-        private Label lblAiState;
         private Label lblAdviceTitle;
         private Label lblAdviceSource;
         private Label lblAdviceContext;
         private FlowLayoutPanel flpChips;
-        private bool _adviceBusy = false;
-        private bool _aiChecking = false;
-        private DateTime _aiLastCheck = DateTime.MinValue;
 
         private TabPage BuildAdviceTab()
         {
@@ -64,10 +57,6 @@ namespace DotaAssistant
             btnAdviceQuick.Margin = new Padding(0, 4, 6, 0);
             btnAdviceQuick.Click += delegate { AskAdvice("Что мне делать прямо сейчас? Что купить дальше и на что обратить внимание в ближайшие 2–3 минуты?"); };
 
-            btnAiRecheck = MakeSmallButton("🔄 Проверить ИИ");
-            btnAiRecheck.Margin = new Padding(0, 4, 6, 0);
-            btnAiRecheck.Click += delegate { CheckAiAsync(true); };
-
             btnOverlayAdvice = MakeSmallButton("🖥 Оверлей: выкл");
             btnOverlayAdvice.Margin = new Padding(0, 4, 6, 0);
             btnOverlayAdvice.Click += delegate { ToggleOverlay(); };
@@ -76,24 +65,9 @@ namespace DotaAssistant
             btnVoicesAdvice.Margin = new Padding(0, 4, 6, 0);
             btnVoicesAdvice.Click += delegate { OnVoicesClick(); };
 
-            btnInstallAi = MakeSmallButton("⬇ Установить бесплатный ИИ");
-            btnInstallAi.Margin = new Padding(0, 4, 6, 0);
-            btnInstallAi.Click += delegate { OnInstallAiClick(); };
-
-            lblAiState = new Label();
-            lblAiState.AutoSize = true;
-            lblAiState.MaximumSize = new Size(900, 0);
-            lblAiState.Font = new Font("Segoe UI", 9f);
-            lblAiState.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(50, 62, 90));
-            lblAiState.Margin = new Padding(4, 9, 3, 0);
-            lblAiState.Text = "ИИ: проверяю доступность...";
-
             top.Controls.Add(btnAdviceQuick);
-            top.Controls.Add(btnAiRecheck);
             top.Controls.Add(btnOverlayAdvice);
             top.Controls.Add(btnVoicesAdvice);
-            top.Controls.Add(btnInstallAi);
-            top.Controls.Add(lblAiState);
 
             SplitContainer split = new SplitContainer();
             split.Dock = DockStyle.Fill;
@@ -195,20 +169,16 @@ namespace DotaAssistant
             flpAsk.BackColor = Color.White;
             flpAsk.Padding = new Padding(0, 3, 0, 0);
 
-            btnAdviceAsk = MakeSmallButton("🤖 Спросить ИИ");
-            btnAdviceAsk.BackColor = Color.FromArgb(45, 110, 190);
-            btnAdviceAsk.ForeColor = Color.White;
-            btnAdviceAsk.FlatAppearance.BorderColor = Color.FromArgb(45, 110, 190);
-            btnAdviceAsk.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            btnAdviceAsk.Click += delegate { AskAdvice(null); };
-
-            btnAdviceLocal = MakeSmallButton("💡 Совет без ИИ");
-            btnAdviceLocal.Click += delegate { ShowLocalAdvice(); };
+            btnAdviceLocal = MakeSmallButton("💡 Получить совет");
+            btnAdviceLocal.BackColor = Color.FromArgb(45, 110, 190);
+            btnAdviceLocal.ForeColor = Color.White;
+            btnAdviceLocal.FlatAppearance.BorderColor = Color.FromArgb(45, 110, 190);
+            btnAdviceLocal.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            btnAdviceLocal.Click += delegate { AskAdvice(null); };
 
             btnAdviceCopyQ = MakeSmallButton("📋 Копировать вопрос");
             btnAdviceCopyQ.Click += delegate { OnCopyAdviceQuestion(); };
 
-            flpAsk.Controls.Add(btnAdviceAsk);
             flpAsk.Controls.Add(btnAdviceLocal);
             flpAsk.Controls.Add(btnAdviceCopyQ);
 
@@ -265,10 +235,10 @@ namespace DotaAssistant
             txtAdvice.BorderStyle = BorderStyle.None;
             txtAdvice.BackColor = Color.White;
             txtAdvice.Font = new Font("Segoe UI", 10f);
-            txtAdvice.Text = "Здесь появится ответ: что делать в твоей ситуации, что купить и на что смотреть в ближайшие минуты.\r\n\r\n" +
-                             "• «🎯 Что делать прямо сейчас?» — помощник сам подставит данные текущей игры (герой, предметы, золото, время, счёт) и спросит ИИ.\r\n" +
-                             "• «💡 Совет без ИИ» — быстрые советы по правилам: работают всегда, даже без интернета и без ИИ.\r\n" +
-                             "• «🖥 Оверлей» (или Ctrl+Shift+O) — полупрозрачная подсказка поверх игры: герой, счёт, следующая покупка, советы и ИИ-ответ (Ctrl+Shift+A — спросить ИИ прямо в игре).\r\n" +
+            txtAdvice.Text = "Здесь появится совет: что делать в твоей ситуации, что купить и на что смотреть в ближайшие минуты.\r\n\r\n" +
+                             "• «🎯 Что делать прямо сейчас?» — помощник сам подставит данные текущей игры (герой, предметы, золото, время, счёт) и даст быстрые советы по правилам.\r\n" +
+                             "• «💡 Получить совет» — советы по правилам для описанной ситуации: работают всегда и без интернета.\r\n" +
+                             "• «🖥 Оверлей» (или Ctrl+Shift+O) — полупрозрачная подсказка поверх игры: герой, счёт, следующая покупка и советы.\r\n" +
                              "• В тексте вопроса можно перечислить врагов («у врагов Рики, Зевс, Снайпер») — помощник подскажет контр-предметы против них.";
 
             FlowLayoutPanel flpBtns = new FlowLayoutPanel();
@@ -304,101 +274,6 @@ namespace DotaAssistant
             b.Margin = new Padding(0, 2, 5, 2);
             b.Click += delegate { AskAdvice(question); };
             flpChips.Controls.Add(b);
-        }
-
-        // ----- проверка доступности ИИ -----
-
-        private void CheckAiAsync(bool notify)
-        {
-            if (_aiChecking) return;
-            _aiChecking = true;
-            if (lblAiState != null)
-            {
-                lblAiState.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(50, 62, 90));
-                lblAiState.Text = "ИИ: проверяю доступность (" + (_settings.AiModel ?? "") + ")...";
-            }
-            AppSettings snapshot = _settings;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string info;
-                List<string> models;
-                bool ok = AiClient.Ping(snapshot, out info, out models);
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        _aiChecking = false;
-                        _aiLastCheck = DateTime.Now;
-                        if (lblAiState != null)
-                        {
-                            lblAiState.ForeColor = UiTheme.AdaptTextColor(ok ? Color.FromArgb(30, 110, 50) : Color.FromArgb(160, 95, 20));
-                            lblAiState.Text = (ok ? "● ИИ готов: " : "○ ИИ недоступен: ") + info;
-                        }
-                        if (notify)
-                        {
-                            string msg = (ok ? "✅ " : "⚠ ") + info + (ok
-                                ? "\n\nИИ готов отвечать на вопросы и разбирать скриншоты."
-                                : "\n\nСоветы без ИИ на вкладке «Что делать?» работают в любом случае.\n\nЧтобы включить бесплатный локальный ИИ: установи Ollama (ollama.com), выполни в терминале «ollama pull " + snapshot.AiModel + "» и оставь в настройках Base URL http://127.0.0.1:11434/v1 (ключ пустой).");
-                            MessageBox.Show(this, msg, "Проверка ИИ", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
-                        }
-                    });
-                }
-                catch { _aiChecking = false; }
-            });
-        }
-
-        // ----- установка бесплатного ИИ и автонастройка GSI -----
-
-        private void OnInstallAiClick()
-        {
-            string model = string.IsNullOrEmpty(_settings.AiModel) ? OllamaInstaller.DefaultModel : _settings.AiModel;
-            if (OllamaInstaller.IsServerRunning() && OllamaInstaller.HasModel(model))
-            {
-                MessageBox.Show(this, "Бесплатный ИИ уже установлен и готов: локальный Ollama, модель " + model + ".\n\nМожно сразу спрашивать: «🎯 Что делать прямо сейчас?»", "Бесплатный ИИ", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                CheckAiAsync(false);
-                return;
-            }
-            OpenAiInstallerDialog();
-        }
-
-        private void OpenAiInstallerDialog()
-        {
-            string model = string.IsNullOrEmpty(_settings.AiModel) ? OllamaInstaller.DefaultModel : _settings.AiModel;
-            using (AiSetupForm f = new AiSetupForm(model))
-            {
-                f.ShowDialog(this);
-            }
-            CheckAiAsync(false);
-        }
-
-        private void PromptAiIfNeeded()
-        {
-            if (_demo) return;
-            if (_settings.AiPromptShown) return;
-            if (!AiClient.IsConfigured(_settings)) return;
-            _settings.AiPromptShown = true;
-            _settings.Save();
-            AppSettings snapshot = _settings;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string info;
-                List<string> models;
-                bool ok = AiClient.Ping(snapshot, out info, out models);
-                if (ok) return;
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        if (IsDisposed) return;
-                        DialogResult dr = MessageBox.Show(this,
-                            "Бесплатный локальный ИИ ещё не установлен.\n\nУстановить его сейчас? Это бесплатно: Ollama + модель " + snapshot.AiModel +
-                            " (~5.5 ГБ, нужен интернет, скачивается один раз).\n\nЕсли нажать «Нет», всё остальное работает и без ИИ (советы без ИИ, билд, тайминги, ошибки, диагностика, матчи). Установить ИИ можно позже кнопкой «⬇ Установить бесплатный ИИ» на вкладке «Что делать?».",
-                            "Dota 2 Помощник — бесплатный ИИ", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                        if (dr == DialogResult.Yes) OpenAiInstallerDialog();
-                    });
-                }
-                catch { }
-            });
         }
 
         /// <summary>Создаёт конфиг GSI в папке Dota 2, если его нет, или обновляет устаревший (быстрый throttle/heartbeat).</summary>
@@ -514,15 +389,10 @@ namespace DotaAssistant
             return sb.ToString();
         }
 
-        // ----- вопрос к ИИ -----
+        // ----- быстрые советы по правилам -----
 
         private void AskAdvice(string question)
         {
-            if (_adviceBusy)
-            {
-                SetFoot("Подождите: помощник ещё думает...");
-                return;
-            }
             if (question != null) txtSituation.Text = question;
             string q = txtSituation.Text.Trim();
             if (q.Length == 0)
@@ -532,57 +402,9 @@ namespace DotaAssistant
             }
             GsiState st = LiveState();
             string local = BuildLocalAdvice(st, q);
-            bool useCtx = chkAddContext.Checked;
-            bool useBuild = chkAddBuildInfo.Checked;
-
-            if (!AiClient.IsConfigured(_settings))
-            {
-                txtAdvice.Text = ToCrlf(local + "\r\n\r\n— ИИ не настроен, поэтому показаны быстрые советы без ИИ. Чтобы включить бесплатный ИИ, установи Ollama и выбери его в «Настройках → ИИ-анализ» (по умолчанию уже указан http://127.0.0.1:11434/v1).");
-                lblAdviceSource.Text = "💡 Быстрые советы без ИИ (ИИ не настроен) · " + DateTime.Now.ToString("HH:mm:ss");
-                return;
-            }
-
-            _adviceBusy = true;
-            btnAdviceAsk.Enabled = false;
-            btnAdviceQuick.Enabled = false;
-            txtAdvice.Text = ToCrlf(local + "\r\n\r\n⏳ Спрашиваю ИИ (" + _settings.AiModel + "), подождите...");
-            lblAdviceSource.Text = "ИИ думает...";
-            SetStatus("🧠 Помощник думает...", "ИИ (" + _settings.AiModel + ") готовит ответ — обычно 5–20 секунд");
-            string prompt = BuildAdvicePrompt(st, q, local, useCtx, useBuild);
-            AppSettings snapshot = _settings;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string result = null;
-                string error = null;
-                try { result = AiClient.Chat(snapshot, prompt, null); }
-                catch (Exception ex) { error = ex.Message; }
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        _adviceBusy = false;
-                        btnAdviceAsk.Enabled = true;
-                        btnAdviceQuick.Enabled = true;
-                        if (error != null)
-                        {
-                            txtAdvice.Text = ToCrlf(local + "\r\n\r\n⚠ ИИ не ответил: " + error + "\r\nБыстрые советы без ИИ выше. Проверь ИИ кнопкой «🔄 Проверить ИИ» или в настройках.");
-                            lblAdviceSource.Text = "💡 Быстрые советы без ИИ (ИИ недоступен) · " + DateTime.Now.ToString("HH:mm:ss");
-                            SetStatus("⚠ ИИ не ответил", AiClient.Truncate(error, 150));
-                            lblAiState.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(160, 95, 20));
-                            lblAiState.Text = "○ ИИ недоступен: " + AiClient.Truncate(error, 120);
-                        }
-                        else
-                        {
-                            txtAdvice.Text = ToCrlf("🤖 Ответ ИИ (" + snapshot.AiModel + "):\r\n\r\n" + CleanAiText(result) + "\r\n\r\n──────────────────────────────\r\n" + local);
-                            lblAdviceSource.Text = "🤖 Ответ ИИ · " + snapshot.AiModel + " · " + DateTime.Now.ToString("HH:mm:ss");
-                            SetStatus("✅ Помощник ответил", "Ответ — на вкладке «Что делать?»");
-                            lblAiState.ForeColor = UiTheme.AdaptTextColor(Color.FromArgb(30, 110, 50));
-                            lblAiState.Text = "● ИИ готов: " + (AiClient.IsLocalUrl(snapshot.AiBaseUrl) ? "локальный Ollama" : "API") + " · модель " + snapshot.AiModel;
-                        }
-                    });
-                }
-                catch { _adviceBusy = false; }
-            });
+            txtAdvice.Text = ToCrlf(local);
+            lblAdviceSource.Text = "💡 Быстрые советы · " + DateTime.Now.ToString("HH:mm:ss");
+            SetFoot("Совет готов — на вкладке «Что делать?»");
         }
 
         private void ShowLocalAdvice()
@@ -591,7 +413,7 @@ namespace DotaAssistant
             GsiState st = LiveState();
             string local = BuildLocalAdvice(st, q);
             txtAdvice.Text = ToCrlf(local);
-            lblAdviceSource.Text = "💡 Быстрые советы без ИИ · " + DateTime.Now.ToString("HH:mm:ss");
+            lblAdviceSource.Text = "💡 Быстрые советы · " + DateTime.Now.ToString("HH:mm:ss");
         }
 
         private void OnCopyAdviceQuestion()
@@ -599,47 +421,22 @@ namespace DotaAssistant
             GsiState st = LiveState();
             string q = txtSituation.Text.Trim();
             if (q.Length == 0) q = "Что мне делать прямо сейчас?";
-            string prompt = BuildAdvicePrompt(st, q, null, chkAddContext.Checked, chkAddBuildInfo.Checked);
-            CopyToClipboard(prompt);
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("Вопрос: " + q);
+            if (chkAddContext.Checked)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Текущая игра:");
+                sb.AppendLine(BuildContextText(st, chkAddBuildInfo.Checked));
+            }
+            CopyToClipboard(sb.ToString().TrimEnd());
             SetFoot("Вопрос с контекстом скопирован в буфер обмена");
         }
-
-        private string BuildAdvicePrompt(GsiState st, string question, string localAdvice, bool useCtx, bool useBuild)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("Ты — персональный тренер по Dota 2. Игрок спрашивает совет по конкретной ситуации. Отвечай по-русски, кратко и конкретно: только полезные действия, без общих слов.");
-            sb.AppendLine();
-            if (useCtx)
-            {
-                sb.AppendLine("=== Текущая игра (данные из Dota 2 через GSI) ===");
-                sb.AppendLine(BuildContextText(st, useBuild));
-                sb.AppendLine();
-            }
-            sb.AppendLine("=== Вопрос игрока ===");
-            sb.AppendLine(question);
-            sb.AppendLine();
-            if (!string.IsNullOrEmpty(localAdvice))
-            {
-                sb.AppendLine("=== Автоматические подсказки программы (дополни их своим анализом) ===");
-                sb.AppendLine(AiClient.Truncate(localAdvice, 1800));
-                sb.AppendLine();
-            }
-            sb.AppendLine("Ответь в таком формате:");
-            sb.AppendLine("1. Что делать прямо сейчас — 2–4 конкретных действия с учётом героя, времени игры, предметов и золота.");
-            sb.AppendLine("2. Что купить и почему — 1–3 предмета (если в вопросе или контексте есть враги — контр-предметы против них).");
-            sb.AppendLine("3. На что смотреть в ближайшие 2–3 минуты — тайминги, карта, варды, драки.");
-            sb.AppendLine("Если данных мало — дай советы по сути вопроса и честно скажи, чего не хватает для точного ответа.");
-            sb.AppendLine("ВАЖНО: не советуй покупать предметы, которые у игрока уже есть (в инвентаре, в составе собранных предметов или отмечены купленными) — предлагай только то, чего ещё нет.");
-            sb.AppendLine("Не советуй вторые ботинки: если в инвентаре уже есть обувь (Boots of Speed, Power Treads, Phase Boots, Arcane Boots, Tranquil Boots, Boots of Travel и их улучшения), предлагай только улучшение той же линии (например, Guardian Greaves к Arcane Boots или Boots of Bearing к Tranquil Boots), но не другие ботинки.");
-            return sb.ToString();
-        }
-
-        // ----- быстрые советы без ИИ -----
 
         private string BuildLocalAdvice(GsiState st, string question)
         {
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("💡 Быстрые советы (без ИИ)");
+            sb.AppendLine("💡 Быстрые советы");
             string q = (question ?? "").ToLowerInvariant().Replace('ё', 'е');
 
             if (st == null || st.HeroId <= 0)

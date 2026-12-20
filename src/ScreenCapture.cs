@@ -111,7 +111,7 @@ namespace DotaAssistant
             }
         }
 
-        /// <summary>JPEG с ограничением ширины (для отправки в ИИ и хранения истории).</summary>
+        /// <summary>JPEG с ограничением ширины (для сохранения снимков и истории).</summary>
         public static byte[] ToJpeg(Bitmap src, int maxWidth, long quality)
         {
             Bitmap work = src;

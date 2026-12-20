@@ -13,7 +13,7 @@ namespace DotaAssistant
     /// <summary>Версия и ссылки программы (используются для проверки обновлений на GitHub).</summary>
     public static class AppInfo
     {
-        public const string Version = "1.26.0";
+        public const string Version = "1.27.0";
         public const string Repo = "tinesflori/dota-2-assistant";
         public const string GitHubUrl = "https://github.com/" + Repo;
         public const string ReleasesPageUrl = "https://github.com/" + Repo + "/releases/latest";
@@ -386,7 +386,7 @@ namespace DotaAssistant
 
         /// <summary>
         /// Запускает скачанный установщик в режиме обновления: тихая установка в ту же папку,
-        /// без ИИ и ярлыка, с ожиданием закрытия текущей программы и последующим её запуском.
+        /// без ярлыка, с ожиданием закрытия текущей программы и последующим её запуском.
         /// </summary>
         public static bool LaunchInstaller(string setupExe, string targetDir, int waitPid, out string error)
         {
