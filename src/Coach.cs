@@ -295,6 +295,7 @@ namespace DotaAssistant
                         st.IsPlaying || st.ClockTime > 0 ? st.Gpm : -1);
             }
             catch { }
+            try { LogTrainingSessionOnce(); } catch { }
             _pendingPostMatchAt = DateTime.Now.AddSeconds(120);
             _pendingPostMatchTries = 0;
             SetFoot("Матч завершён — через ~2 минуты подгружу разбор с OpenDota");

@@ -15,7 +15,7 @@
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>1.28.0</Version>
+    <Version>1.29.0</Version>
     <NoWarn>$(NoWarn);SYSLIB0014;SYSLIB0054;SYSLIB0011;CS0618</NoWarn>
   </PropertyGroup>
   <ItemGroup>

@@ -1278,9 +1278,15 @@ namespace DotaAssistant
             _trayTrainingItem = new ToolStripMenuItem("Тренировка ластхита: выкл");
             _trayTrainingItem.Click += delegate { ToggleLastHitTraining(); };
             menu.Items.Add(_trayTrainingItem);
+            _trayLastHitLearningItem = new ToolStripMenuItem("Обучение ластхита: вкл");
+            _trayLastHitLearningItem.Click += delegate { ToggleLastHitLearning(); };
+            menu.Items.Add(_trayLastHitLearningItem);
             _traySmartBuyItem = new ToolStripMenuItem("Умный закуп: вкл");
             _traySmartBuyItem.Click += delegate { ToggleSmartBuy(); };
             menu.Items.Add(_traySmartBuyItem);
+            _trayResetLearningItem = new ToolStripMenuItem("Сбросить обучающую статистику…");
+            _trayResetLearningItem.Click += delegate { ShowFromTray(); OnResetLearningClick(); };
+            menu.Items.Add(_trayResetLearningItem);
             _trayMinimapItem = new ToolStripMenuItem("Метки врагов на мини-карте: вкл");
             _trayMinimapItem.Click += delegate { ToggleMinimapOverlay(); };
             menu.Items.Add(_trayMinimapItem);
@@ -1297,6 +1303,7 @@ namespace DotaAssistant
             UpdateRuneTrayText();
             UpdateLastHitTrayText();
             UpdateTrainingTrayText();
+            UpdateLastHitLearningTrayText();
             UpdateSmartBuyTrayText();
             UpdateMinimapTrayText();
         }
@@ -1351,6 +1358,9 @@ namespace DotaAssistant
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            // Сохраняем обучающие данные при закрытии: итог тренировки и незакрытый лог покупок текущего матча.
+            try { LogTrainingSessionOnce(); } catch { }
+            try { if (!_demo && _settings != null && _settings.SmartBuyEnabled) BuyHistory.FinalizeCurrent(_pendingMatchId ?? "", "", "", -1, -1, -1, -1, -1, -1); } catch { }
             try { _timer.Stop(); _timer.Dispose(); } catch { }
             try { if (_liveTimer != null) { _liveTimer.Stop(); _liveTimer.Dispose(); } } catch { }
             try { if (_minimapTimer != null) { _minimapTimer.Stop(); _minimapTimer.Dispose(); } } catch { }

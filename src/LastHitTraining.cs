@@ -57,6 +57,7 @@ namespace DotaAssistant
             _trainingStreak = 0;
             _trainingBestStreak = 0;
             _trainingSessionStart = DateTime.Now;
+            _trainingSessionLogged = false;
         }
 
         private void ClearTrainingPendingOnly()
@@ -96,6 +97,15 @@ namespace DotaAssistant
                 sb.AppendLine("Упущено денаев: " + _trainingDenyMissed);
                 sb.AppendLine("Точность: " + (acc >= 0 ? acc + "%" : "—"));
                 sb.AppendLine("Лучшая серия: " + _trainingBestStreak);
+                try
+                {
+                    int hid = _lastHitPrevCounterHero > 0 ? _lastHitPrevCounterHero : _lastGsiHeroId;
+                    string learnSummary = LastHitLearning.Summary(_lhLearning, hid);
+                    if (learnSummary.Length > 0) sb.AppendLine(learnSummary);
+                    string week = LastHitLearning.WeekTrendText(_lhLearning, DateTime.Now);
+                    if (week.Length > 0) sb.AppendLine(week);
+                }
+                catch { }
                 sb.AppendLine();
                 sb.AppendLine("Подсказка: упущенной считается зелёная звезда, исчезнувшая без роста LastHits/Denies");
                 sb.AppendLine("в течение ~1.8 с (перекрытие полоски или уход камеры могут дать редкие ложные срабатывания).");
@@ -126,6 +136,8 @@ namespace DotaAssistant
                 else
                 {
                     string report = SaveLastHitTrainingReport();
+                    // История тренировок для прогресса за неделю (один раз на сессию).
+                    try { LogTrainingSessionOnce(); } catch { }
                     ClearTrainingPendingOnly();
                     if (report.Length > 0)
                     {
@@ -265,6 +277,7 @@ namespace DotaAssistant
                                 (_trainingLastClock >= 0 && st.ClockTime < _trainingLastClock - 120);
                 if (newMatch)
                 {
+                    try { LogTrainingSessionOnce(); } catch { }
                     _trainingMatchKey = mid;
                     ResetLastHitTrainingStats();
                 }
@@ -280,8 +293,15 @@ namespace DotaAssistant
                     _trainingForm.RowClicked += delegate(string key) { OnTrainingRowClicked(key); };
                 }
                 _trainingForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);
+                string learnHint = "";
+                try
+                {
+                    if (_settings.LastHitLearningEnabled && _lhLearning != null)
+                        learnHint = LastHitLearning.ShortHint(_lhLearning, _lastGsiHeroId > 0 ? _lastGsiHeroId : _lastHitPrevCounterHero, DateTime.Now);
+                }
+                catch { learnHint = ""; }
                 string hint = GsiCountersActive()
-                    ? "GSI-счётчики активны · клик по «Сбросить статистику»"
+                    ? ("GSI-счётчики активны" + (learnHint.Length > 0 ? " · " + learnHint : " · клик по «Сбросить статистику»"))
                     : "Жду счётчики GSI (LastHits/Denies)…";
                 _trainingForm.SetHeader("ТРЕНИРОВКА ЛАСТХИТА", hint, true);
                 bool wasVisible = _trainingForm.Visible;

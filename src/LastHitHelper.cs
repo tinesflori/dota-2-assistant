@@ -22,6 +22,8 @@ namespace DotaAssistant
             public double X, Y, Hp;
             public bool Green, Ally, ParticleConsumed;
             public int Missed;
+            /// <summary>Когда звезда загорелась зелёным (для обучения: задержка «окно открылось → крип умер»).</summary>
+            public DateTime GreenSince = DateTime.MinValue;
         }
 
         private class LastHitPendingKill
@@ -62,6 +64,7 @@ namespace DotaAssistant
 
         private void InitLastHitHelper()
         {
+            try { _lhLearning = LastHitLearning.Load(); } catch { _lhLearning = new LastHitLearningData(); }
             try
             {
                 _lastHitTimer = new System.Windows.Forms.Timer();
@@ -82,6 +85,7 @@ namespace DotaAssistant
             try { if (_lastHitCapture != null) { _lastHitCapture.Dispose(); _lastHitCapture = null; } } catch { }
             _lastHitTracks.Clear();
             _lastHitPendingKills.Clear();
+            try { _lhLearnPending.Clear(); _lhLearnSuppressLh = 0; _lhLearnSuppressDeny = 0; } catch { }
         }
 
         private void UpdateLastHitTrayText()
@@ -239,6 +243,11 @@ namespace DotaAssistant
             int epoch = _lastHitEpoch;
             int clock = (st != null && st.ClockTime > 0) ? st.ClockTime : 0;
             int damage = _lastHitDamage;
+            // Обучение: если игрок стабильно добивает с задержкой, звезда загорается чуть раньше (по профилю реакции).
+            int heroId = st != null ? st.HeroId : 0;
+            double leadMs = CurrentLastHitLeadMs(heroId);
+            _lastHitLeadMs = leadMs;
+            double bonusHp = LastHitLearning.EffectiveBonusHp(damage, leadMs);
             Bitmap cap = _lastHitCapture;
             Rectangle capR = capRect;
             int fullH = scr.Height;
@@ -246,7 +255,7 @@ namespace DotaAssistant
             {
                 ThreadPool.QueueUserWorkItem(delegate
                 {
-                    LastHitWorker(epoch, cap, capR, fullH, clock, damage);
+                    LastHitWorker(epoch, cap, capR, fullH, clock, damage, bonusHp);
                 });
             }
             catch { _lastHitBusy = false; }
@@ -334,12 +343,14 @@ namespace DotaAssistant
             {
                 _lastHitPrevLastHits = st.LastHits;
                 try { OnLastHitTrainingSuccess(false, dlh); } catch { }
+                try { OnLastHitLearningSuccess(false, dlh, st.HeroId); } catch { }
                 TriggerLastHitParticles(false, Math.Min(3, dlh));
             }
             if (dd > 0)
             {
                 _lastHitPrevDenies = st.Denies;
                 try { OnLastHitTrainingSuccess(true, dd); } catch { }
+                try { OnLastHitLearningSuccess(true, dd, st.HeroId); } catch { }
                 TriggerLastHitParticles(true, Math.Min(3, dd));
             }
             _lastHitCounterState = st;
@@ -401,7 +412,7 @@ namespace DotaAssistant
         }
 
         private void LastHitWorker(int epoch, Bitmap capBmp, Rectangle capRect,
-            int fullScreenHeight, int clockSeconds, int damage)
+            int fullScreenHeight, int clockSeconds, int damage, double bonusHp)
         {
             List<LastHitStarInfo> stars = null;
             int barCount = 0;
@@ -427,7 +438,7 @@ namespace DotaAssistant
                         s.IsAlly = b.IsAlly;
                         s.EstimatedHp = LastHitVision.EstimateHp(b, clockSeconds);
                         s.Fill = b.Fill;
-                        s.Green = LastHitVision.ShouldHit(b, damage, clockSeconds);
+                        s.Green = LastHitVision.ShouldHit(b, damage, clockSeconds, bonusHp);
                         stars.Add(s);
                     }
                 }
@@ -467,11 +478,13 @@ namespace DotaAssistant
             _lastHitTracks.Clear();
             _lastHitPendingKills.Clear();
             try { ClearTrainingPendingOnly(); } catch { }
+            try { _lhLearnPending.Clear(); _lhLearnSuppressLh = 0; _lhLearnSuppressDeny = 0; } catch { }
         }
 
         private void UpdateLastHitTracks(List<LastHitStarInfo> raw, DateTime now)
         {
             try { TrainingExpirePending(now); } catch { }
+            try { LearningExpirePending(now); } catch { }
             double scale = Screen.PrimaryScreen.Bounds.Height / 1080.0;
             double maxDist = 70.0 * scale;
             if (maxDist < 42.0) maxDist = 42.0;
@@ -505,6 +518,11 @@ namespace DotaAssistant
                         if (r.EstimatedHp <= limit && (!t.Ally || r.Fill <= 0.505)) ng = true;
                     }
                     t.Green = ng;
+                    if (t.Green)
+                    {
+                        if (t.GreenSince == DateTime.MinValue) t.GreenSince = now;
+                    }
+                    else t.GreenSince = DateTime.MinValue;
                     t.Hp = r.EstimatedHp;
                     t.Missed = 0;
                     keep.Add(t);
@@ -521,6 +539,7 @@ namespace DotaAssistant
                         if (t.Green)
                         {
                             try { OnLastHitTrainingStarVanished(t.Ally); } catch { }
+                            try { OnLastHitLearningStarVanished(t.Ally, t.GreenSince, now); } catch { }
                             if (!t.ParticleConsumed) AddPendingLastHitKill(t);
                         }
                     }
@@ -536,6 +555,7 @@ namespace DotaAssistant
                 t.Green = raw[i].Green;
                 t.Ally = raw[i].IsAlly;
                 t.Missed = 0;
+                if (t.Green) t.GreenSince = now;
                 keep.Add(t);
             }
             _lastHitTracks.Clear();

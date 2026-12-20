@@ -260,10 +260,20 @@ namespace DotaAssistant
         /// <summary>Стоит ли бить крипа прямо сейчас (зелёная звезда) или ждать (красная).</summary>
         public static bool ShouldHit(CreepBarInfo bar, int heroDamage, int clockSeconds)
         {
+            return ShouldHit(bar, heroDamage, clockSeconds, 0.0);
+        }
+
+        /// <summary>
+        /// То же, но с запасом HP сверх урона (bonusHp): обучение ластхита под реакцию игрока
+        /// открывает окно «бить» чуть раньше, пока HP крипа ещё на чуть-чуть выше урона героя.
+        /// </summary>
+        public static bool ShouldHit(CreepBarInfo bar, int heroDamage, int clockSeconds, double bonusHp)
+        {
             if (bar == null || heroDamage <= 0) return false;
             double maxHp = MaxHealth(bar, clockSeconds);
             double estimatedHp = bar.Fill * maxHp;
-            if (estimatedHp > heroDamage + 0.5) return false;
+            double limit = heroDamage + Math.Max(0.0, bonusHp) + 0.5;
+            if (estimatedHp > limit) return false;
             if (bar.IsAlly)
             {
                 // Союзного крипа можно заденить только когда у него меньше половины здоровья.
