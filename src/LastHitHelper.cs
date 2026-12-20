@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -51,9 +52,16 @@ namespace DotaAssistant
         private string _lastHitDamageSig = "";
         private DateTime _lastHitDamageAt = DateTime.MinValue;
         private DateTime _lastHitNextReadAt = DateTime.MinValue;
-        // Защита от ошибочных перечитываний урона: сомнительный скачок принимается только после двух совпадений подряд.
+        // Защита от ошибочных перечитываний урона: сомнительный скачок принимается только после серии
+        // из 4 последовательных чтений (без OCR-пропусков) за время не меньше 1 с — паузы и одиночные
+        // мисчтения не должны «подтверждать» неверный урон и уводить якорь OCR.
+        private const int OcrSuspiciousConfirmReads = 4;
+        private const double OcrSuspiciousMaxGapSec = 1.2;
+        private const double OcrSuspiciousMinSpanSec = 1.0;
         private int _lastHitPendingDamage = 0;
         private int _lastHitPendingDamageCount = 0;
+        private DateTime _lastHitPendingDamageAt = DateTime.MinValue;
+        private DateTime _lastHitPendingDamageFirstAt = DateTime.MinValue;
         private double _lastHitBonusHp = 0.0;
         private Bitmap _lastHitCapture = null;
         private Rectangle _lastHitCaptureRect = Rectangle.Empty;
@@ -287,12 +295,15 @@ namespace DotaAssistant
             int epoch = _lastHitEpoch;
             string sig = _lastHitCurrentSig;
             Rectangle rect = screenRect;
+            // Если экипировка/уровень/способности не менялись — передаём ожидаемый урон, чтобы OCR
+            // не уводил якорь на чужую группу цифр при резком скачке.
+            int expected = !sigChanged && _lastHitDamage > 0 ? _lastHitDamage : 0;
             try
             {
                 ThreadPool.QueueUserWorkItem(delegate
                 {
                     int d = 0;
-                    try { d = HeroDamageReader.CaptureAndRead(rect); } catch { d = 0; }
+                    try { d = HeroDamageReader.CaptureAndRead(rect, expected); } catch { d = 0; }
                     try
                     {
                         BeginInvoke((MethodInvoker)delegate
@@ -335,15 +346,27 @@ namespace DotaAssistant
                 bool suspicious = !sigChanged && IsSuspiciousDamageJump(_lastHitDamage, damage);
                 if (suspicious)
                 {
-                    if (_lastHitPendingDamage == damage) _lastHitPendingDamageCount++;
-                    else { _lastHitPendingDamage = damage; _lastHitPendingDamageCount = 1; }
-                    if (_lastHitPendingDamageCount < 2)
+                    bool same = _lastHitPendingDamage == damage && _lastHitPendingDamageCount > 0 &&
+                                (now - _lastHitPendingDamageAt).TotalSeconds <= OcrSuspiciousMaxGapSec;
+                    if (same) _lastHitPendingDamageCount++;
+                    else
                     {
-                        LhDiagOcr("урон " + damage + " отклонён как сомнительный скачок с " + _lastHitDamage + " (жду подтверждения)");
-                        _lastHitNextReadAt = now.AddMilliseconds(300);
+                        _lastHitPendingDamage = damage;
+                        _lastHitPendingDamageCount = 1;
+                        _lastHitPendingDamageFirstAt = now;
+                    }
+                    _lastHitPendingDamageAt = now;
+                    double span = (now - _lastHitPendingDamageFirstAt).TotalSeconds;
+                    if (_lastHitPendingDamageCount < OcrSuspiciousConfirmReads || span < OcrSuspiciousMinSpanSec)
+                    {
+                        LhDiagOcr("урон " + damage + " отклонён как сомнительный скачок с " + _lastHitDamage +
+                            " (подтверждений " + _lastHitPendingDamageCount + "/" + OcrSuspiciousConfirmReads +
+                            ", " + span.ToString("0.0", CultureInfo.InvariantCulture) + " с)");
+                        _lastHitNextReadAt = now.AddMilliseconds(220);
                         return;
                     }
-                    LhDiagOcr("урон " + damage + " подтверждён повторным чтением (было " + _lastHitDamage + ")");
+                    LhDiagOcr("урон " + damage + " подтверждён серией чтений (" + _lastHitPendingDamageCount +
+                        " за " + span.ToString("0.0", CultureInfo.InvariantCulture) + " с; было " + _lastHitDamage + ")");
                 }
                 else
                 {
@@ -351,6 +374,8 @@ namespace DotaAssistant
                 }
                 _lastHitPendingDamage = 0;
                 _lastHitPendingDamageCount = 0;
+                _lastHitPendingDamageAt = DateTime.MinValue;
+                _lastHitPendingDamageFirstAt = DateTime.MinValue;
                 _lastHitDamage = damage;
                 _lastHitDamageAt = now;
                 _lastHitDamageSig = sig;
@@ -358,8 +383,12 @@ namespace DotaAssistant
             }
             else
             {
-                // OCR не прочитал число (пауза/занят движок/перекрыт HUD) — повторим чуть позже;
-                // без крипов в кадре повторяем редко, чтобы не крутить Tesseract вхолостую.
+                // OCR не прочитал число (пауза/занят движок/перекрыт HUD) — сбрасываем незавершённое
+                // подтверждение сомнительного скачка и повторим позже; без крипов в кадре — реже.
+                _lastHitPendingDamage = 0;
+                _lastHitPendingDamageCount = 0;
+                _lastHitPendingDamageAt = DateTime.MinValue;
+                _lastHitPendingDamageFirstAt = DateTime.MinValue;
                 LhDiagOcr("OCR не распознал урон (оставляю " + _lastHitDamage + ")");
                 int retryMs = _lastHitBarsWereVisible ? (_lastHitDamage > 0 ? 700 : 350) : 2500;
                 _lastHitNextReadAt = now.AddMilliseconds(retryMs);
@@ -580,16 +609,18 @@ namespace DotaAssistant
                 {
                     used[best] = true;
                     LastHitStarInfo r = raw[best];
-                    if (t.Missed > 0) { t.X = r.X; t.Y = r.Y; }
+                    if (t.Missed > 0) { t.X = r.X; t.Y = r.Y; t.TypeCandidate = -1; t.TypeCandidateCount = 0; }
                     else { t.X = t.X * 0.35 + r.X * 0.65; t.Y = t.Y * 0.35 + r.Y * 0.65; }
-                    // Тип крипа меняем только после двух кадров подряд: одиночное ложное распознавание
-                    // (эффект/тень под полоской) не должно перекидывать HP melee↔ranged и дёргать цвет звезды.
+                    // Тип крипа меняем только после серии одинаковых кадров (melee -> ranged/siege: 5 кадров,
+                    // обратно: 3). Одиночные/краткие ложные срабатывания (эффект/тень/соседний крип под
+                    // полоской) не должны перекидывать HP melee↔ranged и зажигать зелёную звезду раньше времени.
                     bool typeStable = true;
                     if (r.CreepType != t.CreepType)
                     {
                         if (t.TypeCandidate == r.CreepType) t.TypeCandidateCount++;
                         else { t.TypeCandidate = r.CreepType; t.TypeCandidateCount = 1; }
-                        if (t.TypeCandidateCount >= 2)
+                        int needFrames = r.CreepType == LastHitVision.CreepMelee ? 3 : 5;
+                        if (t.TypeCandidateCount >= needFrames)
                         {
                             LhDiagEvent("тип крипа " + CreepTypeLabel(t.CreepType) + " -> " + CreepTypeLabel(r.CreepType) + " @ (" + (int)Math.Round(t.X) + "," + (int)Math.Round(t.Y) + ")");
                             t.CreepType = r.CreepType;
@@ -622,6 +653,8 @@ namespace DotaAssistant
                 else
                 {
                     t.Missed++;
+                    t.TypeCandidate = -1;
+                    t.TypeCandidateCount = 0;
                     if (t.Missed <= 1)
                     {
                         keep.Add(t); // короткое перекрытие/пропуск кадра — звезда остаётся на месте
@@ -644,9 +677,22 @@ namespace DotaAssistant
                 t.X = raw[i].X;
                 t.Y = raw[i].Y;
                 t.Hp = raw[i].EstimatedHp;
-                t.Green = raw[i].Green;
                 t.Ally = raw[i].IsAlly;
-                t.CreepType = raw[i].CreepType;
+                // Новый трек стартует с самого «безопасного» типа melee (550 HP): если кадр ошибочно
+                // распознал ranged (300 HP), зелёная звезда не загорится, пока тип не подтвердится серией кадров.
+                t.CreepType = LastHitVision.CreepMelee;
+                if (raw[i].CreepType != LastHitVision.CreepMelee)
+                {
+                    t.TypeCandidate = raw[i].CreepType;
+                    t.TypeCandidateCount = 1;
+                    t.Green = false;
+                }
+                else
+                {
+                    t.TypeCandidate = -1;
+                    t.TypeCandidateCount = 0;
+                    t.Green = raw[i].Green;
+                }
                 t.Missed = 0;
                 if (t.Green) t.GreenSince = now;
                 keep.Add(t);

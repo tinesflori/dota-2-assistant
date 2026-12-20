@@ -170,7 +170,15 @@ namespace DotaAssistant
             catch { return 0; }
         }
 
-        private static int RecognizeBand(Bitmap band, double s)
+        /// <summary>Резкое изменение урона (в 1.28+ раза) — почти всегда OCR-ошибка, а не реальный урон.</summary>
+        public static bool IsSuspiciousChange(int oldDamage, int newDamage)
+        {
+            if (oldDamage <= 0 || newDamage <= 0) return false;
+            double ratio = newDamage / (double)oldDamage;
+            return ratio < 0.78 || ratio > 1.28;
+        }
+
+        private static int RecognizeBand(Bitmap band, double s, int expectedDamage)
         {
             if (band == null) return 0;
             try
@@ -211,10 +219,16 @@ namespace DotaAssistant
                         value = RecognizeCrop(crop);
                     if (value > 0)
                     {
-                        lock (_cacheLock)
+                        // Подозрительный скачок без смены экипировки/уровня не должен сдвигать якорь:
+                        // иначе одно ложное чтение «уводит» OCR на чужую группу цифр навсегда.
+                        bool suspicious = expectedDamage > 0 && IsSuspiciousChange(expectedDamage, value);
+                        if (!suspicious)
                         {
-                            _lastGoodBandOffset = g.CenterOffset;
-                            _lastGoodBandRight = g.X1 + 1;
+                            lock (_cacheLock)
+                            {
+                                _lastGoodBandOffset = g.CenterOffset;
+                                _lastGoodBandRight = g.X1 + 1;
+                            }
                         }
                         return value;
                     }
@@ -241,13 +255,16 @@ namespace DotaAssistant
             try
             {
                 using (Bitmap band = full.Clone(safe, PixelFormat.Format24bppRgb))
-                    return RecognizeBand(band, full.Height / 1080.0);
+                    return RecognizeBand(band, full.Height / 1080.0, 0);
             }
             catch { return 0; }
         }
 
-        /// <summary>Снять полосу HUD с экрана и распознать урон (вызывается из фонового потока).</summary>
-        public static int CaptureAndRead(Rectangle screen)
+        /// <summary>
+        /// Считать полосу HUD с экрана и распознать урон. expectedDamage &gt; 0 — ожидаемый текущий урон:
+        /// если OCR выдал резко другое число, якорь позиции не сдвигается (защита от «уезда» на чужую группу цифр).
+        /// </summary>
+        public static int CaptureAndRead(Rectangle screen, int expectedDamage = 0)
         {
             try
             {
@@ -258,7 +275,7 @@ namespace DotaAssistant
                 {
                     using (Graphics g = Graphics.FromImage(band))
                         g.CopyFromScreen(rc.Left, rc.Top, 0, 0, rc.Size, CopyPixelOperation.SourceCopy);
-                    return RecognizeBand(band, screen.Height / 1080.0);
+                    return RecognizeBand(band, screen.Height / 1080.0, expectedDamage);
                 }
             }
             catch { return 0; }

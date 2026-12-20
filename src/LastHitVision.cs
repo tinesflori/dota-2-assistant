@@ -243,7 +243,7 @@ namespace DotaAssistant
             }
             if (total < 100) return CreepMelee;
             double a = total;
-            if (purple >= a * 0.015) return CreepRanged;
+            if (purple >= a * 0.035) return CreepRanged;
             if (orange >= a * 0.20 && green >= a * 0.0026) return CreepSiege;
             return CreepMelee;
         }

@@ -57,11 +57,17 @@ namespace DotaAssistant
     /// </summary>
     public static class LastHitLearning
     {
+        public const int DataVersion = 2;
         public const int MinSamplesForLead = 5;
         /// <summary>Задержка, которая считается нормальной реакцией (мс): раньше неё сигнал не сдвигаем.</summary>
         public const double GoodLatencyMs = 180.0;
-        public const double MaxLeadMs = 450.0;
-        public const double MaxBonusFraction = 0.25;
+        /// <summary>Максимальный сдвиг сигнала (мс): даже при медленной реакции не раньше чем на 0.3 с.</summary>
+        public const double MaxLeadMs = 300.0;
+        /// <summary>Максимальный запас HP сверх урона (12%): защита от «зелёной звезды» слишком рано.</summary>
+        public const double MaxBonusFraction = 0.12;
+        /// <summary>Правдоподобный диапазон задержки реакции: всё вне него — пауза/ложная звезда/баг, а не реакция.</summary>
+        public const double MinValidLatencyMs = 80.0;
+        public const double MaxValidLatencyMs = 800.0;
         private const int MaxSessions = 200;
         private static readonly object _lock = new object();
         private static LastHitLearningData _cache = null;
@@ -90,6 +96,22 @@ namespace DotaAssistant
             if (data == null) data = new LastHitLearningData();
             if (data.Profiles == null) data.Profiles = new List<LastHitProfile>();
             if (data.Sessions == null) data.Sessions = new List<LastHitSession>();
+            if (data.Version < DataVersion)
+            {
+                // Миграция v1 -> v2: старые профили могли накопить «задержки» 1000+ мс (паузы/ложные
+                // зелёные звёзды) и сдвинуть сигнал на максимум. Сбрасываем только недостоверные замеры,
+                // сохраняя Hits/Misses и историю тренировок.
+                foreach (LastHitProfile p in data.Profiles)
+                {
+                    if (p == null) continue;
+                    if (p.LatencySamples > 0 && (p.AvgLatencyMs > MaxValidLatencyMs || p.SumLatencyMs <= 0))
+                    {
+                        p.LatencySamples = 0;
+                        p.SumLatencyMs = 0;
+                    }
+                }
+                data.Version = DataVersion;
+            }
             _cache = data;
             return data;
         }
@@ -98,6 +120,7 @@ namespace DotaAssistant
         {
             try
             {
+                data.Version = DataVersion;
                 Directory.CreateDirectory(AppPaths.LearningDir);
                 JavaScriptSerializer ser = new JavaScriptSerializer();
                 File.WriteAllText(FilePath, ser.Serialize(data), new UTF8Encoding(false));
@@ -147,19 +170,27 @@ namespace DotaAssistant
         /// <summary>Успешное добивание: задержка от открытия окна (зелёная звезда) до смерти крипа, мс. Пишет и личный профиль героя, и общий.</summary>
         public static void RecordSample(int heroId, double latencyMs)
         {
-            if (latencyMs < 0) latencyMs = 0;
-            if (latencyMs > 3000) latencyMs = 3000;
+            // В Hits попадает каждое подтверждённое добивание, но в профиль реакции — только правдоподобная
+            // задержка (80..800 мс). Паузы, ложные ранние звёзды и «звезда висела 3 секунды» не должны
+            // разгонять обучение: иначе оно сдвигает сигнал ещё раньше и зацикливает ошибку.
+            bool validLatency = !double.IsNaN(latencyMs) && !double.IsInfinity(latencyMs) &&
+                                latencyMs >= MinValidLatencyMs && latencyMs <= MaxValidLatencyMs;
             lock (_lock)
             {
                 LastHitLearningData data = LoadLocked();
                 string now = NowText();
                 LastHitProfile gp = GetProfileLocked(data, 0);
-                gp.Hits++; gp.LatencySamples++; gp.SumLatencyMs += latencyMs; gp.UpdatedAt = now;
+                gp.Hits++;
+                if (validLatency) { gp.LatencySamples++; gp.SumLatencyMs += latencyMs; }
+                gp.UpdatedAt = now;
                 if (heroId > 0)
                 {
                     LastHitProfile hp = GetProfileLocked(data, heroId);
-                    hp.Hits++; hp.LatencySamples++; hp.SumLatencyMs += latencyMs; hp.UpdatedAt = now;
+                    hp.Hits++;
+                    if (validLatency) { hp.LatencySamples++; hp.SumLatencyMs += latencyMs; }
+                    hp.UpdatedAt = now;
                 }
+                data.Version = DataVersion;
                 SaveLocked(data);
             }
         }
@@ -190,7 +221,8 @@ namespace DotaAssistant
         public static double ComputeLeadMs(double avgLatencyMs, int samples)
         {
             if (samples < MinSamplesForLead) return 0.0;
-            if (double.IsNaN(avgLatencyMs) || avgLatencyMs <= GoodLatencyMs) return 0.0;
+            if (double.IsNaN(avgLatencyMs) || double.IsInfinity(avgLatencyMs) || avgLatencyMs <= GoodLatencyMs) return 0.0;
+            if (avgLatencyMs > MaxValidLatencyMs) return 0.0; // недостоверные замеры (паузы/баги) не сдвигают сигнал
             double lead = (avgLatencyMs - GoodLatencyMs) * 0.8;
             if (lead > MaxLeadMs) lead = MaxLeadMs;
             lead = Math.Round(lead / 20.0, MidpointRounding.AwayFromZero) * 20.0;
@@ -210,18 +242,23 @@ namespace DotaAssistant
             int gs = gp != null ? gp.LatencySamples : 0;
             int hs = hp != null ? hp.LatencySamples : 0;
             if (gs < MinSamplesForLead) return 0.0; // общий профиль включает и пробы героя — он и есть общее число проб
+            // Если зелёная звезда чаще оказывается ложной (промахов намного больше добиваний),
+            // обучение не имеет права сдвигать сигнал ещё раньше — сначала чиним распознавание.
+            if (gp != null && gp.Misses > gp.Hits * 2 + 4) return 0.0;
             double gAvg = gs > 0 ? gp.AvgLatencyMs : 0.0;
+            if (gAvg <= 0 || gAvg > MaxValidLatencyMs) return 0.0;
             double hAvg = hs > 0 ? hp.AvgLatencyMs : 0.0;
+            if (hs > 0 && (hAvg <= 0 || hAvg > MaxValidLatencyMs)) hs = 0;
             double w = hs / (hs + 8.0);
             double avg = hs > 0 ? w * hAvg + (1.0 - w) * gAvg : gAvg;
             return ComputeLeadMs(avg, hs + gs);
         }
 
-        /// <summary>Доля урона, на которую расширяется окно добивания при сдвиге leadMs (не более 25%).</summary>
+        /// <summary>Доля урона, на которую расширяется окно добивания при сдвиге leadMs (не более 12%).</summary>
         public static double BonusFraction(double leadMs)
         {
             if (leadMs <= 0) return 0.0;
-            double f = leadMs / 1000.0 * 1.2;
+            double f = leadMs / 1000.0;
             if (f > MaxBonusFraction) f = MaxBonusFraction;
             return f;
         }

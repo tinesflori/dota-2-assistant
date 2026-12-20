@@ -13,7 +13,7 @@ namespace DotaAssistant
     /// <summary>Версия и ссылки программы (используются для проверки обновлений на GitHub).</summary>
     public static class AppInfo
     {
-        public const string Version = "1.31.0";
+        public const string Version = "1.31.1";
         public const string Repo = "tinesflori/dota-2-assistant";
         public const string GitHubUrl = "https://github.com/" + Repo;
         public const string ReleasesPageUrl = "https://github.com/" + Repo + "/releases/latest";
