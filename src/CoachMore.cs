@@ -14,32 +14,54 @@ namespace DotaAssistant
         // ============================ ВРАГИ ИЗ ДРАФТА, КОМПОНЕНТЫ ПРЕДМЕТОВ ============================
 
         /// <summary>
-        /// Вражеские герои из драфта (GSI). Dota 2 присылает блок draft обычно только во время драфта/стратегии,
-        /// поэтому последние полученные составы запоминаются на матч и используются, когда draft в GSI уже пропал.
+        /// Делит драфт (текущий GSI или сохранённый) на союзников и врагов.
+        /// Главный якорь — наш герой в одной из команд (защита от путаницы «свои = враги»),
+        /// запасной — team_name: radiant → team2, dire → team3. Драфт хранится в каноническом виде
+        /// (team2 = Radiant, team3 = Dire), поэтому смена стороны игрока не переворачивает команды.
         /// </summary>
-        private List<int> GetEnemyHeroIds(GsiState st)
+        private void ResolveDraftSides(GsiState st, out List<int> allies, out List<int> enemies)
         {
-            List<int> res = new List<int>();
-            if (st == null) return res;
+            allies = new List<int>();
+            enemies = new List<int>();
+            if (st == null) return;
             List<int> team2 = (st.DraftTeam2 != null && st.DraftTeam2.Count > 0) ? st.DraftTeam2 : _savedDraftTeam2;
             List<int> team3 = (st.DraftTeam3 != null && st.DraftTeam3.Count > 0) ? st.DraftTeam3 : _savedDraftTeam3;
-            bool? iAmRadiant = null;
-            if (st.TeamName == "radiant") iAmRadiant = true;
-            else if (st.TeamName == "dire") iAmRadiant = false;
-            else if (st.HeroId > 0)
+            if (team2 == null) team2 = new List<int>();
+            if (team3 == null) team3 = new List<int>();
+            int heroId = st.HeroId;
+            if (team2.Count == 0 && team3.Count == 0)
             {
-                if (team2 != null && team2.Contains(st.HeroId)) iAmRadiant = true;
-                else if (team3 != null && team3.Contains(st.HeroId)) iAmRadiant = false;
+                if (heroId > 0) allies.Add(heroId);
+                return;
             }
-            List<int> src = null;
-            if (iAmRadiant == true) src = team3;
-            else if (iAmRadiant == false) src = team2;
-            if (src != null)
+            List<int> own = null, opp = null;
+            if (heroId > 0)
             {
-                foreach (int id in src)
-                    if (id > 0 && id != st.HeroId && !res.Contains(id)) res.Add(id);
+                bool in2 = team2.Contains(heroId), in3 = team3.Contains(heroId);
+                if (in2 && !in3) { own = team2; opp = team3; }
+                else if (in3 && !in2) { own = team3; opp = team2; }
             }
-            return res;
+            if (own == null)
+            {
+                if (st.TeamName == "radiant") { own = team2; opp = team3; }
+                else if (st.TeamName == "dire") { own = team3; opp = team2; }
+            }
+            if (own == null)
+            {
+                if (heroId > 0) allies.Add(heroId);
+                return;
+            }
+            foreach (int id in own) if (id > 0 && id != heroId && !allies.Contains(id)) allies.Add(id);
+            foreach (int id in opp) if (id > 0 && id != heroId && !enemies.Contains(id)) enemies.Add(id);
+            if (heroId > 0 && !allies.Contains(heroId)) allies.Insert(0, heroId);
+        }
+
+        /// <summary>Вражеские герои из драфта (GSI/экран).</summary>
+        private List<int> GetEnemyHeroIds(GsiState st)
+        {
+            List<int> allies, enemies;
+            ResolveDraftSides(st, out allies, out enemies);
+            return enemies;
         }
 
         private void UpdateEnemiesFromGsi(GsiState st)
@@ -50,14 +72,24 @@ namespace DotaAssistant
                 if (hasDraft)
                 {
                     string mid = st.MatchId ?? "";
-                    if (_savedDraftMatchId.Length > 0 && mid.Length > 0 && _savedDraftMatchId != mid)
+                    if (mid == "0") mid = "";
+                    string savedMid = _savedDraftMatchId ?? "";
+                    if (savedMid == "0") savedMid = "";
+                    // GSI-драфт другого (прошлого) матча — забываем старые команды перед записью новых.
+                    if (savedMid.Length > 0 && savedMid != mid)
                     {
                         _savedDraftTeam2.Clear();
                         _savedDraftTeam3.Clear();
+                        _savedDraftOwnHero = 0;
+                        _savedDraftMyTeam = "";
+                        _savedDraftMatchId = "";
                     }
                     if (mid.Length > 0) _savedDraftMatchId = mid;
                     if (st.DraftTeam2 != null && st.DraftTeam2.Count > 0) _savedDraftTeam2 = new List<int>(st.DraftTeam2);
                     if (st.DraftTeam3 != null && st.DraftTeam3.Count > 0) _savedDraftTeam3 = new List<int>(st.DraftTeam3);
+                    if (st.HeroId > 0) _savedDraftOwnHero = st.HeroId;
+                    if (st.TeamName == "radiant" || st.TeamName == "dire") _savedDraftMyTeam = st.TeamName;
+                    _savedDraftAtUtc = DateTime.UtcNow;
                 }
             }
             List<int> ids = GetEnemyHeroIds(st);

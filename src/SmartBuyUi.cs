@@ -15,26 +15,14 @@ namespace DotaAssistant
         private List<int> GetAllyHeroIds(GsiState st)
         {
             List<int> res = new List<int>();
-            if (st == null) return res;
-            List<int> team2 = (st.DraftTeam2 != null && st.DraftTeam2.Count > 0) ? st.DraftTeam2 : _savedDraftTeam2;
-            List<int> team3 = (st.DraftTeam3 != null && st.DraftTeam3.Count > 0) ? st.DraftTeam3 : _savedDraftTeam3;
-            bool? iAmRadiant = null;
-            if (st.TeamName == "radiant") iAmRadiant = true;
-            else if (st.TeamName == "dire") iAmRadiant = false;
-            else if (st.HeroId > 0)
+            if (st != null)
             {
-                if (team2 != null && team2.Contains(st.HeroId)) iAmRadiant = true;
-                else if (team3 != null && team3.Contains(st.HeroId)) iAmRadiant = false;
+                List<int> allies, enemies;
+                ResolveDraftSides(st, out allies, out enemies);
+                foreach (int id in allies) if (id > 0 && !res.Contains(id)) res.Add(id);
             }
-            List<int> src = null;
-            if (iAmRadiant == true) src = team2;
-            else if (iAmRadiant == false) src = team3;
-            if (src != null)
-            {
-                foreach (int id in src) if (id > 0 && !res.Contains(id)) res.Add(id);
-            }
-            int me = st.HeroId > 0 ? st.HeroId : _buildHeroId;
-            if (me > 0 && !res.Contains(me)) res.Add(me);
+            int me = st != null && st.HeroId > 0 ? st.HeroId : _buildHeroId;
+            if (me > 0 && !res.Contains(me)) res.Insert(0, me);
             return res;
         }
 

@@ -129,6 +129,9 @@ namespace DotaAssistant
         private List<int> _savedDraftTeam3 = new List<int>();
         private string _savedDraftMatchId = "";
         private DateTime _savedDraftAtUtc = DateTime.MinValue;
+        // К какому герою и стороне относится сохранённый драфт: защита от переноса чужого драфта в новый матч.
+        private int _savedDraftOwnHero = 0;
+        private string _savedDraftMyTeam = "";
         private List<string> _enemyPanelNames = new List<string>();
         private bool _enemyPanelInMatch = false;
         private Dictionary<int, double> _matchups = new Dictionary<int, double>();
@@ -1275,6 +1278,9 @@ namespace DotaAssistant
             _trayLastHitItem.Click += delegate { ToggleLastHitHelper(); };
             menu.Items.Add(_trayLastHitItem);
             menu.Items.Add("Партиклы ластхита: настроить…", null, delegate { ShowFromTray(); OnLastHitParticlesClick(); });
+            _trayLastHitDiagItem = new ToolStripMenuItem("Диагностика ластхита: сохранить отчёт");
+            _trayLastHitDiagItem.Click += delegate { OnLastHitDiagClick(); };
+            menu.Items.Add(_trayLastHitDiagItem);
             _trayTrainingItem = new ToolStripMenuItem("Тренировка ластхита: выкл");
             _trayTrainingItem.Click += delegate { ToggleLastHitTraining(); };
             menu.Items.Add(_trayTrainingItem);
@@ -2147,17 +2153,18 @@ namespace DotaAssistant
 
             if (heroChanged || newMatch)
             {
-                // Новый матч (другой matchid или старый драфт) — забываем старый пик; смена героя в том же матче его сохраняет.
+                // Новый матч: старый драфт забываем, но свежий драфт ЭТОГО матча (распознан на выборе героя,
+                // когда matchid ещё не пришёл) сохраняем — с проверкой героя, стороны и времени.
                 if (newMatch)
                 {
-                    bool staleDraft = _savedDraftAtUtc != DateTime.MinValue && (DateTime.UtcNow - _savedDraftAtUtc).TotalSeconds > 180;
-                    bool otherMatch = _savedDraftMatchId.Length > 0 && !string.IsNullOrEmpty(st.MatchId) && st.MatchId != "0" && st.MatchId != _savedDraftMatchId;
-                    if (staleDraft || otherMatch)
+                    bool adoptMatchId = false;
+                    if (SavedDraftBelongsToMatch(st, out adoptMatchId))
                     {
-                        _savedDraftTeam2.Clear();
-                        _savedDraftTeam3.Clear();
-                        _savedDraftMatchId = "";
-                        ResetScreenDraftState();
+                        if (adoptMatchId) _savedDraftMatchId = st.MatchId;
+                    }
+                    else
+                    {
+                        ClearSavedDraft();
                     }
                 }
                 if (st.HeroId > 0) _lastGsiHeroId = st.HeroId;
@@ -2174,10 +2181,7 @@ namespace DotaAssistant
             {
                 if (clockRestart)
                 {
-                    _savedDraftTeam2.Clear();
-                    _savedDraftTeam3.Clear();
-                    _savedDraftMatchId = "";
-                    ResetScreenDraftState();
+                    ClearSavedDraft();
                 }
                 _sessionKey = sess;
                 ResetItemTracking();
@@ -2206,6 +2210,42 @@ namespace DotaAssistant
             _itemTimes.Clear();
             _knownItems.Clear();
             _baselinePending = true;
+        }
+
+        /// <summary>Полностью забыть сохранённый драфт (конец матча, смена стороны/героя, рестарт таймера).</summary>
+        private void ClearSavedDraft()
+        {
+            if (_savedDraftTeam2 != null) _savedDraftTeam2.Clear();
+            if (_savedDraftTeam3 != null) _savedDraftTeam3.Clear();
+            _savedDraftMatchId = "";
+            _savedDraftOwnHero = 0;
+            _savedDraftMyTeam = "";
+            _savedDraftAtUtc = DateTime.MinValue;
+            try { ResetScreenDraftState(); } catch { }
+        }
+
+        /// <summary>
+        /// Относится ли сохранённый драфт к новому матчу st. Свежий драфт, распознанный до прихода matchid
+        /// (matchId пустой/"0"), принимается только если он моложе 5 минут, совпадает наш герой и наша сторона.
+        /// </summary>
+        private bool SavedDraftBelongsToMatch(GsiState st, out bool adoptMatchId)
+        {
+            adoptMatchId = false;
+            if (st == null) return false;
+            bool hasTeams = (_savedDraftTeam2 != null && _savedDraftTeam2.Count > 0) || (_savedDraftTeam3 != null && _savedDraftTeam3.Count > 0);
+            if (!hasTeams) return false;
+            string mid = st.MatchId ?? ""; if (mid == "0") mid = "";
+            string savedMid = _savedDraftMatchId ?? ""; if (savedMid == "0") savedMid = "";
+            if (_savedDraftOwnHero > 0 && st.HeroId > 0 && _savedDraftOwnHero != st.HeroId) return false;
+            if (_savedDraftMyTeam.Length > 0 && !string.IsNullOrEmpty(st.TeamName) && !string.Equals(_savedDraftMyTeam, st.TeamName, StringComparison.OrdinalIgnoreCase)) return false;
+            if (savedMid.Length > 0)
+            {
+                return savedMid == mid; // драфт с известным matchid — только для этого же матча
+            }
+            double age = _savedDraftAtUtc != DateTime.MinValue ? (DateTime.UtcNow - _savedDraftAtUtc).TotalSeconds : double.MaxValue;
+            if (age < 0 || age > 300) return false; // драфт без matchid старше 5 минут — это прошлый матч
+            adoptMatchId = mid.Length > 0;
+            return true;
         }
 
         private void TrackItems(GsiState st)

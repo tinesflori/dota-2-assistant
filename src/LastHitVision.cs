@@ -28,6 +28,7 @@ namespace DotaAssistant
         public bool IsAlly;
         public double EstimatedHp;
         public double Fill;
+        public int CreepType;    // LastHitVision.CreepMelee / CreepRanged / CreepSiege
     }
 
     /// <summary>

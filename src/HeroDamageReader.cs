@@ -17,6 +17,7 @@ namespace DotaAssistant
     public static class HeroDamageReader
     {
         private static double _lastGoodBandOffset = double.NaN;
+        private static double _lastGoodBandRight = double.NaN;
         private static readonly object _cacheLock = new object();
 
         private class DamageGroup
@@ -108,8 +109,8 @@ namespace DotaAssistant
             int maxW = Math.Max(minW + 4, (int)Math.Round(85 * s));
             int minH = Math.Max(4, (int)Math.Round(6 * s));
             int maxH = Math.Max(minH + 2, (int)Math.Round(16 * s));
-            double lastOff;
-            lock (_cacheLock) lastOff = _lastGoodBandOffset;
+            double lastOff, lastRight;
+            lock (_cacheLock) { lastOff = _lastGoodBandOffset; lastRight = _lastGoodBandRight; }
             List<DamageGroup> groups = new List<DamageGroup>();
             for (int i = 0; i < merged.Count; i++)
             {
@@ -134,7 +135,11 @@ namespace DotaAssistant
                 g.X0 = x0; g.X1 = x1; g.Top = top; g.Bottom = bottom; g.Bright = bright;
                 g.CenterOffset = (x0 + x1) / 2.0 - W / 2.0;
                 g.Score = -Math.Abs(w - 42 * s) * 0.6 - Math.Abs(h - 10 * s) * 3.0;
-                if (!double.IsNaN(lastOff) && Math.Abs(g.CenterOffset - lastOff) <= 20 * s) g.Score += 1000;
+                // Число урона прижато к иконке меча справа: при смене разряда/бонуса («54» → «208+32»)
+                // его центр смещается, а правый край остаётся на месте — поэтому основной якорь правый край.
+                bool nearLastOffset = !double.IsNaN(lastOff) && Math.Abs(g.CenterOffset - lastOff) <= 6 * s;
+                bool nearLastRight = !double.IsNaN(lastRight) && Math.Abs((x1 + 1) - lastRight) <= 10 * s;
+                if (nearLastOffset || nearLastRight) g.Score += 1000;
                 groups.Add(g);
             }
             groups.Sort(delegate(DamageGroup a, DamageGroup b) { return b.Score.CompareTo(a.Score); });
@@ -171,13 +176,31 @@ namespace DotaAssistant
             try
             {
                 List<DamageGroup> groups = FindGroups(band, s);
+                double lastOff, lastRight;
+                lock (_cacheLock) { lastOff = _lastGoodBandOffset; lastRight = _lastGoodBandRight; }
+                List<DamageGroup> candidates = groups;
+                if (groups.Count > 0 && (!double.IsNaN(lastOff) || !double.IsNaN(lastRight)))
+                {
+                    // Позиция числа урона уже известна: читаем только группы рядом с ней (по правому краю — он
+                    // не смещается при смене ширины числа, — или по центру). Так цифры кулдаунов/зарядов на
+                    // соседних иконках способностей не подменяют урон, если основное число в кадре мигнуло.
+                    // Если рядом ничего нет (сменилась раскладка HUD) — ищем по всей полосе, как раньше.
+                    List<DamageGroup> near = new List<DamageGroup>();
+                    foreach (DamageGroup g in groups)
+                    {
+                        bool byCenter = !double.IsNaN(lastOff) && Math.Abs(g.CenterOffset - lastOff) <= 6 * s;
+                        bool byRight = !double.IsNaN(lastRight) && Math.Abs((g.X1 + 1) - lastRight) <= 10 * s;
+                        if (byCenter || byRight) near.Add(g);
+                    }
+                    if (near.Count > 0) candidates = near;
+                }
                 int padL = Math.Max(2, (int)Math.Round(4 * s));
                 int padR = Math.Max(1, (int)Math.Round(1 * s));
                 int padT = Math.Max(2, (int)Math.Round(4 * s));
                 int padB = Math.Max(2, (int)Math.Round(4 * s));
-                for (int i = 0; i < groups.Count; i++)
+                for (int i = 0; i < candidates.Count; i++)
                 {
-                    DamageGroup g = groups[i];
+                    DamageGroup g = candidates[i];
                     int x0 = Math.Max(0, g.X0 - padL);
                     int y0 = Math.Max(0, g.Top - padT);
                     int x1 = Math.Min(band.Width - 1, g.X1 + padR);
@@ -188,13 +211,23 @@ namespace DotaAssistant
                         value = RecognizeCrop(crop);
                     if (value > 0)
                     {
-                        lock (_cacheLock) _lastGoodBandOffset = g.CenterOffset;
+                        lock (_cacheLock)
+                        {
+                            _lastGoodBandOffset = g.CenterOffset;
+                            _lastGoodBandRight = g.X1 + 1;
+                        }
                         return value;
                     }
                 }
             }
             catch { }
             return 0;
+        }
+
+        /// <summary>Сбросить запомненную позицию числа урона (смена раскладки HUD / тесты).</summary>
+        public static void ResetLayoutAnchor()
+        {
+            lock (_cacheLock) { _lastGoodBandOffset = double.NaN; _lastGoodBandRight = double.NaN; }
         }
 
         /// <summary>Считать урон с готового полноэкранного скриншота (для тестов/офлайн-проверки).</summary>

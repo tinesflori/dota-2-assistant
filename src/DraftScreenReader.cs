@@ -108,16 +108,18 @@ namespace DotaAssistant
             return res;
         }
 
-        /// <summary>Результат одного кадра: голосование, определение своей стороны (team_name / свой герой), сохранение врагов.</summary>
+        /// <summary>Результат одного кадра: голосование, определение своей стороны (свой герой / team_name), сохранение врагов.</summary>
         private void OnDraftFrameRead(DraftVisionFrame frame, string teamName, int ownHero, string matchId)
         {
             _draftScanBusy = false;
             if (frame == null) return;
             DraftVisionFrame settled = _draftVisionTracker.Vote(frame);
 
-            bool? teamSideLeft = null;
-            if (string.Equals(teamName, "radiant", StringComparison.OrdinalIgnoreCase)) teamSideLeft = true;
-            else if (string.Equals(teamName, "dire", StringComparison.OrdinalIgnoreCase)) teamSideLeft = false;
+            bool ownRadiantKnown = false, ownRadiant = false;
+            string tn = (teamName ?? "").Trim().ToLowerInvariant();
+            if (tn == "radiant") { ownRadiantKnown = true; ownRadiant = true; }
+            else if (tn == "dire") { ownRadiantKnown = true; ownRadiant = false; }
+
             bool? heroSideLeft = null;
             if (ownHero > 0)
             {
@@ -125,16 +127,11 @@ namespace DotaAssistant
                 if (!heroSideLeft.HasValue)
                     for (int i = 0; i < 5; i++) if (settled.Right[i] == ownHero) { heroSideLeft = false; break; }
             }
-            bool ownLeft;
-            if (teamSideLeft.HasValue && heroSideLeft.HasValue)
-            {
-                // два независимых якоря стороны противоречат друг другу — не рискуем
-                if (teamSideLeft.Value != heroSideLeft.Value) return;
-                ownLeft = teamSideLeft.Value;
-            }
-            else if (teamSideLeft.HasValue) ownLeft = teamSideLeft.Value;
-            else if (heroSideLeft.HasValue) ownLeft = heroSideLeft.Value;
-            else return;
+            if (!heroSideLeft.HasValue && !ownRadiantKnown) return;
+            // Главный якорь — где на экране стоит НАШ герой (работает при любой раскладке верхней панели:
+            // и «Radiant слева», и «своя команда слева»). Если свой герой ещё не распознан —
+            // запасной якорь: Radiant слева, Dire справа.
+            bool ownLeft = heroSideLeft.HasValue ? heroSideLeft.Value : ownRadiant;
 
             bool changed = false;
             for (int i = 0; i < 5; i++)
@@ -147,10 +144,33 @@ namespace DotaAssistant
             List<int> left = UniqueSlots(_screenLeftSlots);
             List<int> right = UniqueSlots(_screenRightSlots);
             if (left.Count == 0 || right.Count == 0) return;
+            List<int> ownTeam = ownLeft ? left : right;
+            List<int> oppTeam = ownLeft ? right : left;
 
-            _savedDraftTeam2 = left;
-            _savedDraftTeam3 = right;
+            // Храним в каноническом виде (team2 = Radiant, team3 = Dire), чтобы совпадало с GSI-драфтом
+            // и с team_name игрока: тогда смена стороны между матчами не переворачивает команды.
+            if (ownRadiantKnown)
+            {
+                _savedDraftTeam2 = new List<int>(ownRadiant ? ownTeam : oppTeam);
+                _savedDraftTeam3 = new List<int>(ownRadiant ? oppTeam : ownTeam);
+            }
+            else
+            {
+                // Сторона игрока ещё неизвестна: кладём лево/право как есть — ResolveDraftSides
+                // всё равно найдёт нашу команду по герою (ownHero есть в одной из половин).
+                _savedDraftTeam2 = new List<int>(left);
+                _savedDraftTeam3 = new List<int>(right);
+            }
+            _savedDraftOwnHero = ownHero;
+            _savedDraftMyTeam = ownRadiantKnown ? (ownRadiant ? "radiant" : "dire") : "";
             if (!string.IsNullOrEmpty(matchId) && matchId != "0") _savedDraftMatchId = matchId;
+            else if (_savedDraftMatchId.Length > 0 && _savedDraftMatchId != "0")
+            {
+                // Новый экранный драфт без matchid: если прошлый сохранённый драфт был с реальным matchid
+                // и уже устарел (прошлый матч), не позволяем ему «приклеиться» к новому драфту.
+                double savedAge = _savedDraftAtUtc != DateTime.MinValue ? (DateTime.UtcNow - _savedDraftAtUtc).TotalSeconds : double.MaxValue;
+                if (savedAge > 90) _savedDraftMatchId = "";
+            }
             _savedDraftAtUtc = DateTime.UtcNow;
             _enemyHeroIds = new List<int>(enemies);
             try { UpdateCounterItemsText(); } catch { }
