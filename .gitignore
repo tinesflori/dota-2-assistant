@@ -1,10 +1,13 @@
 # Build output
 /DotaAssistant.exe
 /DotaAssistant_Setup.exe
+/DotaAssistant.Tests.*
 *.exe
 *.pdb
 /bin/
 /obj/
+/tests/bin/
+/tests/obj/
 
 # Local test harness output (not part of the app)
 /Net8Tests.*

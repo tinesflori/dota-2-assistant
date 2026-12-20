@@ -265,7 +265,7 @@ namespace DotaAssistant
                 details.Add("поз. " + p.Position);
                 if (p.PubWinRate > 0) details.Add("винрейт " + p.PubWinRate.ToString("0", CultureInfo.InvariantCulture) + "%");
                 if (p.CounterWinRate > 0) details.Add("против врагов " + p.CounterWinRate.ToString("0", CultureInfo.InvariantCulture) + "%");
-                s += " (" + string.Join(" · ", details.ToArray()) + ")" + PlayerProfile.HeroDraftSuffix(p.HeroId);
+                s += " (" + string.Join(" · ", details.ToArray()) + ")" + PlayerProfile.HeroDraftSuffix(p.HeroId, p.Position);
                 parts.Add(s);
             }
             return "🎯 Взять в ответ: " + string.Join("; ", parts.ToArray()) + ".";
@@ -300,7 +300,8 @@ namespace DotaAssistant
                 }
                 if (cnt > 0) parts.Add("против врагов " + (sum / cnt).ToString("0", CultureInfo.InvariantCulture) + "%");
             }
-            string ownNote = PlayerProfile.HeroOwnNote(ownHeroId);
+            int ownPos = preferredPos >= 1 && preferredPos <= 5 ? preferredPos : typ;
+            string ownNote = PlayerProfile.HeroOwnNote(ownHeroId, ownPos);
             if (ownNote.Length > 0) parts.Add(ownNote);
             return "📊 Твой герой: " + name + " (" + string.Join(" · ", parts.ToArray()) + ").";
         }

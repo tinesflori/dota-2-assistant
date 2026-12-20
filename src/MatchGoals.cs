@@ -24,12 +24,23 @@ namespace DotaAssistant
         public string Line = "";
     }
 
+    public class GoalStreak
+    {
+        /// <summary>Ключ цели: Metric|max/min.</summary>
+        public string Key = "";
+        public string Metric = "";
+        public bool Minimize;
+        public int Streak;
+        public double LastTarget;
+    }
+
     public class MatchGoalsStore
     {
         public string MatchId = "";
         public string Hero = "";
         public string SavedAtUtc = "";
         public List<MatchGoal> Goals = new List<MatchGoal>();
+        public List<GoalStreak> Streaks = new List<GoalStreak>();
     }
 
     /// <summary>
@@ -376,12 +387,19 @@ namespace DotaAssistant
                 JavaScriptSerializer ser = new JavaScriptSerializer();
                 MatchGoalsStore s = ser.Deserialize<MatchGoalsStore>(File.ReadAllText(StorePath, Encoding.UTF8));
                 if (s == null || s.Goals == null) return null;
+                if (s.Streaks == null) s.Streaks = new List<GoalStreak>();
                 return s;
             }
             catch { return null; }
         }
 
         public static void SaveStore(string matchId, string hero, IList<MatchGoal> goals)
+        {
+            MatchGoalsStore old = LoadStore();
+            SaveStore(matchId, hero, goals, old != null ? old.Streaks : null);
+        }
+
+        public static void SaveStore(string matchId, string hero, IList<MatchGoal> goals, IList<GoalStreak> streaks)
         {
             try
             {
@@ -391,10 +409,159 @@ namespace DotaAssistant
                 s.Hero = hero ?? "";
                 s.SavedAtUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
                 if (goals != null) foreach (MatchGoal g in goals) if (g != null) s.Goals.Add(g);
+                if (streaks != null) foreach (GoalStreak st in streaks) if (st != null) s.Streaks.Add(st);
                 JavaScriptSerializer ser = new JavaScriptSerializer();
                 File.WriteAllText(StorePath, ser.Serialize(s), new UTF8Encoding(false));
             }
             catch { }
+        }
+
+        // ============================ АВТОЦЕЛИ: ПОВЫШЕНИЕ ПЛАНКИ ЗА СЕРИЮ ============================
+
+        public const int RaiseStreakGames = 2;
+
+        public static string GoalKey(MatchGoal g)
+        {
+            return g == null ? "" : ((g.Metric ?? "").ToLowerInvariant() + "|" + (g.Minimize ? "min" : "max"));
+        }
+
+        private static GoalStreak FindStreak(MatchGoalsStore store, string key)
+        {
+            if (store == null || store.Streaks == null) return null;
+            for (int i = 0; i < store.Streaks.Count; i++)
+                if (store.Streaks[i] != null && store.Streaks[i].Key == key) return store.Streaks[i];
+            return null;
+        }
+
+        private static string GamesWord(int n)
+        {
+            int m10 = n % 10, m100 = n % 100;
+            if (m10 == 1 && m100 != 11) return "игру";
+            if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "игры";
+            return "игр";
+        }
+
+        private static string TargetNumberText(string metric, double value)
+        {
+            switch ((metric ?? "").ToLowerInvariant())
+            {
+                case "lhmin":
+                case "deaths10": return value.ToString("0.0", CultureInfo.InvariantCulture);
+                case "kda": return value.ToString("0.00", CultureInfo.InvariantCulture);
+                default: return ((int)Math.Round(value)).ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        /// <summary>Один шаг повышения планки для типа цели.</summary>
+        public static double RaiseTarget(string metric, bool minimize, double target)
+        {
+            switch ((metric ?? "").ToLowerInvariant())
+            {
+                case "gpm": return Math.Min(650.0, Math.Round(target + 20.0, MidpointRounding.AwayFromZero));
+                case "lhmin": return Math.Min(7.5, Math.Round(target + 0.3, 1, MidpointRounding.AwayFromZero));
+                case "deaths10": return Math.Max(1.0, Math.Round(target - 0.1, 1, MidpointRounding.AwayFromZero));
+                case "xpm": return Math.Min(650.0, Math.Round(target + 20.0, MidpointRounding.AwayFromZero));
+                case "kda": return Math.Round(target + 0.25, 2, MidpointRounding.AwayFromZero);
+                default: return target;
+            }
+        }
+
+        private static double Stricter(string metric, bool minimize, double a, double b)
+        {
+            return minimize ? Math.Min(a, b) : Math.Max(a, b);
+        }
+
+        private static void ReplaceTargetInText(MatchGoal g, double oldTarget, double newTarget)
+        {
+            if (g == null) return;
+            string oldS = TargetNumberText(g.Metric, oldTarget);
+            string newS = TargetNumberText(g.Metric, newTarget);
+            if (!string.IsNullOrEmpty(g.Text))
+            {
+                int idx = g.Text.IndexOf(oldS, StringComparison.Ordinal);
+                if (idx >= 0)
+                {
+                    g.Text = g.Text.Substring(0, idx) + newS + g.Text.Substring(idx + oldS.Length);
+                    return;
+                }
+            }
+            g.Text = MetricLabel(g.Metric) + ": " + (g.Minimize ? "≤ " : "≥ ") + newS;
+        }
+
+        /// <summary>
+        /// Обновляет серии выполнения целей по результатам прошлой игры: выполнено — серия +1,
+        /// провалено или цель больше не ставится — серия сбрасывается.
+        /// </summary>
+        public static void UpdateStreaks(MatchGoalsStore store, IList<MatchGoalResult> results)
+        {
+            if (store == null) return;
+            if (store.Streaks == null) store.Streaks = new List<GoalStreak>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (results != null)
+            {
+                foreach (MatchGoalResult r in results)
+                {
+                    if (r == null || r.Goal == null) continue;
+                    string key = GoalKey(r.Goal);
+                    if (key.Length == 0) continue;
+                    seen.Add(key);
+                    GoalStreak st = FindStreak(store, key);
+                    if (st == null)
+                    {
+                        st = new GoalStreak();
+                        st.Key = key;
+                        st.Metric = (r.Goal.Metric ?? "").ToLowerInvariant();
+                        st.Minimize = r.Goal.Minimize;
+                        store.Streaks.Add(st);
+                    }
+                    if (r.Done)
+                    {
+                        st.Streak++;
+                        st.LastTarget = r.Goal.Target;
+                    }
+                    else
+                    {
+                        st.Streak = 0;
+                        st.LastTarget = r.Goal.Target;
+                    }
+                }
+            }
+            foreach (GoalStreak st in store.Streaks)
+                if (st != null && !seen.Contains(st.Key ?? "")) st.Streak = 0;
+        }
+
+        /// <summary>
+        /// Если цель выполнена 2+ игры подряд — поднимает планку следующей цели на шаг
+        /// (GPM/XPM +20, LH/мин +0.3, смертей/10 −0.1 до минимума 1.0, KDA +0.25).
+        /// Возвращает пояснения для отчёта в notes.
+        /// </summary>
+        public static void ApplyAutoRaise(IList<MatchGoal> goals, MatchGoalsStore store, out List<string> notes)
+        {
+            notes = new List<string>();
+            if (goals == null || store == null) return;
+            foreach (MatchGoal g in goals)
+            {
+                if (g == null) continue;
+                string key = GoalKey(g);
+                GoalStreak st = FindStreak(store, key);
+                if (st == null || st.Streak < RaiseStreakGames) continue;
+                double baseTarget = st.LastTarget > 0 ? st.LastTarget : g.Target;
+                double proposed = RaiseTarget(g.Metric, g.Minimize, baseTarget);
+                double newTarget = Stricter(g.Metric, g.Minimize, g.Target, proposed);
+                bool changed = g.Minimize ? newTarget < g.Target - 0.0001 : newTarget > g.Target + 0.0001;
+                if (!changed)
+                {
+                    st.LastTarget = g.Target;
+                    continue;
+                }
+                double oldTarget = g.Target;
+                g.Target = newTarget;
+                ReplaceTargetInText(g, oldTarget, newTarget);
+                st.LastTarget = newTarget;
+                notes.Add("🔥 Автоцель: «" + MetricLabel(g.Metric) + " " + (g.Minimize ? "≤ " : "≥ ") + TargetNumberText(g.Metric, oldTarget) +
+                          "» выполнена " + st.Streak + " " + GamesWord(st.Streak) + " подряд — поднимаю планку до " +
+                          (g.Minimize ? "≤ " : "≥ ") + TargetNumberText(g.Metric, newTarget) + ".");
+            }
         }
 
         /// <summary>Проверить цели прошлой игры на текущем матче (если это действительно следующий матч).</summary>

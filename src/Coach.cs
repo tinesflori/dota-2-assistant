@@ -320,7 +320,9 @@ namespace DotaAssistant
                         gm.LastHits = st.LastHits; gm.Denies = st.Denies;
                         gm.Gpm = st.Gpm; gm.Xpm = st.Xpm; gm.Duration = st.ClockTime;
                         gm.StartLocal = DateTime.Now.AddSeconds(-st.ClockTime);
-                        PlayerProfile.RecordMatch(gm);
+                        int gsiPos = PlayerProfilePosition(st.HeroId);
+                        gm.Position = gsiPos;
+                        PlayerProfile.RecordMatch(gm, gsiPos);
                     }
                 }
             }
@@ -393,12 +395,21 @@ namespace DotaAssistant
         {
             try { ApplyMatchesToUi(list, acc, m.MatchId); } catch { }
             string analysis = OpenDota.AnalyzeMatch(m, list);
-            // Цели прошлой игры: проверяем на этом матче и сохраняем новые цели на следующую игру.
+            // Цели прошлой игры: проверяем на этом матче, обновляем серии и сохраняем новые цели на следующую игру.
             List<MatchGoalResult> prevRes = new List<MatchGoalResult>();
-            try { prevRes = MatchGoals.EvaluatePrevious(MatchGoals.LoadStore(), m); } catch { }
+            MatchGoalsStore prevStore = null;
+            try
+            {
+                prevStore = MatchGoals.LoadStore();
+                prevRes = MatchGoals.EvaluatePrevious(prevStore, m);
+                if (prevStore != null && prevRes.Count > 0) MatchGoals.UpdateStreaks(prevStore, prevRes);
+            }
+            catch { }
             string prevLine = MatchGoals.PreviousResultsLine(prevRes);
             List<MatchGoal> newGoals = new List<MatchGoal>();
             try { newGoals = MatchGoals.BuildGoals(m, list); } catch { }
+            List<string> autoNotes = new List<string>();
+            try { MatchGoals.ApplyAutoRaise(newGoals, prevStore, out autoNotes); } catch { autoNotes = new List<string>(); }
             string fileName = Path.Combine(AppPaths.ReportsDir, "postmatch_" + m.MatchId.ToString(CultureInfo.InvariantCulture) + ".txt");
             StringBuilder report = new StringBuilder();
             report.AppendLine("Dota 2 Помощник — разбор матча");
@@ -410,7 +421,19 @@ namespace DotaAssistant
                 report.AppendLine("--- Цели с прошлой игры ---");
                 report.AppendLine(prevLine);
             }
-            try { MatchGoals.SaveStore(m.MatchId.ToString(CultureInfo.InvariantCulture), m.HeroName, newGoals); } catch { }
+            if (autoNotes.Count > 0)
+            {
+                report.AppendLine();
+                report.AppendLine("--- Автоцели: планка повышена ---");
+                foreach (string an in autoNotes) if (!string.IsNullOrEmpty(an)) report.AppendLine(an);
+                if (newGoals.Count > 0) report.AppendLine(MatchGoals.GoalsLine(newGoals));
+            }
+            try
+            {
+                IList<GoalStreak> streaks = prevStore != null ? prevStore.Streaks : null;
+                MatchGoals.SaveStore(m.MatchId.ToString(CultureInfo.InvariantCulture), m.HeroName, newGoals, streaks);
+            }
+            catch { }
             // Профиль игрока: обновляем локальную статистику и добавляем персональный блок в разбор.
             string profileBlock = "";
             try
@@ -418,8 +441,10 @@ namespace DotaAssistant
                 if (!_demo && _settings != null && _settings.PlayerProfileEnabled)
                 {
                     PlayerProfile.Enabled = true;
-                    PlayerProfile.RecordMatch(m);
-                    profileBlock = PlayerProfile.MatchProfileBlock(m);
+                    int profPos = PlayerProfilePosition(m.HeroId);
+                    m.Position = profPos;
+                    PlayerProfile.RecordMatch(m, profPos);
+                    profileBlock = PlayerProfile.MatchProfileBlock(m, profPos);
                 }
             }
             catch { }

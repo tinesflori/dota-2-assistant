@@ -519,7 +519,7 @@ namespace DotaAssistant
                 }
 
                 // персональный ориентир из профиля игрока (сравнение с твоим средним)
-                string personalLine = PlayerProfile.AdviceCompareLine(st.HeroId, st.Gpm, lhmin, st.Deaths / min * 10.0, min);
+                string personalLine = PlayerProfile.AdviceCompareLine(st.HeroId, st.Gpm, lhmin, st.Deaths / min * 10.0, min, PlayerProfilePosition(st.HeroId));
                 if (personalLine.Length > 0) tips.Add(personalLine);
 
                 // фарм

@@ -205,5 +205,11 @@ namespace DotaAssistant
         {
             LogError("Запуск в безопасном режиме после повторного сбоя: оверлей, OCR, помощник ластхита и сканирование экрана отключены (настройки на диске не изменены).");
         }
+
+        /// <summary>Сброс внутреннего флага обработки (только для автотеста реального перезапуска).</summary>
+        public static void ResetHandlingForTests()
+        {
+            Interlocked.Exchange(ref _handling, 0);
+        }
     }
 }

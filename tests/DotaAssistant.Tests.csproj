@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <StartupObject>TestDispatcher</StartupObject>
+    <AssemblyName>DotaAssistant.Tests</AssemblyName>
+    <NoWarn>$(NoWarn);CS0618;SYSLIB0014;SYSLIB0054;CS0168;CS0219;CS0414;CS0162;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DotaAssistant.csproj" />
+  </ItemGroup>
+</Project>

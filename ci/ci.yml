@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: Build + 30 test sets (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build DotaAssistant.exe (self-contained single-file)
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File build.ps1
+
+      - name: Fetch OCR engine (Tesseract) for OCR tests
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File fetch_tools.ps1
+
+      - name: Run all 30 test sets
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1 -Dotnet dotnet

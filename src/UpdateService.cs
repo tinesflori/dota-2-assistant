@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 
@@ -13,7 +15,7 @@ namespace DotaAssistant
     /// <summary>Версия и ссылки программы (используются для проверки обновлений на GitHub).</summary>
     public static class AppInfo
     {
-        public const string Version = "1.31.1";
+        public const string Version = "1.32.0";
         public const string Repo = "tinesflori/dota-2-assistant";
         public const string GitHubUrl = "https://github.com/" + Repo;
         public const string ReleasesPageUrl = "https://github.com/" + Repo + "/releases/latest";
@@ -39,6 +41,8 @@ namespace DotaAssistant
         public UpdateAsset SetupAsset { get; set; }
         /// <summary>Лёгкое обновление: один exe (~64 МБ) вместо полного установщика (~191 МБ).</summary>
         public UpdateAsset ExeAsset { get; set; }
+        /// <summary>Файл контрольных сумм SHA-256 (SHA256SUMS.txt) для проверки скачанного обновления.</summary>
+        public UpdateAsset ChecksumsAsset { get; set; }
 
         public ReleaseInfo()
         {
@@ -76,6 +80,7 @@ namespace DotaAssistant
         public const string LatestApiUrl = "https://api.github.com/repos/" + AppInfo.Repo + "/releases/latest";
         public const string SetupAssetName = "DotaAssistant_Setup.exe";
         public const string ExeAssetName = "DotaAssistant.exe";
+        public const string ChecksumsAssetName = "SHA256SUMS.txt";
         public const string DefaultDownloadUrl = "https://github.com/" + AppInfo.Repo + "/releases/latest/download/" + SetupAssetName;
         public const string DefaultExeDownloadUrl = "https://github.com/" + AppInfo.Repo + "/releases/latest/download/" + ExeAssetName;
         public const string ApplyUpdateArg = "--apply-update";
@@ -158,6 +163,7 @@ namespace DotaAssistant
                     r.Assets.Add(ua);
                     if (string.Equals(ua.Name, SetupAssetName, StringComparison.OrdinalIgnoreCase) && ua.Url.Length > 0) r.SetupAsset = ua;
                     if (string.Equals(ua.Name, ExeAssetName, StringComparison.OrdinalIgnoreCase) && ua.Url.Length > 0) r.ExeAsset = ua;
+                    if (string.Equals(ua.Name, ChecksumsAssetName, StringComparison.OrdinalIgnoreCase) && ua.Url.Length > 0) r.ChecksumsAsset = ua;
                 }
             }
             return r;
@@ -260,17 +266,22 @@ namespace DotaAssistant
         {
             UpdateAsset asset = latest != null ? latest.SetupAsset : null;
             string tag = latest != null ? (latest.Tag ?? "") : "";
-            return DownloadAssetFile(SetupAssetName, DefaultDownloadUrl, asset, tag, progress, isCancelled, out error);
+            Dictionary<string, string> checksums = null;
+            if (isCancelled == null || !isCancelled()) checksums = FetchReleaseChecksums(latest);
+            return DownloadAssetFile(SetupAssetName, DefaultDownloadUrl, asset, tag, progress, isCancelled, checksums, out error);
         }
 
         /// <summary>
         /// Скачивает лёгкий файл обновления DotaAssistant.exe (~64 МБ) — без полного установщика.
+        /// Если у релиза есть SHA256SUMS.txt — проверяет контрольную сумму скачанного файла.
         /// </summary>
         public static string DownloadExeFile(ReleaseInfo latest, Action<long, long> progress, Func<bool> isCancelled, out string error)
         {
             UpdateAsset asset = latest != null ? latest.ExeAsset : null;
             string tag = latest != null ? (latest.Tag ?? "") : "";
-            return DownloadAssetFile(ExeAssetName, DefaultExeDownloadUrl, asset, tag, progress, isCancelled, out error);
+            Dictionary<string, string> checksums = null;
+            if (isCancelled == null || !isCancelled()) checksums = FetchReleaseChecksums(latest);
+            return DownloadAssetFile(ExeAssetName, DefaultExeDownloadUrl, asset, tag, progress, isCancelled, checksums, out error);
         }
 
         /// <summary>Можно ли обновляться лёгким путём (в релизе есть ассет DotaAssistant.exe).</summary>
@@ -279,8 +290,100 @@ namespace DotaAssistant
             return latest != null && latest.ExeAsset != null && !string.IsNullOrEmpty(latest.ExeAsset.Url);
         }
 
+        /// <summary>Разбирает SHA256SUMS.txt: строки «&lt;64 hex&gt;  &lt;имя файла&gt;»; # и пустые строки игнорируются.</summary>
+        public static Dictionary<string, string> ParseChecksums(string text)
+        {
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(text)) return map;
+            foreach (string raw in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+            {
+                string line = (raw ?? "").Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                int sp = line.IndexOfAny(new char[] { ' ', '\t' });
+                if (sp <= 0) continue;
+                string hex = line.Substring(0, sp).Trim().ToLowerInvariant();
+                string name = line.Substring(sp + 1).Trim();
+                if (name.StartsWith("*")) name = name.Substring(1);
+                int slash = name.LastIndexOfAny(new char[] { '/', '\\' });
+                if (slash >= 0) name = name.Substring(slash + 1);
+                if (hex.Length != 64 || name.Length == 0) continue;
+                bool okHex = true;
+                foreach (char ch in hex) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) { okHex = false; break; }
+                if (!okHex) continue;
+                map[name] = hex;
+            }
+            return map;
+        }
+
+        public static string ComputeSha256Hex(string path)
+        {
+            try
+            {
+                using (SHA256 sha = SHA256.Create())
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    byte[] hash = sha.ComputeHash(fs);
+                    StringBuilder sb = new StringBuilder(hash.Length * 2);
+                    foreach (byte b in hash) sb.Append(b.ToString("x2", CultureInfo.InvariantCulture));
+                    return sb.ToString();
+                }
+            }
+            catch { return ""; }
+        }
+
+        public static bool VerifyFileSha256(string path, string expectedHex)
+        {
+            string exp = (expectedHex ?? "").Trim().ToLowerInvariant();
+            if (exp.Length != 64 || string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+            string actual = ComputeSha256Hex(path);
+            return actual.Length == 64 && string.Equals(actual, exp, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Загружает SHA256SUMS.txt последнего релиза (если он есть). При ошибке возвращает null — обновление продолжится без проверки.</summary>
+        public static Dictionary<string, string> FetchReleaseChecksums(ReleaseInfo latest)
+        {
+            if (latest == null) return null;
+            try
+            {
+                string url = latest.ChecksumsAsset != null && !string.IsNullOrEmpty(latest.ChecksumsAsset.Url) ? latest.ChecksumsAsset.Url : "";
+                if (url.Length == 0 && !string.IsNullOrEmpty(latest.Tag))
+                    url = "https://github.com/" + AppInfo.Repo + "/releases/download/" + latest.Tag + "/" + ChecksumsAssetName;
+                if (url.Length == 0) return null;
+                try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11; } catch { }
+                using (WebClientEx wc = new WebClientEx())
+                {
+                    wc.TimeoutMs = 8000;
+                    wc.Encoding = Encoding.UTF8;
+                    wc.Headers[HttpRequestHeader.UserAgent] = "DotaAssistant/" + AppInfo.Version;
+                    string text = wc.DownloadString(url);
+                    Dictionary<string, string> map = ParseChecksums(text);
+                    return map.Count > 0 ? map : null;
+                }
+            }
+            catch { return null; }
+        }
+
+        private static string ShortHash(string hex)
+        {
+            if (string.IsNullOrEmpty(hex)) return "?";
+            return hex.Length > 12 ? hex.Substring(0, 12) + "…" : hex;
+        }
+
+        /// <summary>Проверяет скачанный файл по карте SHA256SUMS (если для него есть запись).</summary>
+        public static bool VerifyDownloadedChecksum(string path, string assetName, Dictionary<string, string> checksums, out string error)
+        {
+            error = "";
+            if (checksums == null || checksums.Count == 0) return true;
+            string expected;
+            if (!checksums.TryGetValue(assetName ?? "", out expected) || string.IsNullOrEmpty(expected)) return true;
+            string actual = ComputeSha256Hex(path);
+            if (string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase)) return true;
+            error = "Контрольная сумма " + assetName + " не совпадает (ожидалось " + ShortHash(expected) + ", получено " + ShortHash(actual) + "). Файл удалён — попробуй скачать ещё раз.";
+            return false;
+        }
+
         private static string DownloadAssetFile(string assetName, string defaultUrl, UpdateAsset asset, string tag,
-            Action<long, long> progress, Func<bool> isCancelled, out string error)
+            Action<long, long> progress, Func<bool> isCancelled, Dictionary<string, string> checksums, out string error)
         {
             error = "";
             string dir = Path.Combine(Path.GetTempPath(), "DotaAssistant_update");
@@ -302,11 +405,20 @@ namespace DotaAssistant
                     bool sameTag = tag.Length == 0 || cachedTag == tag;
                     if (fl >= 5 * 1024 * 1024 && (expected <= 0 || fl == expected) && sameTag)
                     {
-                        if (progress != null) { try { progress(fl, expected > 0 ? expected : fl); } catch { } }
-                        return finalPath;
+                        string csErr;
+                        if (VerifyDownloadedChecksum(finalPath, assetName, checksums, out csErr))
+                        {
+                            if (progress != null) { try { progress(fl, expected > 0 ? expected : fl); } catch { } }
+                            return finalPath;
+                        }
+                        try { File.Delete(finalPath); } catch { }
+                        try { if (File.Exists(tagPath)) File.Delete(tagPath); } catch { }
                     }
-                    try { File.Delete(finalPath); } catch { }
-                    try { if (File.Exists(tagPath)) File.Delete(tagPath); } catch { }
+                    else
+                    {
+                        try { File.Delete(finalPath); } catch { }
+                        try { if (File.Exists(tagPath)) File.Delete(tagPath); } catch { }
+                    }
                 }
                 else
                 {
@@ -402,6 +514,14 @@ namespace DotaAssistant
                 }
                 try { if (File.Exists(partTagPath)) File.Delete(partTagPath); } catch { }
                 try { if (tag.Length > 0) File.WriteAllText(tagPath, tag, System.Text.Encoding.UTF8); } catch { }
+                string csError;
+                if (!VerifyDownloadedChecksum(finalPath, assetName, checksums, out csError))
+                {
+                    try { File.Delete(finalPath); } catch { }
+                    try { if (File.Exists(tagPath)) File.Delete(tagPath); } catch { }
+                    error = csError;
+                    return null;
+                }
                 long finalLen = new FileInfo(finalPath).Length;
                 if (progress != null) { try { progress(finalLen, expected > 0 ? expected : finalLen); } catch { } }
                 return finalPath;
@@ -435,6 +555,15 @@ namespace DotaAssistant
                 error = ex.Message;
                 return false;
             }
+        }
+
+        /// <summary>Можно ли установить обновление автоматически (настройка вкл, не демо, Dota 2 не запущена, этот тег ещё не пробовали).</summary>
+        public static bool ShouldAutoApply(bool settingEnabled, bool demo, bool updateAvailable, string tag, bool dotaRunning, string lastAutoTag)
+        {
+            if (!settingEnabled || demo || !updateAvailable) return false;
+            if (string.IsNullOrEmpty(tag)) return false;
+            if (dotaRunning) return false; // не перезапускаем помощник прямо во время игры
+            return !string.Equals(tag, lastAutoTag ?? "", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Аргументы для лёгкого самообновления: --apply-update &lt;pid&gt; "&lt;target exe&gt;".</summary>

@@ -28,6 +28,8 @@ namespace DotaAssistant
         public DateTime StartLocal;
         public int GameMode;
         public string GameModeName;
+        /// <summary>Позиция (1–5), если известна на момент разбора/записи в профиль (0 — неизвестна).</summary>
+        public int Position;
 
         public double Minutes { get { return Math.Max(1.0, Duration / 60.0); } }
         public double Kda { get { return (Kills + Assists) / (double)Math.Max(1, Deaths); } }
@@ -148,8 +150,13 @@ namespace DotaAssistant
             return 0;
         }
 
+        /// <summary>Подмена HTTP для автотестов/CI: если задана, HttpGet возвращает результат делегата без сети.</summary>
+        public static Func<string, string> HttpGetOverride = null;
+
         private static string HttpGet(string url)
         {
+            Func<string, string> ov = HttpGetOverride;
+            if (ov != null) return ov(url) ?? "";
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11; } catch { }
             using (WebClientEx wc = new WebClientEx())
             {
@@ -488,13 +495,13 @@ namespace DotaAssistant
                     sb.AppendLine();
                 }
             }
-            List<MatchGoal> goals = MatchGoals.BuildGoals(m, history);
-            if (goals.Count > 0)
-            {
-                sb.AppendLine("--- Цели на следующую игру ---");
-                sb.AppendLine(MatchGoals.GoalsLine(goals));
-                sb.AppendLine();
-            }
+                List<MatchGoal> goals = MatchGoals.BuildGoals(m, history);
+                if (goals.Count > 0)
+                {
+                    sb.AppendLine("--- Цели на следующую игру ---");
+                    sb.AppendLine(MatchGoals.GoalsLine(goals));
+                    sb.AppendLine();
+                }
 
             if (issues.Count > 0)
                 sb.AppendLine("Главный приоритет: " + issues[0].Text);

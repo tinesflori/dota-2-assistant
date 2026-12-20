@@ -1325,6 +1325,9 @@ namespace DotaAssistant
             _trayMinimapItem.Click += delegate { ToggleMinimapOverlay(); };
             menu.Items.Add(_trayMinimapItem);
             menu.Items.Add("↻ Проверить обновления", null, delegate { ShowFromTray(); OnUpdateClick(); });
+            _trayAutoUpdateItem = new ToolStripMenuItem("Автообновление: выкл");
+            _trayAutoUpdateItem.Click += delegate { ToggleAutoUpdate(); };
+            menu.Items.Add(_trayAutoUpdateItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход", null, delegate { Close(); });
             _tray.ContextMenuStrip = menu;
@@ -1340,6 +1343,7 @@ namespace DotaAssistant
             UpdateLastHitLearningTrayText();
             UpdateSmartBuyTrayText();
             UpdatePlayerProfileTrayText();
+            UpdateAutoUpdateTrayText();
             UpdateMinimapTrayText();
         }
 
@@ -2071,7 +2075,8 @@ namespace DotaAssistant
             string txt = OpenDota.AnalyzeMatch(m, history);
             if (_settings != null && _settings.PlayerProfileEnabled)
             {
-                string pb = PlayerProfile.MatchProfileBlock(m);
+                int profPos = m.Position > 0 ? m.Position : PlayerProfilePosition(m.HeroId);
+                string pb = PlayerProfile.MatchProfileBlock(m, profPos);
                 if (pb.Length > 0) txt = txt.TrimEnd() + "\r\n\r\n" + pb + "\r\n";
             }
             return txt;
@@ -2610,7 +2615,7 @@ namespace DotaAssistant
             AppendSkillBuildInfo(sb);
             AppendCounterItemsInfo(sb);
             AppendArtifactsInfo(sb);
-            string profileBlock = _settings != null && _settings.PlayerProfileEnabled ? PlayerProfile.BuildBlock(st.HeroId) : "";
+            string profileBlock = _settings != null && _settings.PlayerProfileEnabled ? PlayerProfile.BuildBlock(st.HeroId, PlayerProfilePosition(st.HeroId)) : "";
             if (profileBlock.Length > 0)
             {
                 sb.AppendLine();
@@ -3505,7 +3510,7 @@ namespace DotaAssistant
                     string enemyCdTip = GetEnemyCooldownTip();
                     if (enemyCdTip.Length > 0) t.Add(enemyCdTip);
                     t.Add(BuildFarmZoneAdvice(st));
-                    string profileTip = PlayerProfile.OverlayCompareLine(st.HeroId, st.Gpm, lhmin, d10, min);
+                    string profileTip = PlayerProfile.OverlayCompareLine(st.HeroId, st.Gpm, lhmin, d10, min, PlayerProfilePosition(st.HeroId));
                     if (profileTip.Length > 0) t.Add(profileTip);
                     if (d10 > 2.2 || diff <= -6) t.Add("Ты один — не выходи за реку и в туман без варда и ТП, фарми ближе к своей вышке.");
                     if (st.HeroMaxHealth > 0 && st.HeroHealth < st.HeroMaxHealth * 0.35) t.Add("HP ниже 35% — отойди на реген, не лезь в драку.");
@@ -3693,6 +3698,21 @@ namespace DotaAssistant
                     btnUpdate.Text = "↻ Обновления";
                     btnUpdate.BackColor = Color.FromArgb(48, 58, 84);
                     if (manual) SetFoot("Установлена последняя версия: " + AppInfo.VersionLabel);
+                }
+                if (_settings != null && res.UpdateAvailable && res.Latest != null)
+                {
+                    string atag = res.Latest.Tag ?? "";
+                    if (UpdateService.ShouldAutoApply(_settings.AutoUpdateEnabled, _demo, true, atag, SteamLocator.IsDotaRunning(), _lastAutoUpdateTag))
+                    {
+                        _lastAutoUpdateTag = atag;
+                        try
+                        {
+                            SetFoot("Автообновление: скачиваю и устанавливаю " + atag + "…");
+                            using (UpdateForm uf = new UpdateForm(res, true))
+                                uf.ShowDialog(this);
+                        }
+                        catch { }
+                    }
                 }
             }
             catch { }

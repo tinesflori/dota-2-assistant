@@ -22,6 +22,8 @@ namespace DotaAssistant
         private Button btnCheck;
         private Button btnInstall;
         private Button btnGitHub;
+        private Button btnWhatsNew;
+        private Label lblNotesHead;
         private Button btnClose;
         private ReleaseInfo _latest;
         private bool _available;
@@ -29,6 +31,8 @@ namespace DotaAssistant
         private bool _downloading;
         private bool _downloadedExe;
         private volatile bool _cancel;
+        private UpdateCheckResult _knownResult = null;
+        private bool _autoInstall = false;
 
         /// <summary>Результат очередной проверки (чтобы главное окно могло сразу обновить кнопку).</summary>
         public event Action<UpdateCheckResult> CheckCompleted;
@@ -38,9 +42,15 @@ namespace DotaAssistant
 
         public UpdateForm() : this(true) { }
 
-        public UpdateForm(bool autoCheck)
+        public UpdateForm(bool autoCheck) : this(autoCheck, null, false) { }
+
+        public UpdateForm(UpdateCheckResult knownResult, bool autoInstall) : this(false, knownResult, autoInstall) { }
+
+        public UpdateForm(bool autoCheck, UpdateCheckResult knownResult, bool autoInstall)
         {
             _autoCheck = autoCheck;
+            _knownResult = knownResult;
+            _autoInstall = autoInstall;
             Text = "Обновления — Dota 2 Помощник";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -54,10 +64,11 @@ namespace DotaAssistant
             t.Dock = DockStyle.Fill;
             t.Padding = new Padding(16, 12, 16, 12);
             t.ColumnCount = 1;
-            t.RowCount = 7;
+            t.RowCount = 8;
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
@@ -82,6 +93,13 @@ namespace DotaAssistant
             lblStatus.ForeColor = Color.FromArgb(45, 70, 120);
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             lblStatus.Text = "Проверяю обновления на GitHub...";
+
+            lblNotesHead = new Label();
+            lblNotesHead.Dock = DockStyle.Fill;
+            lblNotesHead.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            lblNotesHead.ForeColor = Color.FromArgb(40, 52, 82);
+            lblNotesHead.TextAlign = ContentAlignment.MiddleLeft;
+            lblNotesHead.Text = "📰 Что нового в релизе:";
 
             txtNotes = new TextBox();
             txtNotes.Dock = DockStyle.Fill;
@@ -162,16 +180,40 @@ namespace DotaAssistant
             };
             flp.Controls.Add(btnGitHub);
 
+            btnWhatsNew = new Button();
+            btnWhatsNew.Text = "📰 Что нового";
+            btnWhatsNew.Width = 140;
+            btnWhatsNew.Height = 32;
+            btnWhatsNew.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            btnWhatsNew.Enabled = false;
+            btnWhatsNew.Click += delegate
+            {
+                if (_latest == null) return;
+                ReleaseNotesForm.Show(this, _latest);
+            };
+            flp.Controls.Add(btnWhatsNew);
+
             t.Controls.Add(title, 0, 0);
             t.Controls.Add(lblCur, 0, 1);
             t.Controls.Add(lblStatus, 0, 2);
-            t.Controls.Add(txtNotes, 0, 3);
-            t.Controls.Add(bar, 0, 4);
-            t.Controls.Add(lblProgress, 0, 5);
-            t.Controls.Add(flp, 0, 6);
+            t.Controls.Add(lblNotesHead, 0, 3);
+            t.Controls.Add(txtNotes, 0, 4);
+            t.Controls.Add(bar, 0, 5);
+            t.Controls.Add(lblProgress, 0, 6);
+            t.Controls.Add(flp, 0, 7);
             Controls.Add(t);
 
-            if (_autoCheck) Shown += delegate { StartCheck(); };
+            Shown += delegate
+            {
+                if (_knownResult != null)
+                {
+                    UpdateCheckResult known = _knownResult;
+                    _knownResult = null;
+                    ApplyResult(known);
+                    if (_autoInstall && _available && _latest != null) StartUpdateDownload();
+                }
+                else if (_autoCheck) StartCheck();
+            };
         }
 
         private void Ui(MethodInvoker action)
@@ -255,6 +297,7 @@ namespace DotaAssistant
                 btnInstall.Enabled = false;
                 btnInstall.Text = "⬇ Скачать и установить";
             }
+            if (btnWhatsNew != null) btnWhatsNew.Enabled = _latest != null && !string.IsNullOrEmpty(_latest.Notes);
             if (CheckCompleted != null) { try { CheckCompleted(res); } catch { } }
         }
 
@@ -296,6 +339,13 @@ namespace DotaAssistant
                 "Программа закроется, обновит файлы и снова запустит Dota 2 Помощник. " +
                 "Настройки, сборки, история и отчёты сохранятся.",
                 "Обновление", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            StartUpdateDownload();
+        }
+
+        /// <summary>Запуск скачивания и установки (из кнопки или автоматически при включённом автообновлении).</summary>
+        private void StartUpdateDownload()
+        {
+            if (_downloading || _latest == null || !_available) return;
             _downloading = true;
             _downloadedExe = UpdateService.CanUseExeUpdate(_latest);
             _cancel = false;

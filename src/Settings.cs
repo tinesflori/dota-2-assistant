@@ -75,6 +75,8 @@ namespace DotaAssistant
         public bool LastHitLearningEnabled { get; set; }
         /// <summary>Профиль игрока: локальная статистика по матчам, персональные ориентиры и цели.</summary>
         public bool PlayerProfileEnabled { get; set; }
+        /// <summary>Автообновление: скачивать и устанавливать новый релиз без клика (по умолчанию выкл).</summary>
+        public bool AutoUpdateEnabled { get; set; }
 
         public AppSettings()
         {
@@ -147,6 +149,7 @@ namespace DotaAssistant
             SmartBuyEnabled = true;
             LastHitLearningEnabled = true;
             PlayerProfileEnabled = true;
+            AutoUpdateEnabled = false;
         }
 
         public static AppSettings Load()
