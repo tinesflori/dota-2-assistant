@@ -469,8 +469,8 @@ namespace DotaAssistant
                 byte[] jpeg = null;
                 try
                 {
-                    Bitmap bmp = ScreenCapture.CaptureAll();
-                    try { jpeg = ScreenCapture.ToJpeg(bmp, auto ? 1280 : 1600, auto ? 75 : 80); }
+                    Bitmap bmp = AppServices.ScreenCapture.CaptureAll();
+                    try { jpeg = AppServices.ScreenCapture.ToJpeg(bmp, auto ? 1280 : 1600, auto ? 75 : 80); }
                     finally { bmp.Dispose(); }
                 }
                 catch (Exception ex) { error = ex.Message; }

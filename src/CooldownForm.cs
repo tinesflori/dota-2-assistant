@@ -47,6 +47,11 @@ namespace DotaAssistant
         private readonly List<CooldownRow> _rows = new List<CooldownRow>();
         private string _emptyText = "КД врагов нет";
         private float _scale = 1f;
+        private float _fontScale = -1f;
+        private Font _fontHeader = null;
+        private Font _fontEmpty = null;
+        private Font _fontFooter = null;
+        private Font _fontRow = null;
         private int _opacityPercent = 86;
         private bool _interactive = false;
         private int _pressedRow = -1;
@@ -286,6 +291,39 @@ namespace DotaAssistant
             catch { }
         }
 
+        /// <summary>
+        /// Шрифты панели кэшируются на текущий масштаб и пересоздаются только при его изменении
+        /// (OnPaint вызывается часто, а каждый new Font — это GDI+-объект).
+        /// </summary>
+        private void EnsureFonts(float s)
+        {
+            if (_fontHeader != null && Math.Abs(_fontScale - s) < 0.0005f) return;
+            Font nh = new Font("Segoe UI", Math.Max(7.0f, 8.2f * s), FontStyle.Bold);
+            Font ne = new Font("Segoe UI", Math.Max(7.5f, 8.8f * s), FontStyle.Bold);
+            Font nf = new Font("Segoe UI", Math.Max(6.2f, 7.2f * s), FontStyle.Regular);
+            Font nr = new Font("Segoe UI", Math.Max(7.5f, 9.2f * s), FontStyle.Bold);
+            Font oldH = _fontHeader, oldE = _fontEmpty, oldF = _fontFooter, oldR = _fontRow;
+            _fontHeader = nh; _fontEmpty = ne; _fontFooter = nf; _fontRow = nr;
+            _fontScale = s;
+            try { if (oldH != null) oldH.Dispose(); } catch { }
+            try { if (oldE != null) oldE.Dispose(); } catch { }
+            try { if (oldF != null) oldF.Dispose(); } catch { }
+            try { if (oldR != null) oldR.Dispose(); } catch { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try { if (_fontHeader != null) _fontHeader.Dispose(); } catch { }
+                try { if (_fontEmpty != null) _fontEmpty.Dispose(); } catch { }
+                try { if (_fontFooter != null) _fontFooter.Dispose(); } catch { }
+                try { if (_fontRow != null) _fontRow.Dispose(); } catch { }
+                _fontHeader = null; _fontEmpty = null; _fontFooter = null; _fontRow = null;
+            }
+            base.Dispose(disposing);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -293,39 +331,37 @@ namespace DotaAssistant
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             float s = _scale;
+            EnsureFonts(s);
             int W = ClientSize.Width, H = ClientSize.Height;
             using (SolidBrush bg = new SolidBrush(Color.FromArgb(15, 19, 29))) g.FillRectangle(bg, 0, 0, W, H);
             using (Pen border = new Pen(Color.FromArgb(58, 68, 96), Math.Max(1f, 1f * s))) g.DrawRectangle(border, 0, 0, W - 1, H - 1);
             float pad = 9f * s;
 
-            using (Font hf = new Font("Segoe UI", Math.Max(7.0f, 8.2f * s), FontStyle.Bold))
             using (SolidBrush hb = new SolidBrush(Color.FromArgb(158, 170, 198)))
             {
                 StringFormat hfmt = new StringFormat();
                 hfmt.FormatFlags = StringFormatFlags.NoWrap;
                 hfmt.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString(_title, hf, hb, new RectangleF(pad, 5f * s, W - pad * 2, 14f * s), hfmt);
+                g.DrawString(_title, _fontHeader, hb, new RectangleF(pad, 5f * s, W - pad * 2, 14f * s), hfmt);
                 hfmt.Dispose();
             }
 
             float rowsTop = 22f * s;
             if (_rows.Count == 0)
             {
-                using (Font rf = new Font("Segoe UI", Math.Max(7.5f, 8.8f * s), FontStyle.Bold))
                 using (SolidBrush rb = new SolidBrush(Color.FromArgb(120, 220, 150)))
                 {
                     StringFormat fmt = new StringFormat();
                     fmt.Alignment = StringAlignment.Center;
                     fmt.LineAlignment = StringAlignment.Center;
                     fmt.FormatFlags = StringFormatFlags.NoWrap;
-                    g.DrawString(_emptyText, rf, rb, new RectangleF(pad, rowsTop, W - pad * 2, 24f * s), fmt);
+                    g.DrawString(_emptyText, _fontEmpty, rb, new RectangleF(pad, rowsTop, W - pad * 2, 24f * s), fmt);
                     fmt.Dispose();
                 }
                 return;
             }
 
             // подсказка внизу окна
-            using (Font ff = new Font("Segoe UI", Math.Max(6.2f, 7.2f * s), FontStyle.Regular))
             using (SolidBrush fb = new SolidBrush(Color.FromArgb(125, 136, 164)))
             {
                 StringFormat fmt = new StringFormat();
@@ -333,12 +369,10 @@ namespace DotaAssistant
                 fmt.LineAlignment = StringAlignment.Center;
                 fmt.FormatFlags = StringFormatFlags.NoWrap;
                 fmt.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString(_hint, ff, fb, new RectangleF(pad - 2, H - 16f * s, W - pad * 2 + 4, 13f * s), fmt);
+                g.DrawString(_hint, _fontFooter, fb, new RectangleF(pad - 2, H - 16f * s, W - pad * 2 + 4, 13f * s), fmt);
                 fmt.Dispose();
             }
 
-            using (Font nf = new Font("Segoe UI", Math.Max(7.5f, 9.2f * s), FontStyle.Bold))
-            using (Font tf = new Font("Segoe UI", Math.Max(7.5f, 9.2f * s), FontStyle.Bold))
             using (SolidBrush nameBrush = new SolidBrush(Color.FromArgb(238, 242, 250)))
             using (SolidBrush timeBrush = new SolidBrush(Color.FromArgb(255, 170, 150)))
             using (SolidBrush ultBrush = new SolidBrush(Color.FromArgb(255, 205, 120)))
@@ -360,7 +394,7 @@ namespace DotaAssistant
                     nfmt.FormatFlags = StringFormatFlags.NoWrap;
                     nfmt.Trimming = StringTrimming.EllipsisCharacter;
                     nfmt.LineAlignment = StringAlignment.Center;
-                    g.DrawString(r.Name ?? "", nf, nameBrush, new RectangleF(pad, ry, nameW, 17f * s), nfmt);
+                    g.DrawString(r.Name ?? "", _fontRow, nameBrush, new RectangleF(pad, ry, nameW, 17f * s), nfmt);
                     nfmt.Dispose();
 
                     string cdText = r.Remaining > 0.05 ? ((r.Approx ? "≈" : "") + ((int)Math.Ceiling(r.Remaining)) + "с") : "";
@@ -385,7 +419,7 @@ namespace DotaAssistant
                     rfmt.LineAlignment = StringAlignment.Center;
                     rfmt.FormatFlags = StringFormatFlags.NoWrap;
                     rfmt.Trimming = StringTrimming.EllipsisCharacter;
-                    g.DrawString(right, tf, rb, new RectangleF(W - pad - rightW, ry, rightW, 17f * s), rfmt);
+                    g.DrawString(right, _fontRow, rb, new RectangleF(W - pad - rightW, ry, rightW, 17f * s), rfmt);
                     rfmt.Dispose();
 
                     float frac = 0f;

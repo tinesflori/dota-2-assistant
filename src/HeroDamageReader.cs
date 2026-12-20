@@ -158,7 +158,7 @@ namespace DotaAssistant
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         g.DrawImage(crop, new Rectangle(0, 0, w, h), new Rectangle(0, 0, crop.Width, crop.Height), GraphicsUnit.Pixel);
                     }
-                    string text = OcrService.RecognizeDigits(scaled);
+                    string text = AppServices.Ocr.RecognizeDigits(scaled);
                     return ParseDamageText(text);
                 }
             }

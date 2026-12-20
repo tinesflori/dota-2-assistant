@@ -3,6 +3,17 @@
 /DotaAssistant_Setup.exe
 *.exe
 *.pdb
+/bin/
+/obj/
+
+# Local test harness output (not part of the app)
+/Net8Tests.*
+/DotaAssistant.dll
+/DotaAssistant.deps.json
+/DotaAssistant.runtimeconfig.json
+/System.Management.dll
+/System.Speech.dll
+/runtimes/
 
 # Downloaded OCR engine and Russian voice (downloaded automatically / voice pack)
 /tools/tesseract/

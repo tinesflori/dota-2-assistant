@@ -49,6 +49,8 @@ namespace DotaAssistant
         private DateTime _minimapGeometryLastUtc = DateTime.MinValue;
         private bool _minimapGeometryBusy = false;
         private int _minimapGeometryEpoch = 0;
+        private Bitmap _minimapGeometryCapture = null;
+        private readonly object _minimapGeometryCaptureLock = new object();
 
         private int HeroIdByName(string name)
         {
@@ -137,10 +139,10 @@ namespace DotaAssistant
                 try
                 {
                     MinimapConfigHints hints = MinimapConfigHints.Read(accountId);
-                    using (Bitmap screen = new Bitmap(scr.Width, scr.Height, PixelFormat.Format24bppRgb))
+                    lock (_minimapGeometryCaptureLock)
                     {
-                        using (Graphics g = Graphics.FromImage(screen))
-                            g.CopyFromScreen(scr.Left, scr.Top, 0, 0, scr.Size, CopyPixelOperation.SourceCopy);
+                        // Один переиспользуемый полноэкранный буфер вместо новой аллокации ~6 МБ каждые 1.5–5 с.
+                        Bitmap screen = AppServices.ScreenCapture.CaptureRegion(ref _minimapGeometryCapture, scr);
                         geo = MinimapLocator.Detect(screen, hints);
                         if (geo != null && geo.Rect.Width >= 40 && geo.Rect.Height >= 40)
                         {

@@ -14,20 +14,54 @@ namespace DotaAssistant
         public static Bitmap CaptureAll()
         {
             Rectangle b = SystemInformation.VirtualScreen;
-            Bitmap bmp = new Bitmap(b.Width, b.Height, PixelFormat.Format24bppRgb);
+            return CaptureRegion(new Rectangle(b.Left, b.Top, b.Width, b.Height));
+        }
+
+        /// <summary>Снимок всего рабочего стола в переиспользуемый буфер (без новой аллокации, если размер не изменился).</summary>
+        public static Bitmap CaptureAll(ref Bitmap reusableBuffer)
+        {
+            Rectangle b = SystemInformation.VirtualScreen;
+            return CaptureRegion(ref reusableBuffer, new Rectangle(b.Left, b.Top, b.Width, b.Height));
+        }
+
+        /// <summary>Снимок области экрана (новый Bitmap).</summary>
+        public static Bitmap CaptureRegion(Rectangle region)
+        {
+            Bitmap buffer = null;
+            return CaptureRegion(ref buffer, region);
+        }
+
+        /// <summary>
+        /// Снимок области экрана в переиспользуемый буфер: буфер создаётся/пересоздаётся только при
+        /// смене размера области, иначе копирование идёт в уже существующий Bitmap (меньше давления на GC).
+        /// Вызывающий владеет буфером и освобождает его, когда он больше не нужен.
+        /// </summary>
+        public static Bitmap CaptureRegion(ref Bitmap reusableBuffer, Rectangle region)
+        {
+            if (region.Width <= 0 || region.Height <= 0) throw new ArgumentException("Пустая область захвата экрана");
+            if (reusableBuffer != null &&
+                (reusableBuffer.Width != region.Width || reusableBuffer.Height != region.Height ||
+                 reusableBuffer.PixelFormat != PixelFormat.Format24bppRgb))
+            {
+                try { reusableBuffer.Dispose(); } catch { }
+                reusableBuffer = null;
+            }
+            if (reusableBuffer == null)
+                reusableBuffer = new Bitmap(region.Width, region.Height, PixelFormat.Format24bppRgb);
             try
             {
-                using (Graphics g = Graphics.FromImage(bmp))
+                using (Graphics g = Graphics.FromImage(reusableBuffer))
                 {
-                    g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size, CopyPixelOperation.SourceCopy);
+                    g.CopyFromScreen(region.Left, region.Top, 0, 0, region.Size, CopyPixelOperation.SourceCopy);
                 }
             }
             catch
             {
-                bmp.Dispose();
+                try { reusableBuffer.Dispose(); } catch { }
+                reusableBuffer = null;
                 throw;
             }
-            return bmp;
+            return reusableBuffer;
         }
 
         /// <summary>

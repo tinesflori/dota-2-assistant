@@ -13,11 +13,11 @@
 
 ## 📦 Установка: скачал один файл — всё работает
 
-Скачай **`DotaAssistant_Setup.exe`** (~132 МБ) со страницы релизов: [github.com/tinesflori/dota-2-assistant/releases/latest](https://github.com/tinesflori/dota-2-assistant/releases/latest).
+Скачай **`DotaAssistant_Setup.exe`** (~191 МБ) со страницы релизов: [github.com/tinesflori/dota-2-assistant/releases/latest](https://github.com/tinesflori/dota-2-assistant/releases/latest).
 
 1. Запусти `DotaAssistant_Setup.exe` (Windows SmartScreen может предупредить, что файл без платной цифровой подписи: «Подробнее» → «Выполнить в любом случае»).
 2. Нажми **«Установить»**. Установщик всё сделает сам:
-   - распакует программу (вместе с OCR) в `%LOCALAPPDATA%\Programs\DotaAssistant`;
+   - распакует программу (вместе с OCR и встроенным рантаймом .NET 8 — отдельно ставить .NET не нужно) в `%LOCALAPPDATA%\Programs\DotaAssistant`;
    - создаст ярлык «Dota 2 Помощник» на рабочем столе;
    - найдёт Dota 2 и сам настроит связь GSI (`game\dota\cfg\gamestate_integration\gamestate_integration_dotaassistant.cfg`);
    - установит **бесплатный ИИ**: Ollama + модель `gemma3:4b` (~5.5 ГБ, один раз, интернет нужен; галочку можно снять — тогда программа поставится за несколько секунд без ИИ);
@@ -268,7 +268,7 @@
 
 1. Отправь ссылку на релиз **[github.com/tinesflori/dota-2-assistant/releases/latest](https://github.com/tinesflori/dota-2-assistant/releases/latest)** или один файл **`DotaAssistant_Setup.exe`** (~132 МБ).
 2. Другу достаточно запустить его и нажать «Установить» — установщик сам распакует программу, создаст ярлык, настроит связь с Dota 2 и по желанию установит бесплатный ИИ (Ollama + gemma3:4b). Ключи, аккаунты и оплата не нужны.
-3. Если хочешь поделиться именно портативной папкой — удали из неё `settings.json`, `history\`, `reports\`, `cache\` и упакуй в zip (~168 МБ); программа при первом запуске сама создаст GSI-конфиг и предложит доустановить ИИ.
+3. Если хочешь поделиться именно портативной папкой — удали из неё `settings.json`, `history\`, `reports\`, `cache\` и упакуй в zip (~230 МБ); программа при первом запуске сама создаст GSI-конфиг и предложит доустановить ИИ.
 
 ---
 
@@ -281,11 +281,12 @@ DotaAssistant\
 ├─ rules.json               ← база правил ошибок (можно редактировать)
 ├─ settings.json            ← настройки (создаётся при сохранении)
 ├─ app.ico                  ← иконка
-├─ build.ps1                ← пересборка программы из исходников
+├─ DotaAssistant.csproj     ← проект .NET 8 (WinForms, self-contained single-file)
+├─ build.ps1                ← пересборка программы из исходников (.NET 8 SDK)
 ├─ make_installer.ps1       ← сборка единого установщика DotaAssistant_Setup.exe
 ├─ fetch_tools.ps1          ← скачивание OCR-движка (tools\tesseract) из релиза GitHub
 ├─ setup\Setup.cs           ← исходник установщика (распаковка, ярлык, GSI, ИИ)
-├─ src\*.cs                 ← исходный код (C#, WinForms, .NET Framework 4.x)
+├─ src\*.cs                 ← исходный код (C#, WinForms, .NET 8)
 │   (MainForm, Coach / CoachMore — события, компоненты, враги из драфта, ИИ-взгляд, авторазбор,
 │    AdviceTab, OverlayForm, VoiceService, VoiceInstallForm, BuildStore, BuildEditorForm,
 │    AiSetupForm, OllamaInstaller, GsiServer, OpenDota, OcrService, RuleEngine, AiClient, Settings, SystemGuard,
@@ -333,7 +334,7 @@ DotaAssistant\
 
 ## 🔧 Сборка из исходников (GitHub)
 
-В репозитории нет больших бинарников: OCR-движок Tesseract (~168 МБ) скачивается скриптом из релиза. Нужен только встроенный в Windows .NET Framework 4.x и интернет:
+В репозитории нет больших бинарников: OCR-движок Tesseract (~168 МБ) скачивается скриптом из релиза. Для сборки нужен бесплатный **.NET 8 SDK** (dot.net; `build.ps1` ищет `dotnet` в PATH, переменной `DOTNET_ROOT` или принимает `-Dotnet путь\к\dotnet.exe`) и интернет (NuGet-пакеты `System.Management` и `System.Speech`). Готовый `DotaAssistant.exe` собирается как **self-contained single-file** — пользователю .NET ставить не нужно:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File fetch_tools.ps1    # скачать OCR-движок в tools\tesseract
@@ -343,7 +344,14 @@ powershell -ExecutionPolicy Bypass -File make_installer.ps1 # собрать Dot
 
 После `build.ps1` программу можно запускать: `run.bat` или `DotaAssistant.exe`. Готовый установщик появится в папке `DotaAssistant_Dist` рядом с папкой проекта.
 
-Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerCombo, InvokerComboAssets, InvokerComboForm, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths) и `setup\Setup.cs`. Для голоса используется `System.Speech.dll` из .NET Framework (подключается в `build.ps1`) и локальный Piper.
+Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerCombo, InvokerComboAssets, InvokerComboForm, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, OverlayService, Services, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, AiSetupForm, OllamaInstaller, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, AiClient, Settings, SystemGuard, AppPaths, а также `src\Compat\JavaScriptSerializer.cs` — совместимая замена JavaScriptSerializer для .NET 8 поверх System.Text.Json) и `setup\Setup.cs`. Для голоса используется NuGet-пакет `System.Speech` (8.0) и локальный Piper; WMI-диагностика — пакет `System.Management` (8.0).
+
+### 🧱 Сервисы и память (v1.26.0)
+
+- **Отдельные сервисы:** захват экрана — `IScreenCaptureService` / `ScreenCaptureService` (`ScreenCapture.cs`, `Services.cs`), OCR — `IOcrService` / `TesseractOcrService`, оверлей — `OverlayService` (`OverlayService.cs`, владеет окнами `OverlayForm` + `OverlayBarForm`, настройками/позицией/панелью кнопок и событиями). Точка доступа — `AppServices.ScreenCapture` и `AppServices.Ocr`; MainForm отвечает за текст и настройки, а не за создание/жизненный цикл окон и захват.
+- **Меньше GDI+ и GC-мусора:** `OverlayForm` пересоздаёт шрифты только при смене масштаба и сразу освобождает старые (плюс освобождает иконку/шрифты в `Dispose`); `CooldownForm` кэширует шрифты на масштаб; временные шрифты `RichTextBox` освобождаются через `using`.
+- **Переиспользование буферов захвата:** периодическая проверка экрана (`_checkCapture`), проверка геометрии мини-карты (`_minimapGeometryCapture`) и сканы ластхита/лотосов переиспользуют один `Bitmap` вместо аллокации ~6 МБ на каждый проход — меньше давления на GC и ровнее память в матче.
+- **Платформа:** проект переведён на **.NET 8 (WinForms)**, `DotaAssistant.exe` — self-contained single-file (~64 МБ; .NET пользователю ставить не нужно). Установщик стал больше из-за встроенного рантайма .NET 8.
 
 ## ⌨ Горячие клавиши
 

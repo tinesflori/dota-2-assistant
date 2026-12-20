@@ -77,6 +77,8 @@ namespace DotaAssistant
         private readonly List<Control> _fontControls = new List<Control>();
         private readonly List<float> _fontSizes = new List<float>();
         private readonly List<FontStyle> _fontStyles = new List<FontStyle>();
+        private readonly List<Font> _currentFonts = new List<Font>();
+        private float _fontsAppliedScale = 1f;
 
         /// <summary>Нажата кнопка «✅ Я купил: …» (отметить текущий следующий предмет купленным).</summary>
         public event Action BuyClicked;
@@ -266,21 +268,50 @@ namespace DotaAssistant
             _fontControls.Add(c);
             _fontSizes.Add(size);
             _fontStyles.Add(style);
-            c.Font = new Font("Segoe UI", size, style);
+            Font f = new Font("Segoe UI", Math.Max(6f, size), style);
+            c.Font = f;
+            _currentFonts.Add(f);
         }
 
         private void ApplyFonts()
         {
+            // Пересоздаём шрифты только при реальном изменении масштаба: LayoutRows() вызывается
+            // часто (смена блоков/настроек), и без этой проверки шрифты пересоздавались бы вхолостую.
+            if (Math.Abs(_fontsAppliedScale - _scale) < 0.0005f && _currentFonts.Count == _fontControls.Count) return;
             for (int i = 0; i < _fontControls.Count; i++)
             {
                 try
                 {
-                    // старые шрифты не освобождаем вручную: WinForms может ещё использовать их при пересчёте размеров
+                    Font old = i < _currentFonts.Count ? _currentFonts[i] : null;
                     Font nf = new Font("Segoe UI", Math.Max(6f, _fontSizes[i] * _scale), _fontStyles[i]);
                     _fontControls[i].Font = nf;
+                    if (i < _currentFonts.Count) _currentFonts[i] = nf; else _currentFonts.Add(nf);
+                    // Старый шрифт больше не используется контролом — освобождаем GDI+-объект сразу,
+                    // не дожидаясь финализатора GC.
+                    if (old != null) { try { old.Dispose(); } catch { } }
                 }
                 catch { }
             }
+            _fontsAppliedScale = _scale;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                for (int i = 0; i < _currentFonts.Count; i++)
+                {
+                    try { if (_currentFonts[i] != null) _currentFonts[i].Dispose(); } catch { }
+                }
+                _currentFonts.Clear();
+                if (_nextImg != null)
+                {
+                    try { if (picNext != null) picNext.Image = null; } catch { }
+                    try { _nextImg.Dispose(); } catch { }
+                    _nextImg = null;
+                }
+            }
+            base.Dispose(disposing);
         }
 
         /// <summary>Пересчитать высоты строк, видимость блоков и размеры окна под текущие настройки.</summary>

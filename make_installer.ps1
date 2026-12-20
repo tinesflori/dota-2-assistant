@@ -10,7 +10,7 @@ $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
-foreach ($f in 'DotaAssistant.exe', 'rules.json', 'app.ico', 'README.md', 'run.bat', 'build.ps1') {
+foreach ($f in 'DotaAssistant.exe', 'DotaAssistant.csproj', 'rules.json', 'app.ico', 'README.md', 'run.bat', 'build.ps1') {
     Copy-Item (Join-Path $root $f) (Join-Path $stage $f) -Force
 }
 Copy-Item (Join-Path $root 'src') (Join-Path $stage 'src') -Recurse -Force

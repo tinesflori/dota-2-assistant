@@ -102,7 +102,8 @@ namespace DotaAssistant
             }
             catch { }
 
-            try { sb.AppendLine(".NET Framework: " + DotNetVersion()); } catch { }
+            try { sb.AppendLine(".NET: " + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription); } catch { }
+            try { sb.AppendLine("Системный .NET Framework: " + DotNetVersion()); } catch { }
             sb.AppendLine("Антивирус (SecurityCenter2): " + SafeAntivirus());
         }
 

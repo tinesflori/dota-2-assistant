@@ -178,9 +178,12 @@ namespace DotaAssistant
         private Button btnAiMatch;
         private Button btnCopyMatch;
 
-        // оверлей поверх игры
-        private OverlayForm _overlay = null;
-        private OverlayBarForm _overlayBar = null;
+        // оверлей поверх игры (окнами владеет OverlayService; свойства ниже — удобные ссылки для partial-файлов)
+        private readonly OverlayService _overlayService = new OverlayService();
+        private bool _overlayEventsHooked = false;
+        private OverlayForm _overlay { get { return _overlayService.Window; } }
+        private OverlayBarForm _overlayBar { get { return _overlayService.Bar; } }
+        private Bitmap _checkCapture = null;
         private string _overlayAiText = "";
         private bool _overlayAiBusy = false;
         private DateTime _overlayAiAskedAt = DateTime.MinValue;
@@ -214,7 +217,7 @@ namespace DotaAssistant
             {
                 ConfigureSplits();
                 string ocrErr;
-                bool ocrOk = OcrService.IsAvailable(out ocrErr);
+                bool ocrOk = AppServices.Ocr.IsAvailable(out ocrErr);
                 lblDotaState.Text = SteamLocator.IsDotaRunning() ? "Dota 2: запущена" : "Dota 2: не запущена";
                 if (!ocrOk)
                 {
@@ -1429,8 +1432,9 @@ namespace DotaAssistant
             try { if (_trainingForm != null) { _trainingForm.Close(); _trainingForm.Dispose(); _trainingForm = null; } } catch { }
             try { DisposeLotusShrineTracker(); } catch { }
             try { DisposeLastHitHelper(); } catch { }
-            try { if (_overlayBar != null) { _overlayBar.Close(); _overlayBar.Dispose(); _overlayBar = null; } } catch { }
-            try { if (_overlay != null) { _overlay.Close(); _overlay.Dispose(); _overlay = null; } } catch { }
+            try { _overlayService.Dispose(); } catch { }
+            try { if (_checkCapture != null) { _checkCapture.Dispose(); _checkCapture = null; } } catch { }
+            try { lock (_minimapGeometryCaptureLock) { if (_minimapGeometryCapture != null) { _minimapGeometryCapture.Dispose(); _minimapGeometryCapture = null; } } } catch { }
             try { if (_hotkeyOk) UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
             try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
             base.OnFormClosed(e);
@@ -1488,7 +1492,7 @@ namespace DotaAssistant
                 return;
             }
             string ocrErr;
-            if (!OcrService.IsAvailable(out ocrErr))
+            if (!AppServices.Ocr.IsAvailable(out ocrErr))
             {
                 SetStatus("⚠ OCR недоступен", ocrErr);
                 if (manual) MessageBox.Show(this, ocrErr, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -1502,7 +1506,7 @@ namespace DotaAssistant
             if (!manual)
             {
                 string cooling;
-                if (OcrService.IsCoolingDown(out cooling)) return;
+                if (AppServices.Ocr.IsCoolingDown(out cooling)) return;
                 if (AiClient.IsBusy || _screenAiBusy || _overlayAiBusy || _enemyScanBusy) return;
                 DateTime now = DateTime.Now;
                 int minSec = EffectiveCheckSeconds();
@@ -1533,7 +1537,8 @@ namespace DotaAssistant
                 try
                 {
                     Stopwatch sw = Stopwatch.StartNew();
-                    bmp = ScreenCapture.CaptureAll();
+                    // Переиспользуем один полноэкранный буфер (проверки идут строго по одной, _busy).
+                    bmp = AppServices.ScreenCapture.CaptureAll(ref _checkCapture);
                     if (!manual)
                     {
                         fingerprint = ScreenCapture.Fingerprint(bmp);
@@ -1554,7 +1559,7 @@ namespace DotaAssistant
                     try
                     {
                         // BMP-файл напрямую из Bitmap: без дорогого PNG-сжатия полного экрана на каждой проверке.
-                        ocr = OcrService.Recognize(bmp, "rus+eng", !manual);
+                        ocr = AppServices.Ocr.Recognize(bmp, "rus+eng", !manual);
                         if (ocr.Error.Length > 0) error = "Ошибка OCR: " + ocr.Error;
                         else matches = _rules.Match(ocr.Text);
                     }
@@ -1568,13 +1573,10 @@ namespace DotaAssistant
                 // а не на каждой плановой проверке (экономит заметную часть CPU).
                 if (error == null && !unchanged && matches != null && matches.Count > 0 && bmp != null)
                 {
-                    try { jpeg = ScreenCapture.ToJpeg(bmp, 1600, 80); } catch { }
+                    try { jpeg = AppServices.ScreenCapture.ToJpeg(bmp, 1600, 80); } catch { }
                 }
             }
-            finally
-            {
-                if (bmp != null) bmp.Dispose();
-            }
+            catch { }
 
             try
             {
@@ -1749,7 +1751,7 @@ namespace DotaAssistant
         private void SetDetails(string text)
         {
             rtbDetails.Clear();
-            rtbDetails.SelectionFont = new Font("Segoe UI", 10f);
+            using (Font f = new Font("Segoe UI", 10f)) rtbDetails.SelectionFont = f;
             rtbDetails.SelectionColor = UiTheme.TextCol;
             rtbDetails.Text = ToCrlf(text);
         }
@@ -1758,7 +1760,9 @@ namespace DotaAssistant
         {
             rtbDetails.SelectionStart = rtbDetails.TextLength;
             rtbDetails.SelectionLength = 0;
-            rtbDetails.SelectionFont = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
+            // RichTextBox копирует параметры шрифта в CHARFORMAT — временный Font можно освободить сразу.
+            using (Font f = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular))
+                rtbDetails.SelectionFont = f;
             rtbDetails.SelectionColor = UiTheme.AdaptTextColor(color);
             rtbDetails.AppendText(text);
         }
@@ -1963,10 +1967,9 @@ namespace DotaAssistant
                 string error = null;
                 try
                 {
-                    Bitmap bmp = ScreenCapture.CaptureAll();
                     byte[] jpeg;
-                    try { jpeg = ScreenCapture.ToJpeg(bmp, 1600, 80); }
-                    finally { bmp.Dispose(); }
+                    using (Bitmap bmp = AppServices.ScreenCapture.CaptureAll())
+                        jpeg = AppServices.ScreenCapture.ToJpeg(bmp, 1600, 80);
                     result = AiClient.Chat(snapshot, BuildAiShotPrompt(ocrForPrompt), jpeg);
                     try { File.WriteAllBytes(Path.Combine(AppPaths.ReportsDir, "ai_shot_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".jpg"), jpeg); } catch { }
                 }
@@ -3177,27 +3180,22 @@ namespace DotaAssistant
         {
             try
             {
-                if (_overlay == null)
+                if (!_overlayEventsHooked)
                 {
-                    _overlay = new OverlayForm();
-                    _overlay.BuyClicked += delegate { OnOverlayBuyNext(); };
-                    _overlay.DoneClicked += delegate { OnOverlayDone(); };
-                    _overlay.MovedByUser += delegate { SaveOverlayCustomPosition(); };
+                    _overlayService.BuyClicked += delegate { OnOverlayBuyNext(); };
+                    _overlayService.DoneClicked += delegate { OnOverlayDone(); };
+                    _overlayService.MovedByUser += delegate { SaveOverlayCustomPosition(); };
+                    _overlayService.ScaleStep += delegate(int delta) { OnBarScaleStep(delta); };
+                    _overlayService.DragBy += delegate(int dx, int dy) { OnBarDragBy(dx, dy); };
+                    _overlayService.DragEnd += delegate { OnBarDragEnd(); };
+                    _overlayEventsHooked = true;
                 }
-                if (_overlayBar == null)
-                {
-                    _overlayBar = new OverlayBarForm();
-                    _overlayBar.BuyClicked += delegate { OnOverlayBuyNext(); };
-                    _overlayBar.ScaleStep += delegate(int delta) { OnBarScaleStep(delta); };
-                    _overlayBar.DragBy += delegate(int dx, int dy) { OnBarDragBy(dx, dy); };
-                    _overlayBar.DragEnd += delegate { OnBarDragEnd(); };
-                }
+                _overlayService.EnsureCreated();
                 _settings.OverlayEnabled = true;
                 ApplyOverlaySettings();
-                if (!_overlay.Visible) _overlay.Show();
+                _overlayService.ShowWindow();
                 ApplyOverlaySettings();
-                _overlay.KeepOnTop();
-                if (_overlayBar != null && _overlayBar.Visible) _overlayBar.KeepOnTop();
+                _overlayService.KeepOnTop();
                 UpdateOverlayButtons();
                 SetFoot("Оверлей включён · Ctrl+Shift+O — вкл/выкл · Ctrl+Shift+E — настройка · Ctrl+Shift+A — спросить ИИ");
             }
@@ -3210,29 +3208,12 @@ namespace DotaAssistant
         /// <summary>Применить настройки оверлея: масштаб, прозрачность, видимые блоки, вид и позицию (угол или своё место).</summary>
         private void ApplyOverlaySettings()
         {
-            if (_overlay == null) return;
+            if (!_overlayService.HasWindow) return;
             try
             {
-                _overlay.ApplySettings(_settings.OverlayScale / 100f, _settings.OverlayOpacity,
-                    _settings.OverlayShowTips, _settings.OverlayShowAi, _settings.OverlayShowScreenAi,
-                    _settings.OverlayMode == "build", _settings.OverlayShowCounters);
-                Rectangle scr = Screen.PrimaryScreen.Bounds;
-                if (_settings.OverlayUseCustomPos)
-                {
-                    int x = _settings.OverlayLeft;
-                    int y = _settings.OverlayTop;
-                    if (x < scr.Left - _overlay.Width + 80) x = scr.Left - _overlay.Width + 80;
-                    if (x > scr.Right - 80) x = scr.Right - 80;
-                    if (y < scr.Top) y = scr.Top;
-                    if (y > scr.Bottom - 40) y = scr.Bottom - 40;
-                    _overlay.Location = new Point(x, y);
-                }
-                else
-                {
-                    _overlay.SetCorner(_settings.OverlayPosition, scr);
-                }
-                if (_overlay.Visible) UpdateOverlayContent(LiveState());
-                UpdateOverlayBarLayout();
+                _overlayService.ApplySettings(_settings);
+                if (_overlayService.IsVisible) UpdateOverlayContent(LiveState());
+                _overlayService.UpdateBarLayout(_settings);
             }
             catch { }
         }
@@ -3240,22 +3221,7 @@ namespace DotaAssistant
         /// <summary>Панель кнопок под оверлеем: показывается во время матча, следует за окном оверлея и его масштабом.</summary>
         private void UpdateOverlayBarLayout()
         {
-            try
-            {
-                if (_overlayBar == null || _overlay == null) return;
-                bool show = _overlay.Visible && _settings.OverlayShowBar && !_overlay.IsInteractive;
-                if (!show)
-                {
-                    if (_overlayBar.Visible) _overlayBar.Hide();
-                    return;
-                }
-                _overlayBar.Width = _overlay.Width;
-                _overlayBar.ApplyLook(_settings.OverlayScale / 100f, _settings.OverlayOpacity);
-                _overlayBar.Location = new Point(_overlay.Left, _overlay.Top + _overlay.Height);
-                if (!_overlayBar.Visible) _overlayBar.Show();
-                _overlayBar.KeepOnTop();
-            }
-            catch { }
+            _overlayService.UpdateBarLayout(_settings);
         }
 
         private void OnBarScaleStep(int delta)
@@ -3270,29 +3236,18 @@ namespace DotaAssistant
 
         private void OnBarDragBy(int dx, int dy)
         {
-            try
-            {
-                if (_overlay == null) return;
-                Point np = new Point(_overlay.Left + dx, _overlay.Top + dy);
-                _overlay.Location = np;
-                if (_overlayBar != null && _overlayBar.Visible)
-                    _overlayBar.Location = new Point(np.X, np.Y + _overlay.Height);
-            }
-            catch { }
+            try { _overlayService.MoveBy(dx, dy); } catch { }
         }
 
         private void OnBarDragEnd()
         {
             try
             {
-                if (_overlay == null) return;
-                _settings.OverlayUseCustomPos = true;
-                _settings.OverlayLeft = _overlay.Location.X;
-                _settings.OverlayTop = _overlay.Location.Y;
+                if (!_overlayService.HasWindow) return;
+                _overlayService.StorePosition(_settings);
                 _settings.Save();
                 ApplyOverlaySettings();
-                if (_overlay != null) { _overlay.KeepOnTop(); }
-                if (_overlayBar != null && _overlayBar.Visible) _overlayBar.KeepOnTop();
+                _overlayService.KeepOnTop();
                 SetFoot("Оверлей перемещён · позиция сохранена");
             }
             catch { }
@@ -3334,10 +3289,8 @@ namespace DotaAssistant
         {
             try
             {
-                if (_overlay == null) return;
-                _settings.OverlayUseCustomPos = true;
-                _settings.OverlayLeft = _overlay.Location.X;
-                _settings.OverlayTop = _overlay.Location.Y;
+                if (!_overlayService.HasWindow) return;
+                _overlayService.StorePosition(_settings);
                 _settings.Save();
             }
             catch { }
@@ -3373,8 +3326,7 @@ namespace DotaAssistant
 
         private void HideOverlay()
         {
-            try { if (_overlay != null) _overlay.Hide(); } catch { }
-            try { if (_overlayBar != null && _overlayBar.Visible) _overlayBar.Hide(); } catch { }
+            try { _overlayService.HideWindow(); } catch { }
             _settings.OverlayEnabled = false;
             UpdateOverlayButtons();
             SetFoot("Оверлей выключен · Ctrl+Shift+O — включить");
@@ -3444,14 +3396,7 @@ namespace DotaAssistant
             try
             {
                 UpdateOverlayContent(st);
-                if (_overlay != null) _overlay.KeepOnTop();
-                if (_overlayBar != null && _overlayBar.Visible && _overlay != null)
-                {
-                    Point want = new Point(_overlay.Left, _overlay.Top + _overlay.Height);
-                    if (_overlayBar.Location != want) _overlayBar.Location = want;
-                    if (_overlayBar.Width != _overlay.Width) _overlayBar.Width = _overlay.Width;
-                    _overlayBar.KeepOnTop();
-                }
+                _overlayService.KeepAttachedOnTop();
                 // если следующая цель по сборке изменилась (купил предмет) — сразу обновляем ИИ-совет
                 if (st != null && st.IsPlaying && st.ClockTime >= 0 && st.HeroId > 0)
                 {
@@ -3607,7 +3552,7 @@ namespace DotaAssistant
 
         private void UpdateOverlayContent(GsiState st)
         {
-            if (_overlay == null || !_overlay.Visible) return;
+            if (!_overlayService.IsVisible) return;
             string title = "Dota 2 Помощник";
             string stats = "Ожидание данных из игры... Подключи GSI и зайди в матч.";
             string next = "";
@@ -3751,11 +3696,10 @@ namespace DotaAssistant
                 }
             }
             string evText = (DateTime.Now - _lastEventAt).TotalSeconds <= 10 ? _lastEventText : "";
-            _overlay.SetContent(title, evText, stats, next, componentsText, tips, accent, _overlayAiText, _screenAiText);
-            _overlay.SetCounters(countersTitle, countersText);
-            _overlay.SetNextIcon(nextIconKey);
-            _overlay.SetBuyText(nextItemName);
-            if (_overlayBar != null) _overlayBar.SetBuyText(nextItemName);
+            _overlayService.SetContent(title, evText, stats, next, componentsText, tips, accent, _overlayAiText, _screenAiText);
+            _overlayService.SetCounters(countersTitle, countersText);
+            _overlayService.SetNextIcon(nextIconKey);
+            _overlayService.SetBuyText(nextItemName);
         }
 
         // ============================ НАСТРОЙКИ И СЕРВИС ============================
