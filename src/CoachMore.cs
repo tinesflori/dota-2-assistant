@@ -98,12 +98,17 @@ namespace DotaAssistant
             {
                 for (int i = 0; i < ids.Count; i++) if (ids[i] != _enemyHeroIds[i]) { changed = true; break; }
             }
-            if (!changed) return;
+            if (!changed)
+            {
+                try { UpdateDraftAssistant(st); } catch { }
+                return;
+            }
             _enemyHeroIds = ids;
             _matchups = new Dictionary<int, double>();
             _matchupsHeroId = 0;
             try { UpdateCounterItemsText(); } catch { }
             if (ids.Count > 0 && st != null && st.HeroId > 0) LoadMatchupsAsync(st.HeroId);
+            try { UpdateDraftAssistant(st); } catch { }
         }
 
         private void LoadMatchupsAsync(int heroId)
@@ -203,6 +208,37 @@ namespace DotaAssistant
 
         // ----- компоненты предметов -----
 
+        /// <summary>Собрать счётчики предметов из инвентаря/рюкзака/тайника и ручных отметок.</summary>
+        private Dictionary<int, int> BuildOwnedCounts(GsiState st)
+        {
+            Dictionary<int, int> owned = new Dictionary<int, int>();
+            if (st != null && st.Items != null)
+            {
+                foreach (GsiItem it in st.Items)
+                {
+                    if (it == null || it.Id <= 0) continue;
+                    int c;
+                    owned.TryGetValue(it.Id, out c);
+                    owned[it.Id] = c + 1;
+                }
+            }
+            foreach (int mid in _manualOwned)
+            {
+                int c;
+                owned.TryGetValue(mid, out c);
+                owned[mid] = c + 1;
+            }
+            return owned;
+        }
+
+        private BuildProgressInfo ComputeBuildProgress(GsiState st, BuildItem nextItem)
+        {
+            if (st == null || nextItem == null) return new BuildProgressInfo();
+            ItemInfo root = OpenDota.FindItem(nextItem.ItemId);
+            if (root == null) return new BuildProgressInfo();
+            return BuildProgress.Compute(root, BuildOwnedCounts(st), st.Gold, st.Gpm, OpenDota.FindItemByKey);
+        }
+
         /// <summary>
         /// Разбирает следующий предмет на компоненты: что уже есть в инвентаре, а что докупить.
         /// missingLeaves — список базовых предметов, которые нужно купить.
@@ -211,71 +247,22 @@ namespace DotaAssistant
         {
             missingLeaves = new List<ItemInfo>();
             if (st == null || nextItem == null) return "";
-            ItemInfo root = OpenDota.FindItem(nextItem.ItemId);
-            if (root == null || root.Components == null || root.Components.Length == 0) return "";
-            Dictionary<int, int> owned = new Dictionary<int, int>();
-            foreach (GsiItem it in st.Items)
+            BuildProgressInfo p = ComputeBuildProgress(st, nextItem);
+            if (!p.HasData) return "";
+            HashSet<int> added = new HashSet<int>();
+            foreach (KeyValuePair<ItemInfo, int> kv in p.Missing)
             {
-                int c;
-                owned.TryGetValue(it.Id, out c);
-                owned[it.Id] = c + 1;
+                if (kv.Key == null || !added.Add(kv.Key.Id)) continue;
+                for (int i = 0; i < kv.Value && missingLeaves.Count < 12; i++) missingLeaves.Add(kv.Key);
             }
-            foreach (int mid in _manualOwned)
-            {
-                int c;
-                owned.TryGetValue(mid, out c);
-                owned[mid] = c + 1;
-            }
-            int ro;
-            if (owned.TryGetValue(root.Id, out ro) && ro > 0) return "";
-            Dictionary<int, int> need = new Dictionary<int, int>();
-            List<string> have = new List<string>();
-            CollectLeaves(root, owned, need, have, 0);
-            if (need.Count == 0 && have.Count == 0) return "";
-            StringBuilder sb = new StringBuilder();
-            sb.Append("Компоненты " + root.Name + ": ");
-            bool first = true;
-            int total = 0;
-            foreach (KeyValuePair<int, int> kv in need)
-            {
-                ItemInfo ci = OpenDota.FindItem(kv.Key);
-                if (ci == null) continue;
-                if (!first) sb.Append(" · ");
-                sb.Append(ci.Name + (kv.Value > 1 ? " x" + kv.Value : "") + " (" + ci.Cost + ")");
-                total += ci.Cost * kv.Value;
-                missingLeaves.Add(ci);
-                first = false;
-            }
-            if (!first) sb.Append(" — докупить на " + total + " зол.");
-            else sb.Append("всё уже есть — собирай предмет!");
-            if (have.Count > 0) sb.Append(" · уже есть: " + string.Join(", ", have.ToArray()));
-            return sb.ToString();
+            return BuildProgress.ComponentsLine(p);
         }
 
-        private void CollectLeaves(ItemInfo item, Dictionary<int, int> owned, Dictionary<int, int> need, List<string> have, int depth)
+        /// <summary>Строка прогресса к следующему предмету (сколько вложено в компоненты, сколько осталось золота и минут).</summary>
+        private string BuildProgressText(GsiState st, BuildItem nextItem)
         {
-            if (item == null) return;
-            int c;
-            if (owned.TryGetValue(item.Id, out c) && c > 0)
-            {
-                owned[item.Id] = c - 1;
-                if (depth > 0 && !have.Contains(item.Name)) have.Add(item.Name);
-                return;
-            }
-            if (item.Components != null && item.Components.Length > 0)
-            {
-                foreach (string k in item.Components)
-                {
-                    ItemInfo sub = OpenDota.FindItemByKey(k);
-                    if (sub != null) CollectLeaves(sub, owned, need, have, depth + 1);
-                }
-            }
-            else
-            {
-                int n;
-                need.TryGetValue(item.Id, out n);
-                need[item.Id] = n + 1;
-            }
+            if (st == null || nextItem == null) return "";
+            return BuildProgress.ProgressLine(ComputeBuildProgress(st, nextItem));
         }
 
         // ----- «Я купил предмет»: ручная отметка и учёт улучшений -----

@@ -314,6 +314,11 @@ namespace DotaAssistant
                 }
                 bool includeBuild = chkAddBuildInfo != null && chkAddBuildInfo.Checked;
                 string txt = BuildContextText(st, includeBuild);
+                if (IsDraftActive(st))
+                {
+                    if (_draftAdviceText.Length == 0) { try { UpdateDraftAssistant(st); } catch { } }
+                    if (_draftAdviceText.Length > 0) txt = txt + "\r\n" + _draftAdviceText;
+                }
                 lblAdviceContext.Text = txt.Replace("\r\n", " · ");
             }
             catch { }
@@ -487,7 +492,8 @@ namespace DotaAssistant
                             else
                             {
                                 double gpm = Math.Max(150.0, st.Gpm);
-                                tips.Add("Следующий предмет по билду — «" + nextLabel + "» (" + nextCost + " зол., цель " + next.TargetLabel + "). Не хватает " + need + " зол. — это примерно " + ((int)Math.Round(need / gpm)) + " мин при твоём GPM " + st.Gpm + ".");
+                                string compLine = BuildComponentsText(st, next, out _);
+                                tips.Add("Следующий предмет по билду — «" + nextLabel + "» (" + nextCost + " зол., цель " + next.TargetLabel + "). Не хватает " + need + " зол. — это примерно " + ((int)Math.Round(need / gpm)) + " мин при твоём GPM " + st.Gpm + "." + (compLine.Length > 0 ? "\r\n   " + compLine : ""));
                                 if (next.TargetMin > 0 && min > next.TargetMin + 2)
                                     tips.Add("Тайминг «" + nextLabel + "» уже уходит — не отвлекайся на драки без цели: добери золото на линии/в лесу и купи предмет.");
                             }

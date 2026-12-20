@@ -181,6 +181,11 @@ namespace DotaAssistant
                         Rectangle ib = _invokerForm.Bounds;
                         if (x < ib.Right + 8 && x + _lotusForm.Width > ib.Left - 8) y = Math.Max(y, ib.Bottom + 4);
                     }
+                    if (_invokerClassicForm != null && _invokerClassicForm.Visible)
+                    {
+                        Rectangle ib = _invokerClassicForm.Bounds;
+                        if (x < ib.Right + 8 && x + _lotusForm.Width > ib.Left - 8) y = Math.Max(y, ib.Bottom + 4);
+                    }
                     if (y > scr.Bottom - 40) y = scr.Bottom - 40;
                     Point want = new Point(x, y);
                     if (_lotusForm.Location != want) _lotusForm.Location = want;

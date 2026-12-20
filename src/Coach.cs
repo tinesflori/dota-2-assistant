@@ -366,9 +366,26 @@ namespace DotaAssistant
         private void ApplyPostMatchResult(MatchInfo m, List<MatchInfo> list, long acc)
         {
             try { ApplyMatchesToUi(list, acc, m.MatchId); } catch { }
-            string analysis = OpenDota.AnalyzeMatch(m);
+            string analysis = OpenDota.AnalyzeMatch(m, list);
+            // Цели прошлой игры: проверяем на этом матче и сохраняем новые цели на следующую игру.
+            List<MatchGoalResult> prevRes = new List<MatchGoalResult>();
+            try { prevRes = MatchGoals.EvaluatePrevious(MatchGoals.LoadStore(), m); } catch { }
+            string prevLine = MatchGoals.PreviousResultsLine(prevRes);
+            List<MatchGoal> newGoals = new List<MatchGoal>();
+            try { newGoals = MatchGoals.BuildGoals(m, list); } catch { }
             string fileName = Path.Combine(AppPaths.ReportsDir, "postmatch_" + m.MatchId.ToString(CultureInfo.InvariantCulture) + ".txt");
-            try { File.WriteAllText(fileName, "Dota 2 Помощник — разбор матча\r\n\r\n" + analysis, new UTF8Encoding(false)); } catch { }
+            StringBuilder report = new StringBuilder();
+            report.AppendLine("Dota 2 Помощник — разбор матча");
+            report.AppendLine();
+            report.Append(analysis);
+            if (prevLine.Length > 0)
+            {
+                report.AppendLine();
+                report.AppendLine("--- Цели с прошлой игры ---");
+                report.AppendLine(prevLine);
+            }
+            try { File.WriteAllText(fileName, report.ToString(), new UTF8Encoding(false)); } catch { }
+            try { MatchGoals.SaveStore(m.MatchId.ToString(CultureInfo.InvariantCulture), m.HeroName, newGoals); } catch { }
             // Умный закуп: уточняем исход матча в личной истории покупок (победа/поражение, длительность, KDA).
             try
             {
@@ -387,9 +404,11 @@ namespace DotaAssistant
             {
                 try
                 {
+                    string goalTip = newGoals.Count > 0 ? "\r\n🎯 Цель на следующую игру: " + MatchGoals.FormatGoalLine(newGoals[0]) : "";
+                    if (prevLine.Length > 0) goalTip += "\r\n" + prevRes[0].Line;
                     _tray.ShowBalloonTip(7000, "Dota 2 Помощник — разбор матча",
                         hero + " · " + (m.Win ? "Победа" : "Поражение") + " · KDA " + m.Kills + "/" + m.Deaths + "/" + m.Assists + " · GPM " + m.Gpm +
-                        "\r\nПодробный разбор — на вкладке «Разбор матчей».", ToolTipIcon.Info);
+                        goalTip + "\r\nПодробный разбор — на вкладке «Разбор матчей».", ToolTipIcon.Info);
                 }
                 catch { }
             }

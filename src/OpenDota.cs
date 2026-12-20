@@ -409,6 +409,12 @@ namespace DotaAssistant
 
         public static string AnalyzeMatch(MatchInfo m)
         {
+            return AnalyzeMatch(m, null);
+        }
+
+        /// <summary>Разбор матча + динамика за 7 дней относительно своего среднего + персональные цели на следующую игру.</summary>
+        public static string AnalyzeMatch(MatchInfo m, List<MatchInfo> history)
+        {
             StringBuilder sb = new StringBuilder();
             double min = m.Minutes;
             double lhmin = m.LastHits / min;
@@ -471,6 +477,25 @@ namespace DotaAssistant
                 sb.AppendLine("ℹ Матч был коротким (меньше 15 минут) — часть выводов может быть неточной.");
             }
             sb.AppendLine();
+
+            if (history != null && history.Count > 0)
+            {
+                string weekly = MatchGoals.WeeklyLine(m, history);
+                if (weekly.Length > 0)
+                {
+                    sb.AppendLine("--- Динамика за 7 дней ---");
+                    sb.AppendLine(weekly);
+                    sb.AppendLine();
+                }
+            }
+            List<MatchGoal> goals = MatchGoals.BuildGoals(m, history);
+            if (goals.Count > 0)
+            {
+                sb.AppendLine("--- Цели на следующую игру ---");
+                sb.AppendLine(MatchGoals.GoalsLine(goals));
+                sb.AppendLine();
+            }
+
             if (issues.Count > 0)
                 sb.AppendLine("Главный приоритет: " + issues[0].Text);
             else
@@ -513,7 +538,101 @@ namespace DotaAssistant
             if (gpmIssue >= 2) zones.Add("доход/GPM (" + gpmIssue + " из " + n + " матчей)");
             if (zones.Count > 0) s += "\nГлавные зоны роста: " + string.Join(", ", zones.ToArray()) + ".";
             else s += "\nЯвных системных провалов в последних матчах нет.";
+            string week = MatchGoals.WeeklyOverview(matches);
+            if (week.Length > 0) s += "\n" + week;
             return s;
+        }
+
+        /// <summary>Публичная статистика героя (винрейт/пики в пабе) из OpenDota /heroStats, кэш 1 день.</summary>
+        public class HeroPubStat
+        {
+            public int HeroId;
+            public double WinRate;
+            public int Picks;
+        }
+
+        private static Dictionary<int, HeroPubStat> _pubStats = null;
+        private static readonly object _pubStatsLock = new object();
+
+        public static Dictionary<int, HeroPubStat> GetHeroPubStats(out string error)
+        {
+            error = "";
+            lock (_pubStatsLock)
+            {
+                if (_pubStats != null) return _pubStats;
+            }
+            Dictionary<int, HeroPubStat> res = new Dictionary<int, HeroPubStat>();
+            string cache = Path.Combine(AppPaths.CacheDir, "hero_stats.json");
+            bool fresh = false;
+            try { fresh = File.Exists(cache) && (DateTime.Now - File.GetLastWriteTime(cache)).TotalDays < 1; } catch { }
+            if (fresh)
+            {
+                try
+                {
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    ser.MaxJsonLength = 16 * 1024 * 1024;
+                    List<HeroPubStat> saved = ser.Deserialize<List<HeroPubStat>>(File.ReadAllText(cache, Encoding.UTF8));
+                    if (saved != null)
+                    {
+                        foreach (HeroPubStat h in saved)
+                            if (h != null && h.HeroId > 0 && h.WinRate > 0) res[h.HeroId] = h;
+                        if (res.Count > 0) { lock (_pubStatsLock) { _pubStats = res; } return res; }
+                    }
+                }
+                catch { }
+            }
+            try
+            {
+                string json = HttpGet("https://api.opendota.com/api/heroStats");
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                ser.MaxJsonLength = 16 * 1024 * 1024;
+                object[] arr = ser.DeserializeObject(json) as object[];
+                if (arr != null)
+                {
+                    foreach (object o in arr)
+                    {
+                        Dictionary<string, object> d = o as Dictionary<string, object>;
+                        if (d == null) continue;
+                        int id = GetInt(d, "id");
+                        int pubPick = GetInt(d, "pub_pick");
+                        int pubWin = GetInt(d, "pub_win");
+                        if (id <= 0 || pubPick <= 0 || pubWin <= 0) continue;
+                        HeroPubStat st = new HeroPubStat();
+                        st.HeroId = id;
+                        st.Picks = pubPick;
+                        st.WinRate = 100.0 * pubWin / pubPick;
+                        res[id] = st;
+                    }
+                    if (res.Count > 0)
+                    {
+                        try
+                        {
+                            List<HeroPubStat> list = new List<HeroPubStat>(res.Values);
+                            list.Sort(delegate(HeroPubStat a, HeroPubStat b) { return a.HeroId.CompareTo(b.HeroId); });
+                            File.WriteAllText(cache, ser.Serialize(list), new UTF8Encoding(false));
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch (Exception ex) { error = ex.Message; }
+            if (res.Count == 0)
+            {
+                // Сеть недоступна — пробуем устаревший кэш (лучше, чем ничего).
+                try
+                {
+                    if (File.Exists(cache))
+                    {
+                        JavaScriptSerializer ser = new JavaScriptSerializer();
+                        ser.MaxJsonLength = 16 * 1024 * 1024;
+                        List<HeroPubStat> saved = ser.Deserialize<List<HeroPubStat>>(File.ReadAllText(cache, Encoding.UTF8));
+                        if (saved != null) foreach (HeroPubStat h in saved) if (h != null && h.HeroId > 0 && h.WinRate > 0) res[h.HeroId] = h;
+                    }
+                }
+                catch { }
+            }
+            if (res.Count > 0) { lock (_pubStatsLock) { _pubStats = res; } }
+            return res;
         }
 
         // ============================ БИЛДЫ И ТАЙМИНГИ ПРЕДМЕТОВ ============================

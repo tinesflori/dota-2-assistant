@@ -198,6 +198,11 @@ namespace DotaAssistant
                         Rectangle b = _invokerForm.Bounds;
                         if (x < b.Right + 8 && x + _trainingForm.Width > b.Left - 8) y = Math.Max(y, b.Bottom + 4);
                     }
+                    if (_invokerClassicForm != null && _invokerClassicForm.Visible)
+                    {
+                        Rectangle b = _invokerClassicForm.Bounds;
+                        if (x < b.Right + 8 && x + _trainingForm.Width > b.Left - 8) y = Math.Max(y, b.Bottom + 4);
+                    }
                     if (_lotusForm != null && _lotusForm.Visible)
                     {
                         Rectangle b = _lotusForm.Bounds;

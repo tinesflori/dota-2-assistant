@@ -13,6 +13,7 @@ namespace DotaAssistant
         private NumericUpDown nudScale;
         private NumericUpDown nudOpacity;
         private ComboBox cboPos;
+        private ComboBox cboStyle;
         private CheckBox chkReset;
         private Button btnOk;
         private Button btnCancel;
@@ -37,14 +38,14 @@ namespace DotaAssistant
         public InvokerComboSettingsForm(AppSettings s)
         {
             _settings = s ?? new AppSettings();
-            Text = "Настройки комбо-панели Invoker — Dota 2 Помощник";
+            Text = "Настройки панели Invoker — Dota 2 Помощник";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
             TopMost = true;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(392, 322);
+            ClientSize = new Size(392, 346);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(245, 246, 250);
 
@@ -138,26 +139,39 @@ namespace DotaAssistant
             cboPos.Width = 190;
             Controls.Add(cboPos);
 
+            Label lStyle = new Label();
+            lStyle.Text = "Вид панели:";
+            lStyle.AutoSize = true;
+            lStyle.Location = new Point(18, 206);
+            Controls.Add(lStyle);
+            cboStyle = new ComboBox();
+            cboStyle.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboStyle.Items.AddRange(new string[] { "Старая (только КД способностей)", "Новая (комбо-конструктор)" });
+            cboStyle.SelectedIndex = string.Equals(_settings.InvokerPanelStyle, "combo", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            cboStyle.Location = new Point(178, 203);
+            cboStyle.Width = 190;
+            Controls.Add(cboStyle);
+
             chkReset = new CheckBox();
             chkReset.Text = "Сбросить все 6 комбо к стандартным";
             chkReset.Checked = false;
             chkReset.AutoSize = true;
-            chkReset.Location = new Point(18, 206);
+            chkReset.Location = new Point(18, 236);
             Controls.Add(chkReset);
 
             Label note = new Label();
-            note.Text = "Панель перетаскивается мышью за заголовок; ПКМ по заголовку открывает эти настройки.\nЧем меньше размер — тем компактнее панель. Комбо, выбранное комбо и АВТО сохраняются автоматически.";
+            note.Text = "Старая панель — простой список КД скиллов Invoker (как в ранних версиях). Новая — компактный комбо-конструктор с шагами и АВТО.\nПанель перетаскивается мышью за заголовок; ПКМ по заголовку комбо-панели открывает эти настройки.";
             note.Font = new Font("Segoe UI", 8.2f);
             note.ForeColor = Color.FromArgb(110, 120, 140);
-            note.Location = new Point(18, 230);
-            note.Size = new Size(360, 46);
+            note.Location = new Point(18, 262);
+            note.Size = new Size(360, 38);
             Controls.Add(note);
 
             btnOk = new Button();
             btnOk.Text = "Сохранить";
             btnOk.Width = 92;
             btnOk.Height = 30;
-            btnOk.Location = new Point(196, 284);
+            btnOk.Location = new Point(196, 308);
             btnOk.BackColor = Color.FromArgb(46, 160, 67);
             btnOk.ForeColor = Color.White;
             btnOk.FlatStyle = FlatStyle.Flat;
@@ -173,7 +187,7 @@ namespace DotaAssistant
             btnCancel.Text = "Отмена";
             btnCancel.Width = 92;
             btnCancel.Height = 30;
-            btnCancel.Location = new Point(294, 284);
+            btnCancel.Location = new Point(294, 308);
             btnCancel.DialogResult = DialogResult.Cancel;
             Controls.Add(btnCancel);
 
@@ -188,6 +202,7 @@ namespace DotaAssistant
             s.InvokerComboAutoSwitcher = chkAuto.Checked;
             s.InvokerComboScale = (int)nudScale.Value;
             s.InvokerComboOpacity = (int)nudOpacity.Value;
+            s.InvokerPanelStyle = cboStyle.SelectedIndex == 1 ? "combo" : "classic";
             string pos = IndexToPos(cboPos.SelectedIndex);
             if (pos != "custom")
             {

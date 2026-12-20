@@ -66,6 +66,13 @@ namespace DotaAssistant
                     _invokerForm.Invalidate();
                     _invokerForm.KeepOnTop();
                 }
+                if (_invokerClassicForm != null && _settings != null)
+                {
+                    _invokerClassicForm.ApplyLook(_settings.InvokerComboScale / 100f, _settings.InvokerComboOpacity);
+                    ApplyInvokerCooldownPanelPosition();
+                    _invokerClassicForm.Invalidate();
+                    _invokerClassicForm.KeepOnTop();
+                }
                 if (_lotusForm != null && _settings != null)
                 {
                     _lotusForm.ApplyLook(_settings.EnemyCooldownScale / 100f, _settings.EnemyCooldownOpacity);

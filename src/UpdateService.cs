@@ -13,7 +13,7 @@ namespace DotaAssistant
     /// <summary>Версия и ссылки программы (используются для проверки обновлений на GitHub).</summary>
     public static class AppInfo
     {
-        public const string Version = "1.29.2";
+        public const string Version = "1.30.0";
         public const string Repo = "tinesflori/dota-2-assistant";
         public const string GitHubUrl = "https://github.com/" + Repo;
         public const string ReleasesPageUrl = "https://github.com/" + Repo + "/releases/latest";
@@ -37,6 +37,8 @@ namespace DotaAssistant
         public string PublishedAt { get; set; }
         public List<UpdateAsset> Assets { get; set; }
         public UpdateAsset SetupAsset { get; set; }
+        /// <summary>Лёгкое обновление: один exe (~64 МБ) вместо полного установщика (~191 МБ).</summary>
+        public UpdateAsset ExeAsset { get; set; }
 
         public ReleaseInfo()
         {
@@ -73,7 +75,10 @@ namespace DotaAssistant
     {
         public const string LatestApiUrl = "https://api.github.com/repos/" + AppInfo.Repo + "/releases/latest";
         public const string SetupAssetName = "DotaAssistant_Setup.exe";
+        public const string ExeAssetName = "DotaAssistant.exe";
         public const string DefaultDownloadUrl = "https://github.com/" + AppInfo.Repo + "/releases/latest/download/" + SetupAssetName;
+        public const string DefaultExeDownloadUrl = "https://github.com/" + AppInfo.Repo + "/releases/latest/download/" + ExeAssetName;
+        public const string ApplyUpdateArg = "--apply-update";
 
         private static string Str(Dictionary<string, object> d, string key)
         {
@@ -152,6 +157,7 @@ namespace DotaAssistant
                     }
                     r.Assets.Add(ua);
                     if (string.Equals(ua.Name, SetupAssetName, StringComparison.OrdinalIgnoreCase) && ua.Url.Length > 0) r.SetupAsset = ua;
+                    if (string.Equals(ua.Name, ExeAssetName, StringComparison.OrdinalIgnoreCase) && ua.Url.Length > 0) r.ExeAsset = ua;
                 }
             }
             return r;
@@ -252,15 +258,38 @@ namespace DotaAssistant
         /// </summary>
         public static string DownloadSetupFile(ReleaseInfo latest, Action<long, long> progress, Func<bool> isCancelled, out string error)
         {
+            UpdateAsset asset = latest != null ? latest.SetupAsset : null;
+            string tag = latest != null ? (latest.Tag ?? "") : "";
+            return DownloadAssetFile(SetupAssetName, DefaultDownloadUrl, asset, tag, progress, isCancelled, out error);
+        }
+
+        /// <summary>
+        /// Скачивает лёгкий файл обновления DotaAssistant.exe (~64 МБ) — без полного установщика.
+        /// </summary>
+        public static string DownloadExeFile(ReleaseInfo latest, Action<long, long> progress, Func<bool> isCancelled, out string error)
+        {
+            UpdateAsset asset = latest != null ? latest.ExeAsset : null;
+            string tag = latest != null ? (latest.Tag ?? "") : "";
+            return DownloadAssetFile(ExeAssetName, DefaultExeDownloadUrl, asset, tag, progress, isCancelled, out error);
+        }
+
+        /// <summary>Можно ли обновляться лёгким путём (в релизе есть ассет DotaAssistant.exe).</summary>
+        public static bool CanUseExeUpdate(ReleaseInfo latest)
+        {
+            return latest != null && latest.ExeAsset != null && !string.IsNullOrEmpty(latest.ExeAsset.Url);
+        }
+
+        private static string DownloadAssetFile(string assetName, string defaultUrl, UpdateAsset asset, string tag,
+            Action<long, long> progress, Func<bool> isCancelled, out string error)
+        {
             error = "";
             string dir = Path.Combine(Path.GetTempPath(), "DotaAssistant_update");
-            string finalPath = Path.Combine(dir, SetupAssetName);
+            string finalPath = Path.Combine(dir, assetName);
             string partPath = finalPath + ".part";
-            string tag = latest != null ? (latest.Tag ?? "") : "";
             string tagPath = finalPath + ".tag";
             string partTagPath = partPath + ".tag";
-            string url = (latest != null && latest.SetupAsset != null && !string.IsNullOrEmpty(latest.SetupAsset.Url)) ? latest.SetupAsset.Url : DefaultDownloadUrl;
-            long expected = (latest != null && latest.SetupAsset != null) ? latest.SetupAsset.Size : 0;
+            string url = (asset != null && !string.IsNullOrEmpty(asset.Url)) ? asset.Url : defaultUrl;
+            long expected = asset != null ? asset.Size : 0;
             string lastErr = "";
             try
             {
@@ -347,7 +376,7 @@ namespace DotaAssistant
                         }
                         long got = new FileInfo(partPath).Length;
                         if (expected > 0 && got != expected) throw new Exception("Размер скачанного файла не совпадает: " + got + " из " + expected + " байт.");
-                        if (got < 5 * 1024 * 1024) throw new Exception("Скачанный установщик слишком маленький (" + got + " байт).");
+                        if (got < 5 * 1024 * 1024) throw new Exception("Скачанный файл обновления слишком маленький (" + got + " байт).");
                         complete = true;
                     }
                     catch (Exception ex)
@@ -359,7 +388,7 @@ namespace DotaAssistant
                 }
                 if (!complete)
                 {
-                    error = "Не удалось скачать установщик: " + lastErr;
+                    error = "Не удалось скачать файл обновления: " + lastErr;
                     return null;
                 }
                 try
@@ -379,7 +408,7 @@ namespace DotaAssistant
             }
             catch (Exception ex)
             {
-                error = "Не удалось скачать установщик: " + ex.Message;
+                error = "Не удалось скачать файл обновления: " + ex.Message;
                 return null;
             }
         }
@@ -406,6 +435,167 @@ namespace DotaAssistant
                 error = ex.Message;
                 return false;
             }
+        }
+
+        /// <summary>Аргументы для лёгкого самообновления: --apply-update &lt;pid&gt; "&lt;target exe&gt;".</summary>
+        public static string BuildApplyUpdateArgs(int waitPid, string targetExe)
+        {
+            return ApplyUpdateArg + " " + waitPid.ToString(CultureInfo.InvariantCulture) + " \"" + (targetExe ?? "").Replace("\"", "") + "\"";
+        }
+
+        public static bool TryParseApplyUpdateArgs(string[] args, out int waitPid, out string targetExe)
+        {
+            waitPid = 0;
+            targetExe = "";
+            if (args == null || args.Length < 3) return false;
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (!string.Equals(args[i], ApplyUpdateArg, StringComparison.OrdinalIgnoreCase)) continue;
+                if (i + 2 >= args.Length) return false;
+                int pid;
+                if (!int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid) || pid < 0) return false;
+                string target = (args[i + 2] ?? "").Trim().Trim('"');
+                if (target.Length == 0) return false;
+                waitPid = pid;
+                targetExe = target;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Запускает скачанный новый DotaAssistant.exe в режиме самообновления: он дождётся закрытия
+        /// текущего процесса, заменит целевой exe и снова запустит программу. Установщик не нужен.
+        /// </summary>
+        public static bool LaunchExeUpdate(string newExePath, string targetExePath, int waitPid, out string error)
+        {
+            error = "";
+            try
+            {
+                if (string.IsNullOrEmpty(newExePath) || !File.Exists(newExePath)) throw new Exception("Файл обновления не найден: " + newExePath);
+                if (string.IsNullOrEmpty(targetExePath)) throw new Exception("Не определён путь к текущей программе.");
+                ProcessStartInfo psi = new ProcessStartInfo(newExePath);
+                psi.WorkingDirectory = Path.GetDirectoryName(newExePath);
+                psi.Arguments = BuildApplyUpdateArgs(waitPid, targetExePath);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                Process.Start(psi);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static string CurrentExePath()
+        {
+            try
+            {
+                string p = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(p) && File.Exists(p)) return p;
+            }
+            catch { }
+            try
+            {
+                using (Process p = Process.GetCurrentProcess())
+                {
+                    string f = p.MainModule != null ? p.MainModule.FileName : "";
+                    if (!string.IsNullOrEmpty(f) && File.Exists(f)) return f;
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static void AppendUpdateLog(string targetExe, string line)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(targetExe);
+                string reports = Path.Combine(dir ?? "", "reports");
+                Directory.CreateDirectory(reports);
+                File.AppendAllText(Path.Combine(reports, "update.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " " + line + Environment.NewLine,
+                    new System.Text.UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Точка входа лёгкого самообновления (вызывается в самом начале Program.Main):
+        /// ждёт выхода старого процесса, заменяет целевой exe новым и запускает его.
+        /// Возвращает true, если это был режим применения обновления (дальше UI не запускаем).
+        /// </summary>
+        public static bool TryApplyPendingUpdate(string[] args)
+        {
+            int waitPid;
+            string targetExe;
+            if (!TryParseApplyUpdateArgs(args, out waitPid, out targetExe)) return false;
+            string logNote = "обновление до v" + AppInfo.Version + " применено: " + targetExe;
+            try
+            {
+                if (waitPid > 0)
+                {
+                    try
+                    {
+                        Process old = Process.GetProcessById(waitPid);
+                        if (old != null && !old.HasExited) old.WaitForExit(20000);
+                    }
+                    catch { }
+                }
+                string self = CurrentExePath();
+                if (string.IsNullOrEmpty(self) || !File.Exists(self))
+                {
+                    logNote = "не найден скачанный exe для замены (" + targetExe + ")";
+                }
+                else
+                {
+                    string dir = Path.GetDirectoryName(targetExe);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    string tmp = targetExe + ".update";
+                    Exception last = null;
+                    for (int attempt = 0; attempt < 40; attempt++)
+                    {
+                        try
+                        {
+                            File.Copy(self, tmp, true);
+                            if (File.Exists(targetExe))
+                            {
+                                try { File.Replace(tmp, targetExe, null, true); }
+                                catch { File.Copy(tmp, targetExe, true); try { File.Delete(tmp); } catch { } }
+                            }
+                            else File.Move(tmp, targetExe);
+                            last = null;
+                            break;
+                        }
+                        catch (Exception ex)
+                        {
+                            last = ex;
+                            Thread.Sleep(500);
+                        }
+                    }
+                    if (last != null) logNote = "не удалось заменить exe (" + last.Message + "): " + targetExe;
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                }
+                // Запускаем целевую программу (даже если замена не удалась — тогда стартует старая версия).
+                if (File.Exists(targetExe))
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo(targetExe);
+                    psi.WorkingDirectory = Path.GetDirectoryName(targetExe);
+                    psi.UseShellExecute = false;
+                    Process.Start(psi);
+                }
+                AppendUpdateLog(targetExe, logNote);
+            }
+            catch
+            {
+                try { if (File.Exists(targetExe)) Process.Start(new ProcessStartInfo(targetExe) { WorkingDirectory = Path.GetDirectoryName(targetExe), UseShellExecute = false }); } catch { }
+                AppendUpdateLog(targetExe, logNote + " (ошибка применения)");
+            }
+            return true;
         }
     }
 }

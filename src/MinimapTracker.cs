@@ -255,6 +255,11 @@ namespace DotaAssistant
         /// </summary>
         private void MinimapTrackTick(GsiState st)
         {
+            if (_safeModeActive)
+            {
+                HideMinimapOverlay();
+                return;
+            }
             if (_settings == null || !_settings.MinimapOverlayEnabled)
             {
                 HideMinimapOverlay();

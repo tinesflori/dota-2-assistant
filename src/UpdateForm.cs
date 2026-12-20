@@ -27,6 +27,7 @@ namespace DotaAssistant
         private bool _available;
         private bool _checking;
         private bool _downloading;
+        private bool _downloadedExe;
         private volatile bool _cancel;
 
         /// <summary>Результат очередной проверки (чтобы главное окно могло сразу обновить кнопку).</summary>
@@ -292,10 +293,11 @@ namespace DotaAssistant
             if (_downloading || _checking || _latest == null || !_available) return;
             if (MessageBox.Show(this,
                 "Скачать обновление " + _latest.Tag + " и установить его?\r\n\r\n" +
-                "Программа закроется, установщик обновит файлы и снова запустит Dota 2 Помощник. " +
+                "Программа закроется, обновит файлы и снова запустит Dota 2 Помощник. " +
                 "Настройки, сборки, история и отчёты сохранятся.",
                 "Обновление", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             _downloading = true;
+            _downloadedExe = UpdateService.CanUseExeUpdate(_latest);
             _cancel = false;
             btnCheck.Enabled = false;
             btnInstall.Enabled = false;
@@ -305,7 +307,7 @@ namespace DotaAssistant
             bar.Value = 0;
             bar.Visible = true;
             lblStatus.ForeColor = Color.FromArgb(45, 70, 120);
-            lblStatus.Text = "Скачиваю установщик...";
+            lblStatus.Text = _downloadedExe ? "Скачиваю обновление (≈ 64 МБ)..." : "Скачиваю установщик...";
             lblProgress.Text = "Не закрывай окно и не выключай интернет — после загрузки программа обновится сама.";
             ReleaseInfo rel = _latest;
             ThreadPool.QueueUserWorkItem(delegate { DownloadWorker(rel); });
@@ -314,21 +316,30 @@ namespace DotaAssistant
         private void DownloadWorker(ReleaseInfo rel)
         {
             string error;
-            string path = UpdateService.DownloadSetupFile(rel,
-                delegate(long done, long total)
+            bool exeMode = _downloadedExe;
+            Action<long, long> progress = delegate(long done, long total)
+            {
+                Ui(delegate
                 {
-                    Ui(delegate
-                    {
-                        if (!_downloading || _cancel) return;
-                        int pct = total > 2 * 1024 * 1024 ? Math.Max(0, Math.Min(100, (int)(done * 100 / total))) : 0;
-                        if (total > 2 * 1024 * 1024) bar.Value = pct;
-                        string mb = (done / 1048576.0).ToString("0.0");
-                        string tot = total > 2 * 1024 * 1024 ? (" / " + (total / 1048576.0).ToString("0.0") + " МБ (" + pct + "%)") : " МБ";
-                        lblStatus.Text = "Скачиваю установщик: " + mb + tot;
-                    });
-                },
-                delegate { return _cancel; },
-                out error);
+                    if (!_downloading || _cancel) return;
+                    int pct = total > 2 * 1024 * 1024 ? Math.Max(0, Math.Min(100, (int)(done * 100 / total))) : 0;
+                    if (total > 2 * 1024 * 1024) bar.Value = pct;
+                    string mb = (done / 1048576.0).ToString("0.0");
+                    string tot = total > 2 * 1024 * 1024 ? (" / " + (total / 1048576.0).ToString("0.0") + " МБ (" + pct + "%)") : " МБ";
+                    lblStatus.Text = (_downloadedExe ? "Скачиваю обновление: " : "Скачиваю установщик: ") + mb + tot;
+                });
+            };
+            string path = exeMode
+                ? UpdateService.DownloadExeFile(rel, progress, delegate { return _cancel; }, out error)
+                : UpdateService.DownloadSetupFile(rel, progress, delegate { return _cancel; }, out error);
+            // Если лёгкий файл не скачался (например, ассет недоступен) — автоматически пробуем полный установщик.
+            if (path == null && exeMode && !_cancel)
+            {
+                exeMode = false;
+                Ui(delegate { if (_downloading && !_cancel) { lblStatus.Text = "Скачиваю установщик..."; bar.Value = 0; } });
+                path = UpdateService.DownloadSetupFile(rel, progress, delegate { return _cancel; }, out error);
+            }
+            _downloadedExe = exeMode;
             try { BeginInvoke((MethodInvoker)delegate { if (!IsDisposed) FinishDownload(path, error); }); } catch { }
         }
 
@@ -350,7 +361,7 @@ namespace DotaAssistant
                     return;
                 }
                 lblStatus.ForeColor = Color.FromArgb(170, 70, 30);
-                lblStatus.Text = "⚠ Не удалось скачать установщик";
+                lblStatus.Text = "⚠ Не удалось скачать обновление";
                 lblProgress.Text = error;
                 try
                 {
@@ -363,17 +374,28 @@ namespace DotaAssistant
             }
             string lerr;
             int pid = Process.GetCurrentProcess().Id;
-            bool ok = UpdateService.LaunchInstaller(path, AppPaths.Root, pid, out lerr);
+            bool exeMode = _downloadedExe;
+            bool ok;
+            if (exeMode)
+            {
+                string targetExe = Environment.ProcessPath;
+                if (string.IsNullOrEmpty(targetExe)) targetExe = System.IO.Path.Combine(AppPaths.Root, "DotaAssistant.exe");
+                ok = UpdateService.LaunchExeUpdate(path, targetExe, pid, out lerr);
+            }
+            else
+            {
+                ok = UpdateService.LaunchInstaller(path, AppPaths.Root, pid, out lerr);
+            }
             if (!ok)
             {
                 _downloading = false;
                 RestoreButtons();
                 lblStatus.ForeColor = Color.FromArgb(170, 70, 30);
-                lblStatus.Text = "⚠ Не удалось запустить установщик";
+                lblStatus.Text = exeMode ? "⚠ Не удалось запустить обновление" : "⚠ Не удалось запустить установщик";
                 lblProgress.Text = lerr;
                 try
                 {
-                    MessageBox.Show(this, "Не удалось запустить установщик обновления.\n" + lerr +
+                    MessageBox.Show(this, "Не удалось запустить " + (exeMode ? "обновление" : "установщик обновления") + ".\n" + lerr +
                         "\n\nСкачай DotaAssistant_Setup.exe со страницы релизов и запусти вручную.",
                         "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
@@ -386,8 +408,8 @@ namespace DotaAssistant
             bar.Style = ProgressBarStyle.Continuous;
             bar.Value = 100;
             lblStatus.ForeColor = Color.FromArgb(30, 120, 55);
-            lblStatus.Text = "Установщик запущен — программа обновляется и перезапускается...";
-            lblProgress.Text = "Установщик обновит файлы и снова запустит Dota 2 Помощник. Настройки, сборки и матчи сохранятся.";
+            lblStatus.Text = (exeMode ? "Обновление загружено — программа обновляется и перезапускается..." : "Установщик запущен — программа обновляется и перезапускается...");
+            lblProgress.Text = (exeMode ? "Новый DotaAssistant.exe заменит текущий файл и запустит программу заново." : "Установщик обновит файлы и снова запустит Dota 2 Помощник.") + " Настройки, сборки и матчи сохранятся.";
             btnClose.Enabled = false;
             btnCheck.Enabled = false;
             btnInstall.Enabled = false;

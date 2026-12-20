@@ -111,6 +111,11 @@ namespace DotaAssistant
             try
             {
                 if (_settings == null) return;
+                if (_safeModeActive)
+                {
+                    SetFoot("Безопасный режим: помощник ластхита отключён до ручного перезапуска программы");
+                    return;
+                }
                 _settings.LastHitHelperEnabled = !_settings.LastHitHelperEnabled;
                 _settings.Save();
                 UpdateLastHitTrayText();
@@ -193,7 +198,7 @@ namespace DotaAssistant
             bool gsiDead = st != null && st.IsPlaying && st.HeroId > 0 && !st.HeroAlive;
             // Работаем, когда открыта Dota 2 (даже в демо-режиме без GSI), но герой не мёртв.
             // Звёзды показываем только поверх самой игры (при alt-tab помощник спит).
-            bool active = !_demo && _settings != null && _settings.LastHitHelperEnabled &&
+            bool active = !_demo && !_safeModeActive && _settings != null && _settings.LastHitHelperEnabled &&
                           SteamLocator.IsDotaRunning() && SteamLocator.IsDotaForeground() && !gsiDead;
             if (!active)
             {
@@ -243,7 +248,7 @@ namespace DotaAssistant
                 _lastHitCaptureRect = capRect;
                 _lastHitScreenRect = scr;
                 try { _lastHitCapture = new Bitmap(capRect.Width, capRect.Height, PixelFormat.Format24bppRgb); }
-                catch { return; }
+                catch (Exception ex) { CaptureWatchdogReportCaptureError("буфер захвата: " + ex.Message); return; }
             }
             if (_lastHitCapture == null) return;
 
@@ -493,7 +498,19 @@ namespace DotaAssistant
                     }
                 }
             }
-            catch { stars = null; }
+            catch (Exception ex)
+            {
+                stars = null;
+                string msg = ex.Message;
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (!IsDisposed) CaptureWatchdogReportCaptureError(msg);
+                    });
+                }
+                catch { }
+            }
             try
             {
                 BeginInvoke((MethodInvoker)delegate
@@ -513,6 +530,11 @@ namespace DotaAssistant
                 return;
             }
             DateTime now = DateTime.Now;
+            if (stars != null)
+            {
+                _wdLastScanOkAt = now;
+                _wdCaptureFailStreak = 0;
+            }
             _lastHitBarsWereVisible = barCount > 0;
             if (stars == null)
             {

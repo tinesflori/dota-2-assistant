@@ -28,7 +28,7 @@
 
 - В верхней панели есть кнопка **«↻ Обновления»** (и пункт **«↻ Проверить обновления»** в меню трея) — открывает окно обновлений со списком изменений и кнопкой установки.
 - Программа **сама** проверяет последний релиз на GitHub при запуске (бесплатно, без ключей и регистрации). Если на GitHub вышла новая версия — кнопка в верхней панели становится оранжевой **«⬆ Обновить vX.Y.Z»**, а в трее появляется уведомление (один раз для каждой версии).
-- В окне обновлений нажми **«⬇ Установить vX.Y.Z»** — программа скачает `DotaAssistant_Setup.exe` (с прогрессом, докачкой и повторами при обрыве связи), запустит его в тихом режиме обновления и закроется. Установщик дождётся закрытия программы, обновит файлы в **той же папке**, настроит GSI и снова запустит Dota 2 Помощник. **Настройки, свои сборки, история и отчёты сохраняются**; голосовой пак повторно не скачивается, а с v1.27.0 ИИ в программе больше нет.
+- В окне обновлений нажми **«⬇ Установить vX.Y.Z»** — с **v1.30.0** программа скачивает только новый **`DotaAssistant.exe`** (~64 МБ вместо установщика ~191 МБ; с прогрессом, докачкой и повторами при обрыве связи). Скачанный exe запускается в служебном режиме `--apply-update`, дожидается закрытия программы, заменяет её файл и снова запускает Dota 2 Помощник. Если лёгкий ассет недоступен или не скачался — автоматически используется прежний путь через `DotaAssistant_Setup.exe` (тихая установка в ту же папку). **Настройки, свои сборки, история и отчёты сохраняются**; голосовой пак повторно не скачивается, а с v1.27.0 ИИ в программе больше нет.
 - Если интернета нет или GitHub недоступен — программа продолжает работать как обычно, в окне обновлений можно нажать «↻ Проверить обновления» ещё раз или открыть страницу релизов кнопкой «Открыть на GitHub».
 
 **Запуск без установки (портативная версия):**
@@ -157,6 +157,37 @@
 - **История тренировок:** каждая тренировка (при выключении, смене/конце матча, закрытии программы) сохраняется в `learning\last_hit_profile.json`: дата, герой, взято/упущено, точность, лучшая серия, длительность. В заголовке панели «ТРЕНИРОВКА ЛАСТХИТА» и в отчёте показывается `🧠 сигнал раньше на 180 мс (ср. 400 мс, 6 проб)` и прогресс `📈 за 7 дней: 78% (+14% к прошлой неделе: 64%)`. Строк в панели по-прежнему 6.
 - **Где учится:** обучение работает всегда, когда включены помощник ластхита, GSI-счётчики и «Обучение ластхита» — даже без режима тренировки. В демо-режиме и тестах файлы не пишутся.
 - **Управление:** трей **«Обучение ластхита: вкл/выкл»** (`LastHitLearningEnabled`, по умолчанию вкл) и **«Сбросить обучающую статистику…»** — удаляет `learning\buy_history.json` и `learning\last_hit_profile.json` (с подтверждением). Всё локально, без ИИ и без отправки наружу.
+
+### 2.6. 🧩 Прогресс к следующему предмету и компоненты (v1.30.0)
+- **В «Герой и билд» и оверлее:** для следующего предмета показывается наглядный прогресс — `Прогресс к «Battle Fury»: 1100 / 3900 зол. (28%) · осталось 2800 зол. (в кармане 500 → не хватает 2300) ≈ 6 мин при GPM 400` и разбивка по компонентам: `Компоненты «Battle Fury»: докупить — Ring of Health (700), Void Stone (700) — 1400 зол. · уже есть: ✓ Broadsword (1000), ✓ Quelling Blade (100)`.
+- **В списке билда:** у следующего недостающего предмета в колонке статуса — `⏳ 28% · осталось 2300 зол.` или `✓ готово — покупай!`.
+- **Логика:** `BuildProgress` разбирает предмет на базовые компоненты (до 8 уровней), учитывает уже собранные промежуточные предметы (например, Perseverance раскладывается на Ring of Health + Void Stone), ручные отметки «Я купил», золото в кармане и твой GPM. Предметы без компонентов (Blink, Aghanim's Shard) показывают только прогресс по золоту.
+
+### 2.7. 🎯 Драфт-помощник (v1.30.0)
+- **Во время драфта** (GSI `HERO_SELECTION` / `STRATEGY_TIME` / `PRE_GAME` и экранный драфт) в оверлее и в контексте вкладки «Что делать?» появляется сводка:
+  - **🛡 Опасаться:** враги с их угрозами — `Riki (невидимость) · Zeus (магия) · Phantom Assassin (физ. урон, уклонение)`.
+  - **🎯 Взять в ответ:** до 3 героев, подобранных по матчапам врагов из OpenDota (кэш `cache\matchups_*.json`, 7 дней): винрейт против конкретных врагов + паб-винрейт, с учётом твоей позиции (если выбрана в настройках) — `Axe (поз. 3 · винрейт 52% · против врагов 54%)`.
+  - **🤝 Синергия:** роли союзников (контроль/инициация, поддержка, керри, урон) и совет, как играть с ними.
+  - **📊 Твой герой:** позиция, винрейт в пабе (`api.opendota.com/api/heroStats`, кэш `cache\hero_stats.json`, 1 день) и винрейт против врагов по матчапам.
+- **Оверлей:** заголовок `Драфт · <герой>`, строки «Свои / Враги», угрозы и контр-пики, синергия и винрейт, а внизу — контр-предметы против врагов. Уже выбранные герои (свои, союзники, враги) в контр-пиках не предлагаются.
+- **Без сети:** если OpenDota недоступна, показываются угрозы и синергия по ролям, а матчапы подтянутся при следующем драфте (используется устаревший кэш, если он есть).
+
+### 2.8. 📈 Послематчевые цели и динамика за 7 дней (v1.30.0)
+- **После каждого матча** разбор (вкладка «Разбор матчей», `reports\postmatch_*.txt`, уведомление в трее) дополняется:
+  - **`--- Динамика за 7 дней ---`** — матчей за неделю, винрейт, средние GPM / LH в минуту / смертей на 10 мин / KDA; сравнение текущего матча со своим средним: `GPM 420 (▲ +15 к среднему) · LH/мин 4.5 (▼ -0.4 к среднему) · смертей/10 1.2 (▲ -0.4 к среднему)`.
+  - **`--- Цели на следующую игру ---`** — 2–3 конкретные цели по слабым местам матча и своему среднему: `GPM: ≥ 480`, `Смерти: ≤ 1.5 на 10 мин`, `Фарм: ≥ 5.2 LH/мин (≈ 52 LH к 10-й минуте)`. Если матч ровный — цели «удержать доход/фарм и дисциплину».
+- **Проверка целей:** цели сохраняются локально в `learning\match_goals.json`. В следующем матче разбор показывает `✅ Цель прошлой игры выполнена: GPM ≥ 480 (сейчас 520)` или `❌ ... (сейчас 410)`, а в уведомлении — первую цель на следующую игру.
+- **Сводка вкладки «Разбор матчей»:** к средней статистике последних матчей добавляется строка `📈 За 7 дней: матчей N, винрейт W% · средние: GPM … · LH/мин … · смертей/10 мин … · KDA …`.
+
+### 2.9. 🛡 Watchdog захвата/OCR и восстановление после сбоев (v1.30.0)
+- **Watchdog (`CaptureWatchdog`):** раз в секунду проверяет экран, фокус Dota 2 и «здоровье» последнего скана ластхита. При смене разрешения/смещении экрана, возврате в Dota после alt-tab (от 2 с), 3 ошибках захвата подряд или отсутствии успешных сканов 12+ с (когда помощник ластхита должен работать) автоматически переинициализирует захват: сбрасывает anchor OCR урона (`HeroDamageReader.ResetLayoutAnchor`), пересоздаёт буфер кадра, отбрасывает устаревшие фоновые результаты (epoch), очищает треки звёзд; при смене разрешения дополнительно сбрасывает урон/калибровку мини-карты и перечитывает HUD. События пишутся в `reports\watchdog.log` и в диагностику ластхита; в строке состояния — `🔄 Захват перезапущен: <причина>`.
+- **Crash-recovery (`CrashRecovery`):** любое необработанное исключение пишется в `error.log` (поток/тип/стек) и в `reports\crash_events.log`. При первом падении программа автоматически перезапускается; если падения повторяются в течение 10 минут — перезапуск идёт с ключом **`--safe-mode`**: оверлей, OCR, помощник ластхита, мини-карта, драфт-скан, панели КД/лотосов/рун отключаются **только в памяти** (файл `settings.json` не меняется), а после запуска показывается уведомление и запись в `error.log`. Повторное падение уже в безопасном режиме автоперезапуск останавливает (защита от цикла); ручной перезапуск возвращает обычный режим.
+- **Обычный безопасный режим после аварийного завершения** (`.session.lock` от зависания/перезагрузки ПК) сохранён: интервал авто-OCR ограничивается.
+
+### 2.10. 🌀 Панель Invoker: старая панель КД вернулась (v1.30.0)
+- **По умолчанию снова старая простая панель КД способностей Invoker** (`InvokerPanelStyle = "classic"`): заголовок `INVOKER — КД СПОСОБНОСТЕЙ`, список вызванных скиллов с оставшимся кулдауном/зарядами (как в v1.17.0–v1.22.x), перетаскивание мышью, размер/прозрачность/положение из настроек панели Invoker.
+- **Новая компактная комбо-панель никуда не делась:** трей → **«Вид панели Invoker: старая (КД) → новая (комбо)»** или окно **«Настройки панели Invoker…»** (поле «Вид панели»). Выбор сохраняется в `settings.json`; старые настройки без этого поля открываются со старой панелью.
+- Обе панели учитываются при выборе позиции остальных окон (лотосы, руны, тренировка ластхита), чтобы не перекрывать друг друга.
 
 ### 3. 🎯 Герой и билд (вкладка «Герой и билд»)
 - **Автоопределение героя** через официальный Dota 2 Game State Integration (GSI): Dota 2 сама отправляет локально на `127.0.0.1:59231` данные о герое, уровне, K/D/A, LH/DN, золоте, GPM/XPM, времени игры, счёте, предметах в инвентаре (слоты, рюкзак, тайник, телепорт, нейтральный слот) и способностях героя (блок `abilities`). Работает и на стадии стратегии — билд можно посмотреть ещё до начала матча. Способности и кулдауны **врагов** GSI не передаёт — их вижн-способности и кулдауны отслеживаются в окне «КД врагов» по клику (см. выше).
@@ -324,7 +355,8 @@ DotaAssistant\
 │   (MainForm, Coach / CoachMore — события, компоненты, враги из драфта, авторазбор,
 │    AdviceTab, OverlayForm, OverlayService, Services, WebClients, VoiceService, VoiceInstallForm, BuildStore, BuildEditorForm,
 │    GsiServer, OpenDota, OcrService, RuleEngine, Settings, SystemGuard, SmartBuy, BuyHistory, SmartBuyUi,
-│    BuildRolePolicy, LastHitLearning, LastHitLearningUi, LastHitDiag,
+│    BuildRolePolicy, BuildProgress, LastHitLearning, LastHitLearningUi, LastHitDiag, DraftAdvisor, DraftAssistant,
+│    MatchGoals, CaptureWatchdog, CrashRecovery,
 │    InvokerSkills, InvokerCombo, InvokerComboAssets, InvokerComboForm, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, CooldownForm/CooldownPanel…) 
 ├─ custom_builds.json       ← свои сборки героев по позициям (создаётся при сохранении, не в git)
 ├─ rules.json               ← база правил ошибок
@@ -333,11 +365,11 @@ DotaAssistant\
 ├─ tools\piper\             ← русские голоса Piper: Ирина, Денис, Дмитрий, Руслан + движок (не в git, скачиваются из релиза)
 ├─ cache\                   ← кэш справочников героев/предметов и билдов OpenDota (не в git)
 ├─ history\                 ← история найденных ошибок и скриншоты (не в git)
-├─ learning\                ← обучающие данные: история покупок buy_history.json и профиль ластхита (не в git, локально)
-└─ reports\                 ← отчёты диагностики, разборы матчей и служебные логи (не в git)
+├─ learning\                ← обучающие данные: история покупок buy_history.json, профиль ластхита, цели match_goals.json (не в git, локально)
+└─ reports\                 ← отчёты диагностики, разборы матчей и служебные логи watchdog.log, update.log, crash_events.log, safety.log (не в git)
 ```
 
-На GitHub в релизе лежат: `DotaAssistant_Setup.exe` (готовый установщик для пользователей — внутри уже программа, OCR и все 4 русских голоса Piper), `DotaAssistant_tools.zip` (OCR-движок для `fetch_tools.ps1`), `DotaAssistant_voice_ru.zip` (базовый голосовой пак Piper + Ирина для портативной версии) и отдельные голоса `DotaAssistant_voice_denis.zip`, `DotaAssistant_voice_dmitri.zip`, `DotaAssistant_voice_ruslan.zip` (~13 МБ каждый — их программа скачивает сама из окна «Голоса»). В git не попадают `*.exe`, `tools\tesseract\`, `tools\piper\`, `settings.json` (личные настройки), `cache\`, `history\`, `reports\`, `learning\` — см. `.gitignore`.
+На GitHub в релизе лежат: `DotaAssistant_Setup.exe` (готовый установщик для пользователей — внутри уже программа, OCR и все 4 русских голоса Piper), **`DotaAssistant.exe`** (тот же exe отдельным ассетом ~64 МБ для лёгкого обновления из программы, с v1.30.0), `DotaAssistant_tools.zip` (OCR-движок для `fetch_tools.ps1`), `DotaAssistant_voice_ru.zip` (базовый голосовой пак Piper + Ирина для портативной версии) и отдельные голоса `DotaAssistant_voice_denis.zip`, `DotaAssistant_voice_dmitri.zip`, `DotaAssistant_voice_ruslan.zip` (~13 МБ каждый — их программа скачивает сама из окна «Голоса»). В git не попадают `*.exe`, `tools\tesseract\`, `tools\piper\`, `settings.json` (личные настройки), `cache\`, `history\`, `reports\`, `learning\` — см. `.gitignore`.
 
 ---
 
@@ -380,7 +412,7 @@ powershell -ExecutionPolicy Bypass -File make_installer.ps1 # собрать Dot
 
 После `build.ps1` программу можно запускать: `run.bat` или `DotaAssistant.exe`. Готовый установщик появится в папке `DotaAssistant_Dist` рядом с папкой проекта.
 
-Исходники: `src\*.cs` (MainForm, Coach, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerCombo, InvokerComboAssets, InvokerComboForm, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, OverlayService, Services, WebClients, UpdateService, UpdateForm, VoiceService, VoiceInstallForm, VoiceManagerForm, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, Settings, SystemGuard, AppPaths, а также `src\Compat\JavaScriptSerializer.cs` — совместимая замена JavaScriptSerializer для .NET 8 поверх System.Text.Json) и `setup\Setup.cs`. Для голоса используется NuGet-пакет `System.Speech` (8.0) и локальный Piper; WMI-диагностика — пакет `System.Management` (8.0).
+Исходники: `src\*.cs` (MainForm, Coach, CoachMore, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, DraftAdvisor, DraftAssistant, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerCombo, InvokerComboAssets, InvokerComboForm, InvokerComboSettingsForm, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, OverlayService, Services, WebClients, UpdateService, UpdateForm, BuildProgress, BuildRolePolicy, SmartBuy, BuyHistory, SmartBuyUi, MatchGoals, CaptureWatchdog, CrashRecovery, VoiceService, VoiceInstallForm, VoiceManagerForm, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, Settings, SystemGuard, AppPaths, а также `src\Compat\JavaScriptSerializer.cs` — совместимая замена JavaScriptSerializer для .NET 8 поверх System.Text.Json) и `setup\Setup.cs`. Для голоса используется NuGet-пакет `System.Speech` (8.0) и локальный Piper; WMI-диагностика — пакет `System.Management` (8.0).
 
 ### 🧱 Сервисы, память и отказ от ИИ (v1.26.0 → v1.27.0)
 

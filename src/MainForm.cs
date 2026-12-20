@@ -182,6 +182,7 @@ namespace DotaAssistant
         private Button btnOverlayAdvice;
 
         private bool _demo = false;
+        private bool _safeModeActive = false;
 
         public MainForm() : this(false) { }
 
@@ -191,6 +192,23 @@ namespace DotaAssistant
             AppPaths.EnsureDirs();
             _settings = AppSettings.Load();
             if (!_demo) CheckSessionSafety();
+            _safeModeActive = CrashRecovery.SafeModeActive;
+            if (_safeModeActive)
+            {
+                // Безопасный режим после повторного сбоя: отключаем тяжёлые/рискованные подсистемы
+                // только в памяти — settings.json на диске не трогаем, чтобы ручной перезапуск вернул всё как было.
+                _settings.OverlayEnabled = false;
+                _settings.LastHitHelperEnabled = false;
+                _settings.LastHitTrainingEnabled = false;
+                _settings.MinimapOverlayEnabled = false;
+                _settings.LotusControllerEnabled = false;
+                _settings.RunesRoshanTrackerEnabled = false;
+                _settings.EnemyCooldownPanelEnabled = false;
+                _settings.InvokerCooldownPanelEnabled = false;
+                string safeMsg = "⚠ Безопасный режим после повторного сбоя: оверлей, OCR, помощник ластхита и сканирование экрана отключены. Настройки не изменены — перезапусти программу вручную, чтобы вернуть обычный режим.";
+                _safeModeNotice = _safeModeNotice.Length > 0 ? _safeModeNotice + " " + safeMsg : safeMsg;
+                CrashRecovery.LogSafeModeStart();
+            }
             try { VoiceService.SetVoice(_settings.VoiceName); } catch { }
             try { HeroPortraits.EnsureAllAsync(); } catch { }
             try { MinimapAssets.EnsureAllAsync(); } catch { }
@@ -202,6 +220,7 @@ namespace DotaAssistant
             StartGsi();
             InitLastHitHelper();
             InitLotusShrineTracker();
+            InitCaptureWatchdog();
 
             Load += delegate
             {
@@ -223,7 +242,8 @@ namespace DotaAssistant
                 }
                 if (_safeModeNotice.Length > 0)
                 {
-                    SetStatus("⚠ Безопасный режим после сбоя", "Частое сканирование экрана ограничено; интервал можно изменить в «Настройках»");
+                    SetStatus(_safeModeActive ? "⚠ Безопасный режим (после сбоя)" : "⚠ Безопасный режим после сбоя",
+                        _safeModeActive ? "Оверлей, OCR и помощник ластхита отключены; перезапусти программу вручную, чтобы вернуть обычный режим" : "Частое сканирование экрана ограничено; интервал можно изменить в «Настройках»");
                     SetFoot(_safeModeNotice);
                     try { if (_tray != null) _tray.ShowBalloonTip(7000, "Dota 2 Помощник — безопасный режим", _safeModeNotice, ToolTipIcon.Warning); } catch { }
                 }
@@ -1262,9 +1282,12 @@ namespace DotaAssistant
             _trayInvokerCooldownItem = new ToolStripMenuItem("Панель скиллов Invoker: вкл");
             _trayInvokerCooldownItem.Click += delegate { ToggleInvokerCooldownPanel(); };
             menu.Items.Add(_trayInvokerCooldownItem);
-            _trayInvokerSettingsItem = new ToolStripMenuItem("Настройки комбо-панели Invoker…");
+            _trayInvokerSettingsItem = new ToolStripMenuItem("Настройки панели Invoker…");
             _trayInvokerSettingsItem.Click += delegate { OnInvokerComboSettingsClick(); };
             menu.Items.Add(_trayInvokerSettingsItem);
+            _trayInvokerStyleItem = new ToolStripMenuItem("Вид панели Invoker: старая (КД) → новая (комбо)");
+            _trayInvokerStyleItem.Click += delegate { ToggleInvokerPanelStyle(); };
+            menu.Items.Add(_trayInvokerStyleItem);
             _trayLotusItem = new ToolStripMenuItem("Контроллер лотосов: вкл");
             _trayLotusItem.Click += delegate { ToggleLotusController(); };
             menu.Items.Add(_trayLotusItem);
@@ -1374,6 +1397,7 @@ namespace DotaAssistant
             try { if (_minimapOverlay != null) { _minimapOverlay.Close(); _minimapOverlay.Dispose(); _minimapOverlay = null; } } catch { }
             try { if (_cooldownForm != null) { _cooldownForm.Close(); _cooldownForm.Dispose(); _cooldownForm = null; } } catch { }
             try { if (_invokerForm != null) { _invokerForm.Close(); _invokerForm.Dispose(); _invokerForm = null; } } catch { }
+            try { if (_invokerClassicForm != null) { _invokerClassicForm.Close(); _invokerClassicForm.Dispose(); _invokerClassicForm = null; } } catch { }
             try { if (_lotusForm != null) { _lotusForm.Close(); _lotusForm.Dispose(); _lotusForm = null; } } catch { }
             try { if (_runesForm != null) { _runesForm.Close(); _runesForm.Dispose(); _runesForm = null; } } catch { }
             try { if (_trainingForm != null) { _trainingForm.Close(); _trainingForm.Dispose(); _trainingForm = null; } } catch { }
@@ -1439,6 +1463,12 @@ namespace DotaAssistant
 
         private void RunCheck(bool manual)
         {
+            if (_safeModeActive)
+            {
+                SetStatus("⚠ Безопасный режим: OCR отключён", "Перезапусти программу вручную, чтобы вернуть обычный режим");
+                if (manual) MessageBox.Show(this, "Программа запущена в безопасном режиме после повторного сбоя: OCR и сканирование экрана отключены.\n\nПерезапусти программу вручную, чтобы вернуть обычный режим.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             if (_busy)
             {
                 if (manual) SetStatus("⏳ Подождите", "Предыдущая операция ещё выполняется");
@@ -2020,7 +2050,7 @@ namespace DotaAssistant
             if (sel != null)
             {
                 lblMatchTitle.Text = sel.HeroName + " · " + sel.StartLocal.ToString("dd.MM.yyyy HH:mm");
-                txtMatchAnalysis.Text = ToCrlf(OpenDota.AnalyzeMatch(sel));
+                txtMatchAnalysis.Text = ToCrlf(OpenDota.AnalyzeMatch(sel, list));
             }
         }
 
@@ -2035,7 +2065,7 @@ namespace DotaAssistant
             MatchInfo m = SelectedMatch();
             if (m == null) return;
             lblMatchTitle.Text = m.HeroName + " · " + m.StartLocal.ToString("dd.MM.yyyy HH:mm");
-            txtMatchAnalysis.Text = ToCrlf(OpenDota.AnalyzeMatch(m));
+            txtMatchAnalysis.Text = ToCrlf(OpenDota.AnalyzeMatch(m, _matches));
         }
 
         // ============================ ГЕРОЙ, БИЛД И СВЯЗЬ С DOTA 2 (GSI) ============================
@@ -2074,6 +2104,7 @@ namespace DotaAssistant
         private void OnLiveTick(object sender, EventArgs e)
         {
             GsiState st = LiveState();
+            try { CaptureWatchdogTick(); } catch { }
             try { DraftScreenTick(st); } catch { }
             // Мини-карта обновляется своим таймером 300 мс; дублировать её здесь каждый секундный тик не нужно.
             try { UpdateCooldownPanel(st); } catch { }
@@ -2363,6 +2394,21 @@ namespace DotaAssistant
         {
             if (st != null && _buildHeroId > 0 && st.HeroId != _buildHeroId) st = null;
             HashSet<int> owned = CurrentOwnedSet(st);
+            BuildItem nextItem = null;
+            BuildProgressInfo nextProgress = null;
+            if (st != null && st.IsPlaying && st.ClockTime >= 0)
+            {
+                try
+                {
+                    List<BuildItem> cand = GetMissingBuildCandidates(st);
+                    if (cand.Count > 0 && cand[0].PhaseOrder != 0)
+                    {
+                        nextItem = cand[0];
+                        nextProgress = ComputeBuildProgress(st, nextItem);
+                    }
+                }
+                catch { }
+            }
             foreach (ListViewItem li in lvBuild.Items)
             {
                 BuildItem bi = li.Tag as BuildItem;
@@ -2381,7 +2427,12 @@ namespace DotaAssistant
                     li.SubItems[5].Text = has ? "✅ есть" : "—";
                     continue;
                 }
-                if (!has) { li.SubItems[5].Text = "—"; continue; }
+                if (!has)
+                {
+                    bool isNext = nextItem != null && nextProgress != null && nextProgress.HasData && bi.ItemId == nextItem.ItemId;
+                    li.SubItems[5].Text = isNext ? BuildProgress.ShortStatus(nextProgress) : "—";
+                    continue;
+                }
                 if (manual) { li.SubItems[5].Text = "✅ куплено"; continue; }
                 double t;
                 if (_itemTimes.TryGetValue(bi.ItemId, out t))
@@ -2501,6 +2552,9 @@ namespace DotaAssistant
             if (shown == 0) sb.AppendLine("• Все ключевые предметы из билда уже куплены — добирай по ситуации (саппорт-предметы, сейвы, сентинели).");
             if (candidates.Count > 0)
             {
+                BuildProgressInfo bp = ComputeBuildProgress(st, candidates[0]);
+                string progLine = BuildProgress.ProgressLine(bp);
+                if (progLine.Length > 0) sb.AppendLine("   " + progLine);
                 List<ItemInfo> missLeaves;
                 string compLine = BuildComponentsText(st, candidates[0], out missLeaves);
                 if (compLine.Length > 0) sb.AppendLine("   " + compLine);
@@ -3014,6 +3068,11 @@ namespace DotaAssistant
 
         private void ToggleOverlay()
         {
+            if (_safeModeActive)
+            {
+                SetFoot("Безопасный режим: оверлей отключён до ручного перезапуска программы");
+                return;
+            }
             bool show = _overlay == null || !_overlay.Visible;
             if (show) ShowOverlay();
             else
@@ -3026,6 +3085,7 @@ namespace DotaAssistant
 
         private void ShowOverlay()
         {
+            if (_safeModeActive) return;
             try
             {
                 if (!_overlayEventsHooked)
@@ -3323,7 +3383,22 @@ namespace DotaAssistant
             string tips = "• Смотри на миникарту каждые 3–5 секунд\r\n• Не ходи в туман без вардов\r\n• После драки забирай волну или лагерь";
             Color accent = Color.FromArgb(90, 110, 150);
 
-            if (st != null && st.HeroId > 0)
+            if (st != null && IsDraftActive(st))
+            {
+                // Драфт-помощник: кого опасаться, кого взять в ответ, синергия с союзниками и винрейт героя.
+                try { if (_draftAdviceSig.Length == 0) UpdateDraftAssistant(st); } catch { }
+                title = "Драфт · " + (st.HeroId > 0 ? OpenDota.HeroDisplayName(st.HeroId) : "выбор героя");
+                List<int> dAllies, dEnemies;
+                ResolveDraftSides(st, out dAllies, out dEnemies);
+                dAllies.Remove(st.HeroId);
+                string ownPart = st.HeroId > 0 ? " (ты: " + OpenDota.HeroDisplayName(st.HeroId) + ")" : "";
+                stats = "Свои: " + JoinHeroNames(dAllies, 4) + ownPart + "\r\nВраги: " + JoinHeroNames(dEnemies, 5);
+                next = DraftOverlayNext();
+                componentsText = DraftOverlayComponents();
+                tips = DraftOverlayTips();
+                accent = Color.FromArgb(100, 116, 190);
+            }
+            else if (st != null && st.HeroId > 0)
             {
                 title = OpenDota.HeroDisplayName(st.HeroId) + (st.HeroLevel > 0 ? " · ур. " + st.HeroLevel : "");
                 if (st.IsPlaying && st.ClockTime >= 0)
@@ -3387,7 +3462,9 @@ namespace DotaAssistant
                             nextIconKey = nextItem.Key;
                             ItemImages.EnsureAsync(nextItem.Key, OnItemIconReady);
                             List<ItemInfo> missLeaves;
-                            componentsText = BuildComponentsText(st, nextItem, out missLeaves);
+                            string compLine = BuildComponentsText(st, nextItem, out missLeaves);
+                            string ovProg = BuildProgress.ShortProgressLine(ComputeBuildProgress(st, nextItem));
+                            componentsText = ovProg.Length > 0 && compLine.Length > 0 ? (ovProg + "\r\n" + compLine) : (ovProg + compLine);
                             foreach (ItemInfo ci in missLeaves)
                                 if (ci != null && !string.IsNullOrEmpty(ci.Key)) ItemImages.EnsureAsync(ci.Key, OnItemIconReady);
                         }

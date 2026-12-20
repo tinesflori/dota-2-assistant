@@ -42,6 +42,7 @@ namespace DotaAssistant
         /// </summary>
         private void DraftScreenTick(GsiState st)
         {
+            if (_safeModeActive) return;
             if (st == null || !IsDraftPregameState(st.GameState)) return;
             if (!SteamLocator.IsDotaRunning()) return;
             if (!SteamLocator.IsDotaForeground()) return;
@@ -176,6 +177,8 @@ namespace DotaAssistant
             try { UpdateCounterItemsText(); } catch { }
 
             GsiState cur = LiveState();
+            try { UpdateDraftAssistant(cur); } catch { }
+            try { UpdateAdviceContext(cur); } catch { }
             try { UpdateCooldownPanel(cur); } catch { }
             try { if (_overlay != null && _overlay.Visible) TryUpdateOverlay(cur); } catch { }
 

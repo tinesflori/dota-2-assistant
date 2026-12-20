@@ -38,6 +38,8 @@ namespace DotaAssistant
         public bool InvokerCooldownUseCustomPos { get; set; }
         public int InvokerCooldownLeft { get; set; }
         public int InvokerCooldownTop { get; set; }
+        /// <summary>Вид панели Invoker: "classic" — старая простая панель КД способностей, "combo" — комбо-конструктор.</summary>
+        public string InvokerPanelStyle { get; set; }
         public string InvokerComboData { get; set; }
         public bool InvokerComboAutoSwitcher { get; set; }
         public int InvokerComboSelected { get; set; }
@@ -110,6 +112,7 @@ namespace DotaAssistant
             InvokerCooldownUseCustomPos = false;
             InvokerCooldownLeft = 0;
             InvokerCooldownTop = 0;
+            InvokerPanelStyle = "classic";
             InvokerComboData = "";
             InvokerComboAutoSwitcher = true;
             InvokerComboSelected = 0;
@@ -165,6 +168,8 @@ namespace DotaAssistant
                 s.InvokerComboPosition != "bottom-center" && s.InvokerComboPosition != "custom")
                 s.InvokerComboPosition = "top-center";
             if (s.InvokerCooldownUseCustomPos) s.InvokerComboPosition = "custom";
+            if (!string.Equals(s.InvokerPanelStyle, "combo", StringComparison.OrdinalIgnoreCase)) s.InvokerPanelStyle = "classic";
+            else s.InvokerPanelStyle = "combo";
             if (s.LastUpdateNotified == null) s.LastUpdateNotified = "";
             if (s.EnemyManualHeroes == null) s.EnemyManualHeroes = "";
             if (string.IsNullOrEmpty(s.BuildSource) || (s.BuildSource != "opendota" && s.BuildSource != "dotabuff")) s.BuildSource = "opendota";
