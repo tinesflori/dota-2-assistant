@@ -13,20 +13,57 @@ namespace System.Web.Script.Serialization
     /// </summary>
     public class JavaScriptSerializer
     {
+        /// <summary>
+        /// Старые кэши (сохранённые .NET Framework версией) пишут даты как «\/Date(1797726183731)\/» —
+        /// читаем и этот формат, и обычный ISO 8601 (новые кэши .NET 8).
+        /// </summary>
+        private class CompatDateTimeConverter : System.Text.Json.Serialization.JsonConverter<DateTime>
+        {
+            public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            {
+                if (reader.TokenType != JsonTokenType.String) { reader.Skip(); return default(DateTime); }
+                string s = reader.GetString();
+                if (string.IsNullOrEmpty(s)) return default(DateTime);
+                int a = s.IndexOf("Date(", StringComparison.Ordinal);
+                if (a >= 0)
+                {
+                    int b = s.IndexOf(')', a + 5);
+                    if (b > a)
+                    {
+                        string num = s.Substring(a + 5, b - a - 5).Trim();
+                        int plus = num.IndexOf('+'); if (plus > 0) num = num.Substring(0, plus);
+                        int minus = num.IndexOf('-', 1); if (minus > 0) num = num.Substring(0, minus);
+                        long ms;
+                        if (long.TryParse(num, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out ms))
+                            return DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime;
+                    }
+                }
+                DateTime dt;
+                if (DateTime.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out dt)) return dt;
+                return default(DateTime);
+            }
+            public override void Write(Utf8JsonWriter writer, DateTime value, JsonSerializerOptions options)
+            {
+                writer.WriteStringValue(value);
+            }
+        }
+
         private static readonly JsonSerializerOptions ReadOptions = new JsonSerializerOptions
         {
             IncludeFields = true,
             PropertyNameCaseInsensitive = true,
             ReadCommentHandling = JsonCommentHandling.Skip,
             AllowTrailingCommas = true,
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            Converters = { new CompatDateTimeConverter() }
         };
 
         private static readonly JsonSerializerOptions WriteOptions = new JsonSerializerOptions
         {
             IncludeFields = true,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            WriteIndented = false
+            WriteIndented = false,
+            Converters = { new CompatDateTimeConverter() }
         };
 
         private static readonly JsonDocumentOptions DocOptions = new JsonDocumentOptions

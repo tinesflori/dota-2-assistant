@@ -67,6 +67,10 @@ namespace DotaAssistant
         public double TargetMin;
         public string TargetLabel = "";
         public double Score;
+        // Роль-политика (только в памяти, не сохраняется): принудительная фаза, флаг фарм-предмета и свой ориентир.
+        public int ForcedPhase;
+        public double TargetOverrideMin;
+        public bool IsFarmItem;
     }
 
     public class ItemPopularity
@@ -880,7 +884,7 @@ namespace DotaAssistant
             "ward_observer","ward_sentry","smoke_of_deceit","dust","gem","tpscroll","clarity","tango","enchanted_mango","blood_grenade",
             "magic_stick","magic_wand","boots","arcane_boots","tranquil_boots","guardian_greaves","boots_of_bearing","wind_lace",
             "glimmer_cape","force_staff","ghost","solar_crest","urn_of_shadows","spirit_vessel","headdress","mekansm","pipe",
-            "lotus_orb","aeon_disk","aether_lens","blink","aghanims_shard","ultimate_scepter","holy_locket","pavise","vladmir",
+            "crimson_guard","lotus_orb","aeon_disk","aether_lens","blink","aghanims_shard","ultimate_scepter","holy_locket","pavise","vladmir",
             "ring_of_basilius","fluffy_hat","faerie_fire","branches","circlet","crown","diadem","orb_of_venom","infused_raindrop"
         };
 
@@ -924,10 +928,10 @@ namespace DotaAssistant
                 if (SupportKeys.Contains(key)) return 0.7;
                 return 0.8;
             }
-            // поз. 1 / 2 — кор-роли
+            // поз. 1 / 2 — кор-роли: кор-предметы (включая Блинк, Scepter, Shard) важнее саппортских
             if (key == "ward_observer" || key == "ward_sentry" || key == "smoke_of_deceit" || key == "dust" || key == "clarity" || key == "tango" || key == "enchanted_mango") return 0.2;
-            if (SupportKeys.Contains(key)) return 0.55;
             if (CoreKeys.Contains(key)) return 1.2;
+            if (SupportKeys.Contains(key)) return 0.55;
             return 0.8;
         }
 
@@ -962,17 +966,37 @@ namespace DotaAssistant
             // Стартовый закуп: набор предметов на стартовые 600 зол. по статистике OpenDota (start_game_items)
             // под роль игрока — вместо случайных/всегда одних и тех же сапогов.
             AddStartBuy(result, pop.Start, pos);
-            AddPhaseRole(result, pop.Early, "early", "Ранняя игра", 1, support ? 5 : 6, pos);
-            AddPhaseRole(result, pop.Mid, "mid", "Середина", 2, support ? 6 : 8, pos);
-            AddPhaseRole(result, pop.Late, "late", "Поздняя игра", 3, support ? 5 : 6, pos);
-            BuildSanitizer.FinalizeMain(result, pos);
-            if (support)
+            // Суммарная популярность предмета по всем фазам (для честного веса), а фаза покупки — из корзины OpenDota
+            // (early/mid/late), а не только по цене: например, Diffusal у Anti-Mage в late-корзине не станет «ранним».
+            Dictionary<int, int> totals = new Dictionary<int, int>();
+            foreach (Dictionary<int, int> bucket in new Dictionary<int, int>[] { pop.Early, pop.Mid, pop.Late })
             {
-                EnsureSupportExtras(result, pos);
-                BuildSanitizer.SortMainOnly(result);
+                if (bucket == null) continue;
+                foreach (KeyValuePair<int, int> kv in bucket)
+                {
+                    if (kv.Key <= 0 || kv.Value <= 0) continue;
+                    int cur; totals.TryGetValue(kv.Key, out cur);
+                    totals[kv.Key] = cur + kv.Value;
+                }
             }
+            // Берём с запасом: роль-политика отбросит неподходящие позиции предметы, а FinalizeMain ограничит набор.
+            AddPhaseRole(result, pop.Early, "early", "Ранняя игра", 1, support ? 7 : 10, pos, totals);
+            AddPhaseRole(result, pop.Mid, "mid", "Середина", 2, support ? 9 : 12, pos, totals);
+            AddPhaseRole(result, pop.Late, "late", "Поздняя игра", 3, support ? 7 : 10, pos, totals);
+            try { BuildRolePolicy.Apply(result, pos); } catch { }
+            BuildSanitizer.FinalizeMain(result, pos);
+            ApplySupportExtras(result, pos);
             DeduplicateBootLines(result);
             return result;
+        }
+
+        /// <summary>Для саппортов добавляет обязательные Sentry Ward и Smoke of Deceit (если их ещё нет) и сортирует план.</summary>
+        public static void ApplySupportExtras(List<BuildItem> result, int pos)
+        {
+            if (result == null) return;
+            if (pos != 4 && pos != 5) return;
+            EnsureSupportExtras(result, pos);
+            BuildSanitizer.SortMainOnly(result);
         }
 
         /// <summary>Стартовый бюджет Dota 2 (золото на старте матча).</summary>
@@ -1440,6 +1464,12 @@ namespace DotaAssistant
         {
             if (b == null) return;
             if (b.PhaseOrder == 0) { b.TargetMin = 0; b.TargetLabel = "старт (0:00)"; return; }
+            if (b.TargetOverrideMin > 0)
+            {
+                b.TargetMin = b.TargetOverrideMin;
+                b.TargetLabel = "~" + ((int)Math.Round(b.TargetOverrideMin)).ToString(CultureInfo.InvariantCulture) + " мин";
+                return;
+            }
             double cost = Math.Max(0, b.Cost);
             double tm;
             if (b.PhaseOrder == 1) { tm = cost / 250.0 + 2.0; if (tm < 4) tm = 4; if (tm > 12) tm = 12; }
@@ -1451,7 +1481,7 @@ namespace DotaAssistant
             b.TargetLabel = "~" + ((int)Math.Round(tm)).ToString(CultureInfo.InvariantCulture) + " мин";
         }
 
-        private static void AddPhaseRole(List<BuildItem> result, Dictionary<int, int> counts, string phaseId, string phaseName, int phaseOrder, int maxItems, int pos)
+        private static void AddPhaseRole(List<BuildItem> result, Dictionary<int, int> counts, string phaseId, string phaseName, int phaseOrder, int maxItems, int pos, Dictionary<int, int> totals = null)
         {
             if (counts == null || counts.Count == 0) return;
             List<KeyValuePair<int, double>> scored = new List<KeyValuePair<int, double>>();
@@ -1464,7 +1494,9 @@ namespace DotaAssistant
                 // саппортам не предлагаем дорогие кор-предметы (кроме саппорт-предметов)
                 if (!RoleAllowsItem(key, info.Cost, pos)) continue;
                 double w = RoleWeight(key, pos);
-                scored.Add(new KeyValuePair<int, double>(kv.Key, kv.Value * w));
+                int totalCnt = kv.Value;
+                if (totals != null) { int tt; if (totals.TryGetValue(kv.Key, out tt) && tt > 0) totalCnt = tt; }
+                scored.Add(new KeyValuePair<int, double>(kv.Key, totalCnt * w));
             }
             if (scored.Count == 0) return;
             scored.Sort(delegate(KeyValuePair<int, double> a, KeyValuePair<int, double> b)
@@ -1490,6 +1522,9 @@ namespace DotaAssistant
                 b.PhaseOrder = phaseOrder;
                 if (info != null) { b.Key = info.Key ?? ""; b.Name = info.Name; b.Cost = info.Cost; }
                 else { b.Key = ""; b.Name = "Предмет #" + itemId; b.Cost = 0; }
+                // Фаза покупки из корзины OpenDota (когда игроки реально покупают предмет).
+                // Исключение — Aghanim's Shard: он всегда «Середина ~15 мин» (появляется в магазине на 15:00).
+                if (info != null && !IsAghanimShardKey(b.Key)) b.ForcedPhase = phaseOrder;
                 double ratio = top > 0 ? kv.Value / top : 0;
                 b.Frequency = ratio >= 0.5 ? "очень часто" : (ratio >= 0.2 ? "часто" : "иногда");
                 SetTargetTiming(b);

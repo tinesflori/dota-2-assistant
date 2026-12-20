@@ -517,8 +517,19 @@ namespace DotaAssistant
 
             HashSet<string> skipKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tpscroll", "aegis", "bloodstone_drop", "gem_drop" };
             HashSet<string> usedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Топ по «настоящим» предметам выборки (без чар/расходников/мусора): от него считаем частоту и роль-пороги.
             long topMatches = 0;
-            foreach (DotabuffItemStat st in data.Items) if (st != null && st.Matches > topMatches) topMatches = st.Matches;
+            foreach (DotabuffItemStat st in data.Items)
+            {
+                if (st == null || string.IsNullOrEmpty(st.Name) || st.Matches <= 0) continue;
+                ItemInfo it;
+                if (!byName.TryGetValue(NormalizeItemName(st.Name), out it) || it == null || it.Cost <= 0) continue;
+                string k = it.Key ?? "";
+                if (k.Length == 0 || skipKeys.Contains(k)) continue;
+                if (!BuildSanitizer.IsMainCandidate(it)) continue;
+                if (!OpenDota.RoleAllowsItem(k, it.Cost, pos)) continue;
+                if (st.Matches > topMatches) topMatches = st.Matches;
+            }
             List<BuildItem> mainItems = new List<BuildItem>();
             foreach (DotabuffItemStat st in data.Items)
             {
@@ -552,8 +563,12 @@ namespace DotaAssistant
                 mainItems.Add(b);
             }
             result.AddRange(mainItems);
+            // Роль-политика: керри получает фарм-предмет в раннюю фазу и без Владимирки/раннего Блинка,
+            // саппорты — без керри-предметов и с поддерживающей обувью.
+            try { BuildRolePolicy.Apply(result, pos); } catch { }
             // Чистим и упорядочиваем: без сырых компонентов/расходников, один ботинок, ≤9 предметов по фазам и цене
             BuildSanitizer.FinalizeMain(result, pos);
+            try { OpenDota.ApplySupportExtras(result, pos); } catch { }
             try { OpenDota.DeduplicateBootLines(result); } catch { }
             int mainCount = 0;
             foreach (BuildItem b in result) if (b != null && b.PhaseOrder > 0) mainCount++;

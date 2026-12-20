@@ -93,8 +93,21 @@ namespace DotaAssistant
             HashSet<int> usedIds = UsedItemIds(mainPlan);
             HashSet<string> usedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (mainPlan != null) foreach (BuildItem b in mainPlan) if (b != null && !string.IsNullOrEmpty(b.Key)) usedKeys.Add(b.Key);
-            long topMatches = 0;
-            foreach (DotabuffItemStat st in data.Items) if (st != null && st.Matches > topMatches) topMatches = st.Matches;
+            // Общий топ по герою (с учётом предметов основного плана) — для роль-порогов «часто/редко».
+            // Отдельный топ по остатку (sitTop) — только для подписи частоты «часто/иногда/реже».
+            long overallTop = 0;
+            foreach (DotabuffItemStat st in data.Items)
+            {
+                if (st == null || string.IsNullOrEmpty(st.Name) || st.Matches <= 0) continue;
+                ItemInfo info;
+                if (!byName.TryGetValue(DotabuffSource.NormalizeItemName(st.Name), out info) || info == null) continue;
+                string key = info.Key ?? "";
+                if (key.Length == 0) continue;
+                if (!BuildSanitizer.IsMainCandidate(info) || !OpenDota.RoleAllowsItem(key, info.Cost, pos)) continue;
+                if (OpenDota.BootLineKey(key) > 0) continue;
+                if (st.Matches > overallTop) overallTop = st.Matches;
+            }
+            long sitTop = 0;
             List<Cand> cands = new List<Cand>();
             foreach (DotabuffItemStat st in data.Items)
             {
@@ -107,6 +120,8 @@ namespace DotaAssistant
                 if (!BuildSanitizer.IsMainCandidate(info)) continue;
                 if (!OpenDota.RoleAllowsItem(key, info.Cost, pos)) continue;
                 if (OpenDota.BootLineKey(key) > 0) continue; // обувь в основном плане уже одна
+                double overallRatio = overallTop > 0 ? st.Matches / (double)overallTop : 0;
+                if (!BuildRolePolicy.AllowedForPosition(key, info.Cost, pos, overallRatio)) continue;
                 Cand c = new Cand();
                 c.Info = info;
                 c.Score = st.Matches;
@@ -114,9 +129,10 @@ namespace DotaAssistant
                 usedIds.Add(info.Id);
                 usedKeys.Add(key);
                 cands.Add(c);
+                if (st.Matches > sitTop) sitTop = st.Matches;
             }
             RemoveComponents(cands);
-            FillOut(cands, maxItems, outList, "Dotabuff", true, topMatches);
+            FillOut(cands, maxItems, outList, "Dotabuff", true, sitTop);
         }
 
         /// <summary>Ситуативные предметы героя из OpenDota itemPopularity (всё, что не вошло в основной план).</summary>
@@ -130,6 +146,7 @@ namespace DotaAssistant
             HashSet<string> usedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (mainPlan != null) foreach (BuildItem b in mainPlan) if (b != null && !string.IsNullOrEmpty(b.Key)) usedKeys.Add(b.Key);
             Dictionary<int, double> scores = new Dictionary<int, double>();
+            Dictionary<int, int> overallTotals = new Dictionary<int, int>();
             List<Dictionary<int, int>> phases = new List<Dictionary<int, int>>();
             phases.Add(pop.Early); phases.Add(pop.Mid); phases.Add(pop.Late);
             foreach (Dictionary<int, int> phase in phases)
@@ -138,25 +155,33 @@ namespace DotaAssistant
                 foreach (KeyValuePair<int, int> kv in phase)
                 {
                     int id = kv.Key;
-                    if (id <= 0 || kv.Value <= 0 || usedIds.Contains(id)) continue;
+                    if (id <= 0 || kv.Value <= 0) continue;
                     ItemInfo info = OpenDota.FindItem(id);
                     if (info == null) continue;
                     string key = info.Key ?? "";
-                    if (key.Length == 0 || usedKeys.Contains(key)) continue;
+                    if (key.Length == 0) continue;
                     if (!BuildSanitizer.IsMainCandidate(info)) continue;
                     if (!OpenDota.RoleAllowsItem(key, info.Cost, pos)) continue;
                     if (OpenDota.BootLineKey(key) > 0) continue;
+                    int tc; overallTotals.TryGetValue(id, out tc); overallTotals[id] = tc + kv.Value;
+                    if (usedIds.Contains(id) || usedKeys.Contains(key)) continue;
                     double cur;
                     scores.TryGetValue(id, out cur);
                     scores[id] = cur + kv.Value;
                     usedKeys.Add(key);
                 }
             }
+            double overallTop = 0;
+            foreach (KeyValuePair<int, int> kv in overallTotals) if (kv.Value > overallTop) overallTop = kv.Value;
             List<Cand> cands = new List<Cand>();
             foreach (KeyValuePair<int, double> kv in scores)
             {
                 ItemInfo info = OpenDota.FindItem(kv.Key);
                 if (info == null) continue;
+                int total; overallTotals.TryGetValue(kv.Key, out total);
+                double overallRatio = overallTop > 0 ? total / overallTop : 0;
+                // Ситуативные тоже уважают роль: керри не получает «иногда» Владимирку/Глимбер, саппорт — Battle Fury и т.п.
+                if (!BuildRolePolicy.AllowedForPosition(info.Key, info.Cost, pos, overallRatio)) continue;
                 Cand c = new Cand();
                 c.Info = info;
                 c.Score = kv.Value;

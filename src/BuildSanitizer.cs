@@ -115,6 +115,13 @@ namespace DotaAssistant
 
         private static string PhaseId(int order) { return order == 1 ? "early" : (order == 2 ? "mid" : "late"); }
         private static string PhaseName(int order) { return order == 1 ? "Ранняя игра" : (order == 2 ? "Середина" : "Поздняя игра"); }
+        /// <summary>Фаза предмета: принудительная от роль-политики или по цене/времени Shard.</summary>
+        public static int PhaseOf(BuildItem b)
+        {
+            if (b == null) return 1;
+            if (b.ForcedPhase >= 1 && b.ForcedPhase <= 3) return b.ForcedPhase;
+            return OpenDota.PhaseOrderForItem(b.Key, b.Cost);
+        }
 
         /// <summary>
         /// Приводит список к виду: старт-бай (PhaseOrder 0) + до 9 основных предметов,
@@ -177,6 +184,13 @@ namespace DotaAssistant
                 return string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase);
             });
 
+            // Фарм-предмет керри/мидера (роль-политика пометила IsFarmItem): гарантированно попадает в раннюю фазу
+            // сразу после ботинок, даже если по популярности чуть уступает другому раннему предмету.
+            BuildItem farm = null;
+            foreach (BuildItem b in eligible)
+                if (b.IsFarmItem && !ReferenceEquals(b, chosenBoot) && (farm == null || b.Score > farm.Score)) farm = b;
+            if (farm != null) eligible.Remove(farm);
+
             int maxEarly = support ? 4 : 3;
             int maxMid = 4;
             int maxLate = 3;
@@ -190,11 +204,16 @@ namespace DotaAssistant
                 selected.Add(chosenBoot);
                 e = 1;
             }
+            if (farm != null && selected.Count < maxTotal)
+            {
+                selected.Add(farm);
+                e++;
+            }
             foreach (BuildItem b in eligible)
             {
                 if (selected.Count >= maxTotal) break;
                 if (ReferenceEquals(b, chosenBoot)) continue;
-                int ph = OpenDota.PhaseOrderForItem(b.Key, b.Cost);
+                int ph = PhaseOf(b);
                 if (ph == 1 && e >= maxEarly) continue;
                 if (ph == 2 && m >= maxMid) continue;
                 if (ph == 3 && l >= maxLate) continue;
@@ -203,10 +222,10 @@ namespace DotaAssistant
                 if (ph == 1) e++; else if (ph == 2) m++; else l++;
             }
 
-            // Фаза по предмету/цене и порядок: дешевле → дороже внутри фазы
+            // Фаза по предмету/цене (или принудительная фаза от роль-политики) и порядок: дешевле → дороже внутри фазы
             foreach (BuildItem b in selected)
             {
-                int ph = OpenDota.PhaseOrderForItem(b.Key, b.Cost);
+                int ph = PhaseOf(b);
                 b.PhaseOrder = ph;
                 b.PhaseId = PhaseId(ph);
                 b.Phase = PhaseName(ph);
