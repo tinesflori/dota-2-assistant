@@ -118,6 +118,7 @@ namespace DotaAssistant
         private List<BuildItem> _buildItems = new List<BuildItem>();
         private HeroBuildExtras _buildExtras = new HeroBuildExtras();
         private List<SituationalItem> _buildSituational = new List<SituationalItem>();
+        private List<HeroArtifactPick> _buildArtifacts = new List<HeroArtifactPick>();
         private string _buildSourceUsed = "";
         private string _buildNote = "";
         private ComboBox cboPosition;
@@ -2606,6 +2607,7 @@ namespace DotaAssistant
                 sb.AppendLine("Подключите связь с Dota 2 (GSI) и зайдите в матч — программа покажет твой инвентарь, фактические тайминги покупок и что покупать дальше. Тайминги — ориентир по цене предмета и фазе игры.");
                 AppendSkillBuildInfo(sb);
                 AppendCounterItemsInfo(sb);
+                AppendArtifactsInfo(sb);
                 txtBuildAdvice.Text = ToCrlf(sb.ToString());
                 lblFarmAdvice.Text = "Фарм: статистика появится, когда начнётся матч (нужна связь GSI).";
                 return;
@@ -2674,6 +2676,7 @@ namespace DotaAssistant
             }
             AppendSkillBuildInfo(sb);
             AppendCounterItemsInfo(sb);
+            AppendArtifactsInfo(sb);
             txtBuildAdvice.Text = ToCrlf(sb.ToString());
         }
 
@@ -2707,6 +2710,7 @@ namespace DotaAssistant
             _buildItems = new List<BuildItem>();
             _buildExtras = new HeroBuildExtras();
             _buildSituational = new List<SituationalItem>();
+            _buildArtifacts = new List<HeroArtifactPick>();
             _buildSourceUsed = "";
             _buildNote = "";
             lvBuild.Items.Clear();
@@ -2726,6 +2730,7 @@ namespace DotaAssistant
                 List<BuildItem> plan = data.Items ?? new List<BuildItem>();
                 HeroBuildExtras extras = data.Extras ?? new HeroBuildExtras();
                 List<SituationalItem> situational = data.Situational ?? new List<SituationalItem>();
+                List<HeroArtifactPick> artifacts = data.Artifacts ?? new List<HeroArtifactPick>();
                 int resolvedPos = data.ResolvedPosition > 0 ? data.ResolvedPosition : 1;
                 bool isCustom = data.IsCustom;
                 string usedSrc = data.Source ?? "";
@@ -2741,6 +2746,7 @@ namespace DotaAssistant
                         _buildPosition = resolvedPos;
                         _buildExtras = extras;
                         _buildSituational = situational;
+                        _buildArtifacts = artifacts;
                         _buildSourceUsed = usedSrc;
                         _buildNote = note;
                         _buildHeroName = hero != null && !string.IsNullOrEmpty(hero.Name) ? hero.Name : OpenDota.HeroDisplayName(reqHero);
@@ -2945,6 +2951,23 @@ namespace DotaAssistant
             {
                 sb.AppendLine("🎒 Герой иногда собирает: нет данных (нажми «🔄 Обновить» или смени источник билда).");
             }
+        }
+
+        private void AppendArtifactsInfo(StringBuilder sb)
+        {
+            sb.AppendLine();
+            sb.AppendLine("━━━ 🧿 Артефакты и чары (нейтральный слот · 7.42) ━━━");
+            if (_buildArtifacts == null || _buildArtifacts.Count == 0)
+            {
+                sb.AppendLine("Нет данных по артефактам — нажми «🔄 Обновить».");
+                return;
+            }
+            foreach (HeroArtifactPick p in _buildArtifacts)
+            {
+                if (p == null) continue;
+                sb.AppendLine("• " + p.TierLabel + ": " + HeroArtifacts.PickLine(p));
+            }
+            sb.AppendLine("В каждом разряде 4 пула по 3 артефакта — набор на матч фиксируется на 0:00; бери лучший из выпавших. Чары зависят от основного атрибута героя.");
         }
 
         private void OnPositionChanged()

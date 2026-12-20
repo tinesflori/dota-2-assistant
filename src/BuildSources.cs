@@ -70,12 +70,14 @@ namespace DotaAssistant
         public string Note { get; set; }
         public string Error { get; set; }
         public List<SituationalItem> Situational { get; set; }
+        public List<HeroArtifactPick> Artifacts { get; set; }
         public HeroBuildData()
         {
             Source = "opendota";
             Items = new List<BuildItem>();
             Extras = new HeroBuildExtras();
             Situational = new List<SituationalItem>();
+            Artifacts = new List<HeroArtifactPick>();
             Note = "";
             Error = "";
         }
@@ -1145,6 +1147,17 @@ namespace DotaAssistant
             int resolvedPos = OpenDota.ResolvePosition(preferredPosition, hero);
             res.ResolvedPosition = resolvedPos;
             if (forceRefresh) DeleteCaches(heroId);
+            DotabuffHeroData dbCached = null;
+            try
+            {
+                string cslug = DotabuffSource.HeroSlug(hero);
+                if (cslug.Length > 0)
+                {
+                    DotabuffHeroData c = DotabuffSource.TryLoadCache(DotabuffSource.CacheFile(heroId));
+                    if (c != null && string.Equals(c.Slug, cslug, StringComparison.OrdinalIgnoreCase)) dbCached = c;
+                }
+            }
+            catch { dbCached = null; }
 
             // 1) Своя сборка (custom_builds.json)
             CustomBuild cb = null;
@@ -1176,6 +1189,7 @@ namespace DotaAssistant
                         }
                     }
                     res.Extras = cex ?? new HeroBuildExtras();
+                    try { res.Artifacts = HeroArtifacts.Recommend(heroId, hero, resolvedPos, dbCached); } catch { res.Artifacts = new List<HeroArtifactPick>(); }
                     return res;
                 }
             }
@@ -1203,6 +1217,7 @@ namespace DotaAssistant
                             if (oe != null && oe.HasSkills) res.Extras = oe;
                         }
                         res.Note = "";
+                        try { res.Artifacts = HeroArtifacts.Recommend(heroId, hero, resolvedPos, db != null && db.HasItems ? db : dbCached); } catch { res.Artifacts = new List<HeroArtifactPick>(); }
                         return res;
                     }
                     if (perr != null && perr.Length > 0) derr = derr.Length > 0 ? derr + "; " + perr : perr;
@@ -1219,6 +1234,7 @@ namespace DotaAssistant
                     try { res.Extras = OpenDotaExtrasSource.Get(heroId, hero, forceRefresh); } catch { res.Extras = new HeroBuildExtras(); }
                 }
                 res.Note = "Dotabuff временно недоступен" + (derr.Length > 0 ? " (" + ShortError(derr) + ")" : "") + " — показана сборка OpenDota";
+                try { res.Artifacts = HeroArtifacts.Recommend(heroId, hero, resolvedPos, db != null && db.HasItems ? db : dbCached); } catch { res.Artifacts = new List<HeroArtifactPick>(); }
                 if (res.Items.Count == 0 && oerr != null && oerr.Length > 0) error = oerr;
                 return res;
             }
@@ -1230,6 +1246,7 @@ namespace DotaAssistant
                 catch (Exception ex) { oerr = ex.Message; res.Items = new List<BuildItem>(); }
                 try { SituationalItems.CollectOpenDota(heroId, resolvedPos, res.Items, 6, res.Situational); } catch { }
                 try { res.Extras = OpenDotaExtrasSource.Get(heroId, hero, forceRefresh); } catch { res.Extras = new HeroBuildExtras(); }
+                try { res.Artifacts = HeroArtifacts.Recommend(heroId, hero, resolvedPos, dbCached); } catch { res.Artifacts = new List<HeroArtifactPick>(); }
                 if (res.Items.Count == 0 && oerr != null && oerr.Length > 0) error = oerr;
                 return res;
             }
