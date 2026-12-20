@@ -71,6 +71,8 @@ namespace DotaAssistant
         public int GameTime;
         public int RadiantScore;
         public int DireScore;
+        /// <summary>Команда-победитель из GSI (map.win_team): "radiant" / "dire" после конца матча.</summary>
+        public string WinnerTeam = "";
         public bool Paused;
         public bool IsDay;
         public List<GsiItem> Items = new List<GsiItem>();
@@ -330,6 +332,7 @@ namespace DotaAssistant
                 st.IsDay = B(map, "daytime");
                 st.RadiantScore = I(map, "radiant_score");
                 st.DireScore = I(map, "dire_score");
+                st.WinnerTeam = S(map, "win_team");
             }
 
             Dictionary<string, object> player = Dict(root, "player");

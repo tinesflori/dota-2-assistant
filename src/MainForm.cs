@@ -136,6 +136,9 @@ namespace DotaAssistant
         private HashSet<int> _manualOwned = new HashSet<int>();
         private ImageList _invIcons;
         private ImageList _buildIcons;
+        // Копии иконок для ImageList: ImageList читает картинки при создании своего handle,
+        // поэтому их нельзя освобождать сразу после Images.Add (иначе GDI+ «Parameter is not valid»).
+        private readonly List<Image> _listIconBitmaps = new List<Image>();
         private Dictionary<string, int> _invIconMap = new Dictionary<string, int>();
         private Dictionary<string, int> _buildIconMap = new Dictionary<string, int>();
         private Dictionary<int, double> _itemTimes = new Dictionary<int, double>();
@@ -1275,6 +1278,9 @@ namespace DotaAssistant
             _trayTrainingItem = new ToolStripMenuItem("Тренировка ластхита: выкл");
             _trayTrainingItem.Click += delegate { ToggleLastHitTraining(); };
             menu.Items.Add(_trayTrainingItem);
+            _traySmartBuyItem = new ToolStripMenuItem("Умный закуп: вкл");
+            _traySmartBuyItem.Click += delegate { ToggleSmartBuy(); };
+            menu.Items.Add(_traySmartBuyItem);
             _trayMinimapItem = new ToolStripMenuItem("Метки врагов на мини-карте: вкл");
             _trayMinimapItem.Click += delegate { ToggleMinimapOverlay(); };
             menu.Items.Add(_trayMinimapItem);
@@ -1291,6 +1297,7 @@ namespace DotaAssistant
             UpdateRuneTrayText();
             UpdateLastHitTrayText();
             UpdateTrainingTrayText();
+            UpdateSmartBuyTrayText();
             UpdateMinimapTrayText();
         }
 
@@ -1361,6 +1368,12 @@ namespace DotaAssistant
             try { lock (_minimapGeometryCaptureLock) { if (_minimapGeometryCapture != null) { _minimapGeometryCapture.Dispose(); _minimapGeometryCapture = null; } } } catch { }
             try { if (_hotkeyOk) UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
             try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
+            try { if (lvBuild != null) lvBuild.SmallImageList = null; } catch { }
+            try { if (lvInventory != null) lvInventory.SmallImageList = null; } catch { }
+            try { if (_buildIcons != null) { _buildIcons.Dispose(); _buildIcons = null; } } catch { }
+            try { if (_invIcons != null) { _invIcons.Dispose(); _invIcons = null; } } catch { }
+            foreach (Image im in _listIconBitmaps) { try { im.Dispose(); } catch { } }
+            _listIconBitmaps.Clear();
             base.OnFormClosed(e);
         }
 
@@ -2204,6 +2217,20 @@ namespace DotaAssistant
                     _knownItems.Add(it.Id);
                     _itemTimes[it.Id] = st.ClockTime;
                     try { CoachOnItemPurchased(it.Id, st.ClockTime); } catch { }
+                    // Личная история покупок для «Умного закупа» (локально, не в демо-режиме).
+                    if (!_demo && _settings != null && _settings.SmartBuyEnabled && st.ClockTime >= 0 && st.HeroId > 0)
+                    {
+                        try
+                        {
+                            ItemInfo boughtInfo = OpenDota.FindItem(it.Id);
+                            bool sameHeroBuild = _buildHeroId == st.HeroId;
+                            BuyHistory.NotePurchase(st.MatchId ?? "", st.HeroId,
+                                sameHeroBuild && _buildPosition > 0 ? _buildPosition : _settings.PreferredPosition,
+                                it.Id, it.Key ?? (boughtInfo != null ? boughtInfo.Key : ""), boughtInfo != null ? boughtInfo.Name : "",
+                                st.ClockTime, sameHeroBuild && FindBuildItem(it.Id) != null);
+                        }
+                        catch { }
+                    }
                     // купил предмет — сразу обновляем оверлей, не дожидаясь таймера
                     if (_overlay != null && _overlay.Visible) TryUpdateOverlay(st);
                 }
@@ -2372,6 +2399,7 @@ namespace DotaAssistant
                 AppendPhaseLine(sb, "Середина", 2);
                 AppendPhaseLine(sb, "Поздняя игра", 3);
                 AppendShardTimingNote(sb);
+                AppendSmartBuyInfo(sb, st);
                 sb.AppendLine();
                 sb.AppendLine("Подключите связь с Dota 2 (GSI) и зайдите в матч — программа покажет твой инвентарь, фактические тайминги покупок и что покупать дальше. Тайминги — ориентир по цене предмета и фазе игры.");
                 AppendSkillBuildInfo(sb);
@@ -2451,6 +2479,7 @@ namespace DotaAssistant
                     c++;
                 }
             }
+            AppendSmartBuyInfo(sb, st);
             AppendSkillBuildInfo(sb);
             AppendCounterItemsInfo(sb);
             AppendArtifactsInfo(sb);
@@ -3157,17 +3186,22 @@ namespace DotaAssistant
                 ItemImages.EnsureAsync(key, OnItemIconReady);
                 return -1;
             }
+            Image copy = null;
             try
             {
-                using (Bitmap copy = new Bitmap(img))
-                {
-                    il.Images.Add(key, copy);
-                }
+                copy = new Bitmap(img);
+                il.Images.Add(key, copy);
+                _listIconBitmaps.Add(copy);
+                copy = null;
                 idx = il.Images.Count - 1;
                 map[key] = idx;
             }
             catch { idx = -1; }
-            finally { try { img.Dispose(); } catch { } }
+            finally
+            {
+                try { if (copy != null) copy.Dispose(); } catch { }
+                try { img.Dispose(); } catch { }
+            }
             return idx;
         }
 
@@ -3343,12 +3377,13 @@ namespace DotaAssistant
                     tips = "• Можно заранее посмотреть билд и стартовый закуп на вкладке «Герой и билд»";
                 }
             }
-            // Отдельная ветка оверлея: «По ситуации» — контр-предметы против врагов + предметы, которые герой иногда собирает
+            // Отдельная ветка оверлея: «По ситуации» — контр-предметы против врагов + умный закуп + предметы, которые герой иногда собирает
             if (_settings.OverlayShowCounters)
             {
                 string cLine = "";
                 string titlePart = "";
                 string sitLine = "";
+                string smartLine = "";
                 if (_enemyHeroIds != null && _enemyHeroIds.Count > 0)
                 {
                     try
@@ -3364,17 +3399,30 @@ namespace DotaAssistant
                     }
                     catch { }
                 }
+                if (_settings.SmartBuyEnabled)
+                {
+                    try
+                    {
+                        SmartBuyResult sbr = ComputeSmartBuy(st);
+                        if (sbr != null && !string.IsNullOrEmpty(sbr.OverlayLine)) smartLine = sbr.OverlayLine;
+                    }
+                    catch { smartLine = ""; }
+                }
                 if (_buildSituational != null && _buildSituational.Count > 0)
                     sitLine = SituationalItems.OverlayLine(_buildSituational, 3);
                 if (cLine.Length > 0)
                 {
                     countersTitle = titlePart;
-                    countersText = cLine + (sitLine.Length > 0 ? "\r\n🎒 Иногда берут: " + sitLine : "");
+                    countersText = cLine
+                        + (smartLine.Length > 0 ? "\r\n" + smartLine : "")
+                        + (sitLine.Length > 0 ? "\r\n🎒 Иногда берут: " + sitLine : "");
                 }
-                else if (sitLine.Length > 0)
+                else if (smartLine.Length > 0 || sitLine.Length > 0)
                 {
-                    countersTitle = "🎒 По ситуации (герой иногда собирает):";
-                    countersText = sitLine;
+                    countersTitle = "🧠 Умный закуп и ситуативные предметы:";
+                    countersText = (smartLine.Length > 0 ? smartLine : "")
+                        + (smartLine.Length > 0 && sitLine.Length > 0 ? "\r\n" : "")
+                        + (sitLine.Length > 0 ? "🎒 Иногда берут: " + sitLine : "");
                 }
             }
             string evText = (DateTime.Now - _lastEventAt).TotalSeconds <= 10 ? _lastEventText : "";

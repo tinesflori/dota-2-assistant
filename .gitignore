@@ -27,6 +27,7 @@
 /cache/
 /history/
 /reports/
+/learning/
 *.log
 
 # Temp

@@ -455,10 +455,11 @@ namespace DotaAssistant
                 double lhmin = st.LastHits / min;
 
                 // предметы по билду
+                BuildItem next = null;
                 if (st.HeroId == _buildHeroId && _buildItems.Count > 0)
                 {
                     List<BuildItem> cand = GetMissingBuildCandidates(st);
-                    BuildItem next = cand.Count > 0 ? cand[0] : null;
+                    next = cand.Count > 0 ? cand[0] : null;
                     if (next != null)
                     {
                         string nextLabel = BuildItemLabel(next);
@@ -492,6 +493,23 @@ namespace DotaAssistant
                             }
                         }
                     }
+                }
+
+                // умный закуп: если приоритет выше следующего предмета билда (сильный контр-пик или закрытие угрозы) — называем его
+                if (_settings != null && _settings.SmartBuyEnabled)
+                {
+                    try
+                    {
+                        SmartBuyResult sbr = ComputeSmartBuy(st);
+                        if (sbr != null && sbr.Priorities.Count > 0)
+                        {
+                            BuyPriority bp = sbr.Priorities[0];
+                            bool sameAsBuildNext = next != null && next.ItemId == bp.ItemId;
+                            if (!sameAsBuildNext)
+                                tips.Add("Умный закуп: сейчас в приоритете «" + bp.Name + "» (" + bp.Cost + " зол.) — " + bp.Reason + (bp.Status.Length > 0 ? "; " + bp.Status : "") + ".");
+                        }
+                    }
+                    catch { }
                 }
 
                 // фарм

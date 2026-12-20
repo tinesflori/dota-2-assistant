@@ -26,6 +26,8 @@ namespace DotaAssistant
         public static string TesseractExe { get { return Path.Combine(TesseractDir, "tesseract.exe"); } }
         public static string TessdataDir { get { return Path.Combine(TesseractDir, "tessdata"); } }
         public static string IconFile { get { return Path.Combine(Root, "app.ico"); } }
+        /// <summary>Локальные обучающие данные (история покупок, профиль ластхита). Никуда не выгружаются.</summary>
+        public static string LearningDir { get { return Path.Combine(Root, "learning"); } }
 
         public static void EnsureDirs()
         {

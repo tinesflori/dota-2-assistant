@@ -228,6 +228,23 @@ namespace DotaAssistant
                     }
                 }
             }
+
+            // Умный закуп: золота хватает на важный контр-предмет (не из основного билда) — подскажем один раз за матч.
+            if (_settings != null && _settings.SmartBuyEnabled)
+            {
+                try
+                {
+                    SmartBuyResult sr = ComputeSmartBuy(st);
+                    if (sr != null && sr.Priorities.Count > 0)
+                    {
+                        BuyPriority bp = sr.Priorities[0];
+                        bool sameAsBuildNext = nextItem != null && nextItem.ItemId == bp.ItemId;
+                        if (!bp.FromBuild && !sameAsBuildNext && bp.Cost > 0 && st.Gold >= bp.Cost && _announced.Add("smart_" + bp.ItemId))
+                            PushCoachEvent("Хватает золота на " + bp.Name + " (" + bp.Cost + " зол.) — " + bp.Tag + ". Покупай!");
+                    }
+                }
+                catch { }
+            }
         }
 
         private void CoachOnItemPurchased(int itemId, int clock)
@@ -268,6 +285,16 @@ namespace DotaAssistant
         {
             string mid = _pendingMatchId;
             if (_demo || mid == "demo") return;
+            try
+            {
+                // Личная история покупок: закрываем матч (исход уточнит OpenDota после пост-матч разбора).
+                if (_settings != null && _settings.SmartBuyEnabled && st != null)
+                    BuyHistory.FinalizeCurrent(mid, st.WinnerTeam ?? "", st.TeamName ?? "", st.ClockTime > 0 ? st.ClockTime : -1,
+                        st.IsPlaying || st.ClockTime > 0 ? st.Kills : -1, st.IsPlaying || st.ClockTime > 0 ? st.Deaths : -1,
+                        st.IsPlaying || st.ClockTime > 0 ? st.Assists : -1, st.IsPlaying || st.ClockTime > 0 ? st.LastHits : -1,
+                        st.IsPlaying || st.ClockTime > 0 ? st.Gpm : -1);
+            }
+            catch { }
             _pendingPostMatchAt = DateTime.Now.AddSeconds(120);
             _pendingPostMatchTries = 0;
             SetFoot("Матч завершён — через ~2 минуты подгружу разбор с OpenDota");
@@ -338,6 +365,16 @@ namespace DotaAssistant
             string analysis = OpenDota.AnalyzeMatch(m);
             string fileName = Path.Combine(AppPaths.ReportsDir, "postmatch_" + m.MatchId.ToString(CultureInfo.InvariantCulture) + ".txt");
             try { File.WriteAllText(fileName, "Dota 2 Помощник — разбор матча\r\n\r\n" + analysis, new UTF8Encoding(false)); } catch { }
+            // Умный закуп: уточняем исход матча в личной истории покупок (победа/поражение, длительность, KDA).
+            try
+            {
+                if (_settings != null && _settings.SmartBuyEnabled)
+                {
+                    bool updated = BuyHistory.SetResult(m.MatchId.ToString(CultureInfo.InvariantCulture), m.Win, m.Duration, m.Kills, m.Deaths, m.Assists, m.LastHits, m.Gpm);
+                    if (updated) { try { UpdateFarmAdvice(LiveState()); } catch { } }
+                }
+            }
+            catch { }
 
             string hero = m.HeroName;
             string result = m.Win ? "победа" : "поражение";

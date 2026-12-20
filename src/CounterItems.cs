@@ -127,6 +127,14 @@ namespace DotaAssistant
             return string.IsNullOrEmpty(cat) ? "" : cat.ToLowerInvariant();
         }
 
+        /// <summary>Русское название категории угрозы («магия», «физ. урон», «лечение»…).</summary>
+        public static string CategoryTitle(string cat)
+        {
+            string t;
+            if (cat != null && CategoryTitles.TryGetValue(cat, out t)) return t;
+            return cat ?? "";
+        }
+
         /// <summary>Категории угроз для героя по его отображаемому имени (англ./рус.).</summary>
         public static List<string> CategoriesForHeroName(string heroName)
         {

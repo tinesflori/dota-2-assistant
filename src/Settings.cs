@@ -67,6 +67,10 @@ namespace DotaAssistant
         public string LastUpdateNotified { get; set; }
         public string BuildSource { get; set; }
         public bool OverlayShowCounters { get; set; }
+        /// <summary>Умный закуп: приоритеты по врагам/темпу/золоту + локальная история покупок.</summary>
+        public bool SmartBuyEnabled { get; set; }
+        /// <summary>Обучение ластхита: профиль реакции и история тренировок.</summary>
+        public bool LastHitLearningEnabled { get; set; }
 
         public AppSettings()
         {
@@ -135,6 +139,8 @@ namespace DotaAssistant
             LastUpdateNotified = "";
             BuildSource = "opendota";
             OverlayShowCounters = true;
+            SmartBuyEnabled = true;
+            LastHitLearningEnabled = true;
         }
 
         public static AppSettings Load()
