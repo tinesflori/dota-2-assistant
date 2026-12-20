@@ -152,19 +152,23 @@ namespace DotaAssistant
             try
             {
                 DialogResult dr = MessageBox.Show(this,
-                    "Сбросить обучающую статистику?\n\nБудут удалены:\n• история покупок для «Умного закупа» (learning\\buy_history.json);\n• профиль реакции и история тренировок ластхита (learning\\last_hit_profile.json).\n\nБилды, настройки, отчёты и история матчей не тронуты.",
+                    "Сбросить обучающую статистику?\n\nБудут удалены:\n• история покупок для «Умного закупа» (learning\\buy_history.json);\n• профиль реакции и история тренировок ластхита (learning\\last_hit_profile.json);\n• профиль игрока и личная статистика по героям (learning\\player_profile.json);\n• цели на следующую игру (learning\\match_goals.json).\n\nБилды, настройки, отчёты и история матчей не тронуты.",
                     "Сбросить обучающую статистику", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (dr != DialogResult.Yes) return;
                 BuyHistory.Clear();
                 LastHitLearning.Clear();
+                PlayerProfile.Clear();
+                try { if (System.IO.File.Exists(MatchGoals.StorePath)) System.IO.File.Delete(MatchGoals.StorePath); } catch { }
                 _lhLearning = LastHitLearning.Load();
                 _lhLearnPending.Clear();
                 _lhLearnSuppressLh = 0;
                 _lhLearnSuppressDeny = 0;
                 GsiState st = LiveState();
                 try { UpdateLastHitTrainingPanel(st); } catch { }
+                try { UpdateAdviceContext(st); } catch { }
+                try { UpdateFarmAdvice(st); } catch { }
                 if (_overlay != null && _overlay.Visible) TryUpdateOverlay(st);
-                SetFoot("Обучающая статистика сброшена: история покупок и профиль ластхита очищены");
+                SetFoot("Обучающая статистика сброшена: покупки, ластхит, профиль игрока и цели очищены");
             }
             catch { }
         }

@@ -73,6 +73,8 @@ namespace DotaAssistant
         public bool SmartBuyEnabled { get; set; }
         /// <summary>Обучение ластхита: профиль реакции и история тренировок.</summary>
         public bool LastHitLearningEnabled { get; set; }
+        /// <summary>Профиль игрока: локальная статистика по матчам, персональные ориентиры и цели.</summary>
+        public bool PlayerProfileEnabled { get; set; }
 
         public AppSettings()
         {
@@ -144,6 +146,7 @@ namespace DotaAssistant
             OverlayShowCounters = true;
             SmartBuyEnabled = true;
             LastHitLearningEnabled = true;
+            PlayerProfileEnabled = true;
         }
 
         public static AppSettings Load()

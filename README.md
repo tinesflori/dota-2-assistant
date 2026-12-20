@@ -189,6 +189,15 @@
 - **Новая компактная комбо-панель никуда не делась:** трей → **«Вид панели Invoker: старая (КД) → новая (комбо)»** или окно **«Настройки панели Invoker…»** (поле «Вид панели»). Выбор сохраняется в `settings.json`; старые настройки без этого поля открываются со старой панелью.
 - Обе панели учитываются при выборе позиции остальных окон (лотосы, руны, тренировка ластхита), чтобы не перекрывать друг друга.
 
+### 2.11. 👤 Профиль игрока: программа учится вместе с тобой (v1.31.0)
+- **Сама наполняется, пока ты играешь:** после каждого матча (сразу по GSI при завершении + уточнение с OpenDota) в `learning\player_profile.json` локально записываются: всего матчей, винрейт, форма за последние 10 игр и по каждому герою — матчи, винрейт, средние GPM / LH в минуту / смерти на 10 мин / KDA, лучший GPM. Повторный матч с тем же `MatchId` не учитывается дважды; слишком короткие матчи (<5 мин) и записи без GPM игнорируются.
+- **Советы под твой уровень:** в «Что делать?» и оверлее появляется личный ориентир: `📊 Личный ориентир (Juggernaut, 2 матча): средние GPM 425 · LH/мин 4.0 · смертей/10 1.5. Сейчас: GPM 380 (−45) · … Ты ниже своего обычного темпа — подтяни фарм.` В оверлее — короткая подсказка только при заметном отклонении от твоего среднего (например, `Твой средний GPM 425, сейчас 380 (−45) — подтяни фарм.`).
+- **Билд и личные цели:** на вкладке «Герой и билд» выводится блок `👤 Твой профиль игрока`: сводка, статистика по герою и `🎯 Личная цель на игру (от твоего среднего): GPM ≥ 460 · LH/мин ≥ 4.5 · смертей/10 ≤ 1.4`.
+- **Драфт-помощник:** в контр-пиках и строке «Твой герой» видно твой личный опыт: `Axe (…), твой винрейт 50% (2 игры)`; для незнакомых героев — `у тебя 1 матч на герое`.
+- **Разбор матча:** в `reports\postmatch_*.txt` и на вкладке «Разбор матчей» добавляется блок `--- Твой профиль игрока ---`: сводка, статистика по герою и сравнение этого матча с твоим средним (`GPM 350 (▼ −75 к среднему) · …`); в сводке матчей — строка профиля и форма.
+- **Управление:** трей → **«Профиль игрока: вкл/выкл»** (`PlayerProfileEnabled`, по умолчанию вкл), **«Мой профиль…»** (окно со сводкой, статистикой по героям, лучшими героями и текущими целями); **«Сбросить обучающую статистику…»** удаляет также `player_profile.json` и `match_goals.json`.
+- **Без ИИ и без сети:** это прозрачные локальные правила и накопленная статистика; персонализация подключается после 2–3 матчей, данные никуда не отправляются.
+
 ### 3. 🎯 Герой и билд (вкладка «Герой и билд»)
 - **Автоопределение героя** через официальный Dota 2 Game State Integration (GSI): Dota 2 сама отправляет локально на `127.0.0.1:59231` данные о герое, уровне, K/D/A, LH/DN, золоте, GPM/XPM, времени игры, счёте, предметах в инвентаре (слоты, рюкзак, тайник, телепорт, нейтральный слот) и способностях героя (блок `abilities`). Работает и на стадии стратегии — билд можно посмотреть ещё до начала матча. Способности и кулдауны **врагов** GSI не передаёт — их вижн-способности и кулдауны отслеживаются в окне «КД врагов» по клику (см. выше).
 - **Билд и тайминги предметов** по данным OpenDota (бесплатно, без ключа): стартовый закуп, ранняя игра, середина, поздняя игра; для каждого предмета — цена, ориентировочное время покупки (`~8 мин`, `~21 мин`…), частота покупок и отметка «у тебя».
@@ -355,7 +364,7 @@ DotaAssistant\
 │   (MainForm, Coach / CoachMore — события, компоненты, враги из драфта, авторазбор,
 │    AdviceTab, OverlayForm, OverlayService, Services, WebClients, VoiceService, VoiceInstallForm, BuildStore, BuildEditorForm,
 │    GsiServer, OpenDota, OcrService, RuleEngine, Settings, SystemGuard, SmartBuy, BuyHistory, SmartBuyUi,
-│    BuildRolePolicy, BuildProgress, LastHitLearning, LastHitLearningUi, LastHitDiag, DraftAdvisor, DraftAssistant,
+│    BuildRolePolicy, BuildProgress, PlayerProfile, PlayerProfileUi, LastHitLearning, LastHitLearningUi, LastHitDiag, DraftAdvisor, DraftAssistant,
 │    MatchGoals, CaptureWatchdog, CrashRecovery,
 │    InvokerSkills, InvokerCombo, InvokerComboAssets, InvokerComboForm, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, CooldownForm/CooldownPanel…) 
 ├─ custom_builds.json       ← свои сборки героев по позициям (создаётся при сохранении, не в git)
@@ -365,7 +374,7 @@ DotaAssistant\
 ├─ tools\piper\             ← русские голоса Piper: Ирина, Денис, Дмитрий, Руслан + движок (не в git, скачиваются из релиза)
 ├─ cache\                   ← кэш справочников героев/предметов и билдов OpenDota (не в git)
 ├─ history\                 ← история найденных ошибок и скриншоты (не в git)
-├─ learning\                ← обучающие данные: история покупок buy_history.json, профиль ластхита, цели match_goals.json (не в git, локально)
+├─ learning\                ← обучающие данные: история покупок buy_history.json, профиль ластхита, профиль игрока player_profile.json, цели match_goals.json (не в git, локально)
 └─ reports\                 ← отчёты диагностики, разборы матчей и служебные логи watchdog.log, update.log, crash_events.log, safety.log (не в git)
 ```
 
@@ -412,7 +421,7 @@ powershell -ExecutionPolicy Bypass -File make_installer.ps1 # собрать Dot
 
 После `build.ps1` программу можно запускать: `run.bat` или `DotaAssistant.exe`. Готовый установщик появится в папке `DotaAssistant_Dist` рядом с папкой проекта.
 
-Исходники: `src\*.cs` (MainForm, Coach, CoachMore, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, DraftAdvisor, DraftAssistant, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerCombo, InvokerComboAssets, InvokerComboForm, InvokerComboSettingsForm, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, OverlayService, Services, WebClients, UpdateService, UpdateForm, BuildProgress, BuildRolePolicy, SmartBuy, BuyHistory, SmartBuyUi, MatchGoals, CaptureWatchdog, CrashRecovery, VoiceService, VoiceInstallForm, VoiceManagerForm, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, Settings, SystemGuard, AppPaths, а также `src\Compat\JavaScriptSerializer.cs` — совместимая замена JavaScriptSerializer для .NET 8 поверх System.Text.Json) и `setup\Setup.cs`. Для голоса используется NuGet-пакет `System.Speech` (8.0) и локальный Piper; WMI-диагностика — пакет `System.Management` (8.0).
+Исходники: `src\*.cs` (MainForm, Coach, CoachMore, CoachReminders, VisionAbilities, EnemyCooldowns, DraftVision, DraftScreenReader, DraftAdvisor, DraftAssistant, HeroPortraits, CooldownForm, CooldownPanel, InvokerSkills, InvokerCombo, InvokerComboAssets, InvokerComboForm, InvokerComboSettingsForm, InvokerPanel, LotusSchedule, LotusController, LotusShrineVision, LotusShrineOverlay, LotusTemplatesData, RuneSchedule, RuneTracker, LastHitTraining, LastHitVision, HeroDamageReader, LastHitOverlay, LastHitHelper, LastHitParticles, LastHitParticleOverlay, LastHitParticleForm, EnemyPickerForm, AdviceTab, OverlayForm, OverlayBarForm, OverlayService, Services, WebClients, UpdateService, UpdateForm, BuildProgress, BuildRolePolicy, SmartBuy, BuyHistory, SmartBuyUi, MatchGoals, PlayerProfile, PlayerProfileUi, CaptureWatchdog, CrashRecovery, VoiceService, VoiceInstallForm, VoiceManagerForm, SettingsForm, Program, OcrService, RuleEngine, ScreenCapture, Diagnostics, OpenDota, GsiServer, Settings, SystemGuard, AppPaths, а также `src\Compat\JavaScriptSerializer.cs` — совместимая замена JavaScriptSerializer для .NET 8 поверх System.Text.Json) и `setup\Setup.cs`. Для голоса используется NuGet-пакет `System.Speech` (8.0) и локальный Piper; WMI-диагностика — пакет `System.Management` (8.0).
 
 ### 🧱 Сервисы, память и отказ от ИИ (v1.26.0 → v1.27.0)
 

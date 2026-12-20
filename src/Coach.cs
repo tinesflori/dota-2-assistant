@@ -299,6 +299,32 @@ namespace DotaAssistant
             }
             catch { }
             try { LogTrainingSessionOnce(); } catch { }
+            // Профиль игрока: если матч закончился, а OpenDota ещё не ответила — сразу записываем
+            // статистику из GSI (позже OpenDota с тем же MatchId не продублирует запись).
+            try
+            {
+                if (!_demo && _settings != null && _settings.PlayerProfileEnabled && st != null && st.HeroId > 0 &&
+                    st.ClockTime >= 300 && st.Gpm > 0 && st.Xpm > 0 && st.LastHits >= 0 &&
+                    !string.IsNullOrEmpty(st.WinnerTeam) && (st.TeamName == "radiant" || st.TeamName == "dire"))
+                {
+                    long midVal;
+                    long.TryParse(st.MatchId ?? "", out midVal);
+                    if (midVal > 0)
+                    {
+                        MatchInfo gm = new MatchInfo();
+                        gm.MatchId = midVal;
+                        gm.HeroId = st.HeroId;
+                        gm.HeroName = OpenDota.HeroDisplayName(st.HeroId);
+                        gm.Win = string.Equals(st.WinnerTeam, st.TeamName, StringComparison.OrdinalIgnoreCase);
+                        gm.Kills = st.Kills; gm.Deaths = st.Deaths; gm.Assists = st.Assists;
+                        gm.LastHits = st.LastHits; gm.Denies = st.Denies;
+                        gm.Gpm = st.Gpm; gm.Xpm = st.Xpm; gm.Duration = st.ClockTime;
+                        gm.StartLocal = DateTime.Now.AddSeconds(-st.ClockTime);
+                        PlayerProfile.RecordMatch(gm);
+                    }
+                }
+            }
+            catch { }
             _pendingPostMatchAt = DateTime.Now.AddSeconds(120);
             _pendingPostMatchTries = 0;
             SetFoot("Матч завершён — через ~2 минуты подгружу разбор с OpenDota");
@@ -384,9 +410,21 @@ namespace DotaAssistant
                 report.AppendLine("--- Цели с прошлой игры ---");
                 report.AppendLine(prevLine);
             }
-            try { File.WriteAllText(fileName, report.ToString(), new UTF8Encoding(false)); } catch { }
             try { MatchGoals.SaveStore(m.MatchId.ToString(CultureInfo.InvariantCulture), m.HeroName, newGoals); } catch { }
-            // Умный закуп: уточняем исход матча в личной истории покупок (победа/поражение, длительность, KDA).
+            // Профиль игрока: обновляем локальную статистику и добавляем персональный блок в разбор.
+            string profileBlock = "";
+            try
+            {
+                if (!_demo && _settings != null && _settings.PlayerProfileEnabled)
+                {
+                    PlayerProfile.Enabled = true;
+                    PlayerProfile.RecordMatch(m);
+                    profileBlock = PlayerProfile.MatchProfileBlock(m);
+                }
+            }
+            catch { }
+            if (!string.IsNullOrEmpty(profileBlock)) { report.AppendLine(); report.AppendLine(profileBlock); }
+            try { File.WriteAllText(fileName, report.ToString(), new UTF8Encoding(false)); } catch { }
             try
             {
                 if (_settings != null && _settings.SmartBuyEnabled)

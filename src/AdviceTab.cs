@@ -518,6 +518,10 @@ namespace DotaAssistant
                     catch { }
                 }
 
+                // персональный ориентир из профиля игрока (сравнение с твоим средним)
+                string personalLine = PlayerProfile.AdviceCompareLine(st.HeroId, st.Gpm, lhmin, st.Deaths / min * 10.0, min);
+                if (personalLine.Length > 0) tips.Add(personalLine);
+
                 // фарм
                 if (min >= 4 && lhmin < 3)
                     tips.Add(string.Format(CultureInfo.InvariantCulture, "Фарм очень низкий: {0:0.0} LH/мин ({1} LH за {2:0} мин). Каждая свободная минута — добивай волну и ближайший лагерь, не бегай по карте без цели. Цель для кора/мида — 6+ LH/мин.", lhmin, st.LastHits, min));

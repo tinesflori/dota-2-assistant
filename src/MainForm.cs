@@ -192,6 +192,7 @@ namespace DotaAssistant
             AppPaths.EnsureDirs();
             _settings = AppSettings.Load();
             if (!_demo) CheckSessionSafety();
+            PlayerProfile.Enabled = _settings.PlayerProfileEnabled;
             _safeModeActive = CrashRecovery.SafeModeActive;
             if (_safeModeActive)
             {
@@ -1313,6 +1314,10 @@ namespace DotaAssistant
             _traySmartBuyItem = new ToolStripMenuItem("Умный закуп: вкл");
             _traySmartBuyItem.Click += delegate { ToggleSmartBuy(); };
             menu.Items.Add(_traySmartBuyItem);
+            _trayPlayerProfileItem = new ToolStripMenuItem("Профиль игрока: вкл");
+            _trayPlayerProfileItem.Click += delegate { TogglePlayerProfile(); };
+            menu.Items.Add(_trayPlayerProfileItem);
+            menu.Items.Add("Мой профиль…", null, delegate { ShowFromTray(); ShowPlayerProfileDialog(); });
             _trayResetLearningItem = new ToolStripMenuItem("Сбросить обучающую статистику…");
             _trayResetLearningItem.Click += delegate { ShowFromTray(); OnResetLearningClick(); };
             menu.Items.Add(_trayResetLearningItem);
@@ -1334,6 +1339,7 @@ namespace DotaAssistant
             UpdateTrainingTrayText();
             UpdateLastHitLearningTrayText();
             UpdateSmartBuyTrayText();
+            UpdatePlayerProfileTrayText();
             UpdateMinimapTrayText();
         }
 
@@ -2035,6 +2041,11 @@ namespace DotaAssistant
                 return;
             }
             lblMatchesSummary.Text = ToCrlf(OpenDota.AnalyzeSummary(list));
+            if (_settings != null && _settings.PlayerProfileEnabled)
+            {
+                string ps = PlayerProfile.SummaryLine();
+                if (ps.Length > 0) lblMatchesSummary.Text += "\r\n" + ps;
+            }
             int selectIndex = 0;
             if (selectMatchId > 0)
             {
@@ -2050,8 +2061,20 @@ namespace DotaAssistant
             if (sel != null)
             {
                 lblMatchTitle.Text = sel.HeroName + " · " + sel.StartLocal.ToString("dd.MM.yyyy HH:mm");
-                txtMatchAnalysis.Text = ToCrlf(OpenDota.AnalyzeMatch(sel, list));
+                txtMatchAnalysis.Text = ToCrlf(MatchAnalysisText(sel, list));
             }
+        }
+
+        /// <summary>Текст разбора матча + персональный блок профиля игрока (если профиль включён).</summary>
+        private string MatchAnalysisText(MatchInfo m, List<MatchInfo> history)
+        {
+            string txt = OpenDota.AnalyzeMatch(m, history);
+            if (_settings != null && _settings.PlayerProfileEnabled)
+            {
+                string pb = PlayerProfile.MatchProfileBlock(m);
+                if (pb.Length > 0) txt = txt.TrimEnd() + "\r\n\r\n" + pb + "\r\n";
+            }
+            return txt;
         }
 
         private MatchInfo SelectedMatch()
@@ -2065,7 +2088,7 @@ namespace DotaAssistant
             MatchInfo m = SelectedMatch();
             if (m == null) return;
             lblMatchTitle.Text = m.HeroName + " · " + m.StartLocal.ToString("dd.MM.yyyy HH:mm");
-            txtMatchAnalysis.Text = ToCrlf(OpenDota.AnalyzeMatch(m, _matches));
+            txtMatchAnalysis.Text = ToCrlf(MatchAnalysisText(m, _matches));
         }
 
         // ============================ ГЕРОЙ, БИЛД И СВЯЗЬ С DOTA 2 (GSI) ============================
@@ -2587,6 +2610,13 @@ namespace DotaAssistant
             AppendSkillBuildInfo(sb);
             AppendCounterItemsInfo(sb);
             AppendArtifactsInfo(sb);
+            string profileBlock = _settings != null && _settings.PlayerProfileEnabled ? PlayerProfile.BuildBlock(st.HeroId) : "";
+            if (profileBlock.Length > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("━━━ 👤 Твой профиль игрока ━━━");
+                sb.AppendLine(profileBlock);
+            }
             txtBuildAdvice.Text = ToCrlf(sb.ToString());
         }
 
@@ -3475,6 +3505,8 @@ namespace DotaAssistant
                     string enemyCdTip = GetEnemyCooldownTip();
                     if (enemyCdTip.Length > 0) t.Add(enemyCdTip);
                     t.Add(BuildFarmZoneAdvice(st));
+                    string profileTip = PlayerProfile.OverlayCompareLine(st.HeroId, st.Gpm, lhmin, d10, min);
+                    if (profileTip.Length > 0) t.Add(profileTip);
                     if (d10 > 2.2 || diff <= -6) t.Add("Ты один — не выходи за реку и в туман без варда и ТП, фарми ближе к своей вышке.");
                     if (st.HeroMaxHealth > 0 && st.HeroHealth < st.HeroMaxHealth * 0.35) t.Add("HP ниже 35% — отойди на реген, не лезь в драку.");
                     if (min >= 4 && lhmin < 3.5) t.Add(string.Format(CultureInfo.InvariantCulture, "Фарм низкий ({0:0.0} LH/мин) — добивай волну/лес между событиями.", lhmin));
