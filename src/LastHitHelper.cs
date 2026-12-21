@@ -52,6 +52,7 @@ namespace DotaAssistant
         private string _lastHitDamageSig = "";
         private DateTime _lastHitDamageAt = DateTime.MinValue;
         private DateTime _lastHitNextReadAt = DateTime.MinValue;
+        private DateTime _lastHitHighLoadOcrAt = DateTime.MinValue;
         // Защита от ошибочных перечитываний урона: сомнительный скачок принимается только после серии
         // из 4 последовательных чтений (без OCR-пропусков) за время не меньше 1 с — паузы и одиночные
         // мисчтения не должны «подтверждать» неверный урон и уводить якорь OCR.
@@ -230,20 +231,24 @@ namespace DotaAssistant
                 _lastHitSigState = st;
                 _lastHitCurrentSig = BuildLastHitDamageSignature(st);
             }
-            if (SystemGuard.AutoPaused("помощник ластхита"))
-            {
-                HideLastHitStars();
-                return;
-            }
-
             DateTime now = DateTime.Now;
             Rectangle scr = Screen.PrimaryScreen.Bounds;
-            // Чтение урона с HUD (Tesseract) идёт параллельно и никогда не блокирует определение HP крипов.
-            MaybeStartLastHitOcr(scr, now);
+            // При высокой нагрузке (CPU/память) не выключаем помощник полностью (раньше звёзды
+            // исчезали и watchdog писал «захват/OCR залип»): реже сканируем полоски и временно
+            // не запускаем OCR урона — звёзды остаются на экране (красные, пока урон не прочитан).
+            bool highLoad = SystemGuard.AutoPaused("помощник ластхита");
+            if (!highLoad) MaybeStartLastHitOcr(scr, now);
+            else if (_lastHitDamage <= 0 && (now - _lastHitHighLoadOcrAt).TotalSeconds >= 5.0)
+            {
+                // Под нагрузкой урон всё же пытаемся прочитать, но не чаще раза в 5 с.
+                _lastHitHighLoadOcrAt = now;
+                MaybeStartLastHitOcr(scr, now);
+            }
             if (_lastHitBusy) return;
             if (now < _lastHitNextScanAt) return;
-            // Пока крипы в кадре — обновляем полоски ~10 раз/с (задержка ≤ ~0.1 с); без них — реже, экономя CPU.
-            _lastHitNextScanAt = now.AddMilliseconds(_lastHitBarsWereVisible ? 95 : 280);
+            // Пока крипы в кадре — обновляем полоски ~10 раз/с (задержка ≤ ~0.1 с); без них — реже,
+            // экономя CPU; при перегрузке — ~1 раз/с, чтобы не грузить ПК, но звёзды не пропадали.
+            _lastHitNextScanAt = now.AddMilliseconds(highLoad ? 900 : (_lastHitBarsWereVisible ? 95 : 280));
 
             int topMargin = (int)Math.Round(scr.Height * 0.06);
             int bottomExclude = (int)Math.Round(scr.Height * 0.19);

@@ -154,6 +154,7 @@ namespace DotaAssistant
                 // Устаревшие фоновые результаты отбрасываем (epoch), буфер захвата пересоздаём,
                 // запомненную позицию числа урона сбрасываем — OCR заново найдёт HUD.
                 _lastHitEpoch++;
+                _lastHitBusy = false;
                 if (_lastHitCapture != null) { try { _lastHitCapture.Dispose(); } catch { } _lastHitCapture = null; }
                 _lastHitCaptureRect = Rectangle.Empty;
                 _lastHitScreenRect = Rectangle.Empty;
