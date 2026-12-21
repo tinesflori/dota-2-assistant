@@ -212,7 +212,7 @@
 - **Что исправлено:** подозрительный урон теперь не сдвигает якорь OCR и принимается только после 4 успешных чтений подряд за ≥1 с (пропуск/другое число сбрасывает серию); обучение учитывает только задержки 80–800 мс, делает паузу при перевесе промахов (`промахи > 2×добивания+4`), ограничено сдвигом 300 мс и бонусом HP 12%, а старые «отравленные» профили v1 автоматически мигрируют; новый трек крипа стартует как melee/красный, смена типа требует 5 кадров (melee → ranged/siege) или 3 (обратно), порог ranged по фиолетовым пикселям поднят до 3,5%.
 
 ### 2.13. 🧪 CI, тесты без сети и автотест перезапуска (v1.32.0)
-- **CI-воркфлоу (`ci/ci.yml`):** сборка `DotaAssistant.exe` (`build.ps1`), загрузка OCR-движка (`fetch_tools.ps1`) и прогон **всех 30 наборов тестов** (с v1.34.0 — 32 набора, включая `LocTest` и `OverlayBuyTest`) из `tests\` (`tests\run_tests.ps1`) на `windows-latest` на каждый push и pull request. Файл лежит в `ci/ci.yml`, потому что токен без scope `workflow` не может пушить в `.github/workflows/`; чтобы включить CI, один раз скопируй его в `.github/workflows/ci.yml` через веб-интерфейс GitHub (Add file → Create new file → путь `.github/workflows/ci.yml`, содержимое из `ci/ci.yml`) или выполни `gh auth refresh -s workflow`, затем `git mv ci/ci.yml .github/workflows/ci.yml`, коммит и push. Тестовый проект `tests\DotaAssistant.Tests.csproj` ссылается на основной проект и использует фикстуры из `tests\fixtures\` и детерминированный кэш из `tests\seed\cache\`.
+- **CI-воркфлоу (`ci/ci.yml`):** сборка `DotaAssistant.exe` (`build.ps1`), загрузка OCR-движка (`fetch_tools.ps1`) и прогон **всех 30 наборов тестов** (с v1.34.1 — 33 набора, включая `LocTest`, `OverlayBuyTest` и `HeroDamageHudTest`) из `tests\` (`tests\run_tests.ps1`) на `windows-latest` на каждый push и pull request. Файл лежит в `ci/ci.yml`, потому что токен без scope `workflow` не может пушить в `.github/workflows/`; чтобы включить CI, один раз скопируй его в `.github/workflows/ci.yml` через веб-интерфейс GitHub (Add file → Create new file → путь `.github/workflows/ci.yml`, содержимое из `ci/ci.yml`) или выполни `gh auth refresh -s workflow`, затем `git mv ci/ci.yml .github/workflows/ci.yml`, коммит и push. Тестовый проект `tests\DotaAssistant.Tests.csproj` ссылается на основной проект и использует фикстуры из `tests\fixtures\` и детерминированный кэш из `tests\seed\cache\`.
 - **Моки OpenDota (`OpenDota.HttpGetOverride`):** `TestRunner` и `CoachTest` больше не зависят от живого API — HTTP-ответы `recentMatches` и `constants/heroes` подменяются детерминированным моком (2 матча, Juggernaut/Crystal Maiden), поэтому транзиентные 500/сеть не ломают тесты.
 - **Автотест реального перезапуска CrashRecovery:** `V130Test` запускает дочерний процесс тестового exe (через `CrashRecovery.HandleCrash` и служебный режим `TestDispatcher` по env-маркеру) и проверяет: первый сбой → перезапуск с `--after-crash` без `--safe-mode`; повторный сбой за 10 минут → перезапуск с `--safe-mode`; сбой уже в безопасном режиме → автоперезапуск остановлен (без цикла). `error.log` и `reports\crash_events.log` при этом реально пишутся и восстанавливаются после теста.
 - **Проверка обновлений:** `ParseChecksums` / `ComputeSha256Hex` / `VerifyFileSha256` / `VerifyDownloadedChecksum` покрыты тестами (валидный хеш, несовпадение, комментарии/`*`/CRLF в `SHA256SUMS.txt`); `ShouldAutoApply` проверяет условия автообновления (вкл, не демо, Dota 2 не запущена, тег не повторяется).
@@ -230,6 +230,12 @@
 - **Ручная кнопка осталась:** `✅ Я купил: <предмет>` (в оверлее/панели под ним) по-прежнему отмечает предмет, если GSI ещё не получил его (например, покупка в курьера до доставки); после нажатия сразу показывается следующая цель.
 - **Английский режим:** событие пишется как `✅ Bought: Power Treads — next: Battle Fury`.
 - **Проверка:** новый набор `OverlayBuyTest` — покупка посоветованного предмета в GSI сразу меняет цель оверлея и создаёт событие с названием купленного и следующего предмета; временное исчезновение предмета (курьер) не возвращает старую цель; через 90 секунд память о пропавшем предмете истекает. Всего 32 набора тестов PASS.
+
+### 2.16. 🎯 Фикс «ластхит не работает»: звёзды снова поверх игры + урон «91+2» (v1.34.1)
+- **Причина №1 (главная) — звёзды были невидимы:** per-pixel layered окна звёзд (`LastHitOverlay.StarWindow`) создавались без флага `WS_EX_TOPMOST` у первого/единственного окна (у WinForms `Show()` + `UpdateLayeredWindow` терялся topmost) — звёзды оставались **под окном Dota 2**. Теперь после каждой отрисовки вызывается `SetWindowPos(Handle, HWND_TOPMOST, ...)`; проверено на живой капче: все 3 звезды видны поверх окон. Тот же фикс применён к слоям партиклов ластхита (`LastHitParticleOverlay`) и тегов лотосов (`LotusShrineOverlay`).
+- **Причина №2 — новый HUD показывает урон как «91 +2»:** база и зелёный бонус стоят отдельными группами цифр с зазором ~5 px (больше старого `maxGap=4`), а якорь OCR мог застрять на группе «+2» и возвращать 0. Теперь соседние группы с одинаковой высотой и зазором ≤10 px склеиваются в один кроп, перед Tesseract кроп бинаризуется (порог 140 — «+» больше не читается как «4»), а при неудаче рядом с якорем перебираются все группы полосы. На кадрах из видео тестера: `70 → 91+2 = 93 → 118+2 = 120` (раньше после `70` чтение застревало на 0; свежий `91+2` читался как 91 без бонуса).
+- **Страховка:** если урон ещё не прочитан (OCR стартует/недоступен), звёзды всё равно рисуются красными («ждать»), а не исчезают полностью; зелёные появляются сразу после чтения урона.
+- **Тесты:** `LastHitTest` проверяет, что все окна звёзд видимы и имеют `WS_EX_TOPMOST`; новый `HeroDamageHudTest` на реальных полосах HUD из видео проверяет `91+2→93`, `118+2→120` и переход `70→91+2→118+2→70` без застревания якоря. Всего 33 набора тестов PASS.
 
 ### 3. 🎯 Герой и билд (вкладка «Герой и билд»)
 - **Автоопределение героя** через официальный Dota 2 Game State Integration (GSI): Dota 2 сама отправляет локально на `127.0.0.1:59231` данные о герое, уровне, K/D/A, LH/DN, золоте, GPM/XPM, времени игры, счёте, предметах в инвентаре (слоты, рюкзак, тайник, телепорт, нейтральный слот) и способностях героя (блок `abilities`). Работает и на стадии стратегии — билд можно посмотреть ещё до начала матча. Способности и кулдауны **врагов** GSI не передаёт — их вижн-способности и кулдауны отслеживаются в окне «КД врагов» по клику (см. выше).
@@ -392,8 +398,8 @@ DotaAssistant\
 ├─ build.ps1                ← пересборка программы из исходников (.NET 8 SDK)
 ├─ make_installer.ps1       ← сборка единого установщика DotaAssistant_Setup.exe
 ├─ make_checksums.ps1       ← генерация SHA256SUMS.txt для ассетов релиза
-├─ tests\                   ← 32 набора тестов (DotaAssistant.Tests.csproj, run_tests.ps1, fixtures\, seed\cache\, включая LocTest и OverlayBuyTest)
-├─ ci\ci.yml                ← CI-воркфлоу GitHub Actions: сборка + 32 набора тестов (скопировать в .github\workflows\ci.yml для активации)
+├─ tests\                   ← 33 набора тестов (DotaAssistant.Tests.csproj, run_tests.ps1, fixtures\, seed\cache\, включая LocTest, OverlayBuyTest и HeroDamageHudTest)
+├─ ci\ci.yml                ← CI-воркфлоу GitHub Actions: сборка + 33 набора тестов (скопировать в .github\workflows\ci.yml для активации)
 ├─ fetch_tools.ps1          ← скачивание OCR-движка (tools\tesseract) из релиза GitHub
 ├─ setup\Setup.cs           ← исходник установщика (распаковка, ярлык, GSI, голоса)
 ├─ src\*.cs                 ← исходный код (C#, WinForms, .NET 8)
@@ -452,7 +458,7 @@ DotaAssistant\
 ```powershell
 powershell -ExecutionPolicy Bypass -File fetch_tools.ps1    # скачать OCR-движок в tools\tesseract
 powershell -ExecutionPolicy Bypass -File build.ps1          # собрать DotaAssistant.exe
-powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1 # 32 набора тестов (как в CI)
+powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1 # 33 набора тестов (как в CI)
 powershell -ExecutionPolicy Bypass -File make_installer.ps1 # собрать DotaAssistant_Setup.exe
 powershell -ExecutionPolicy Bypass -File make_checksums.ps1 # SHA256SUMS.txt для ассетов релиза
 ```

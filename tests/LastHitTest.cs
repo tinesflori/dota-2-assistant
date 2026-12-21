@@ -12,6 +12,26 @@ using DotaAssistant;
 class LastHitTest
 {
     [DllImport("user32.dll")] static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
+    delegate bool EnumWinProc(IntPtr h, IntPtr lp);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWinProc cb, IntPtr lp);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder sb, int n);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int idx);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    static int CountVisibleTopMostLastHitWindows()
+    {
+        uint me = (uint)Process.GetCurrentProcess().Id;
+        int topmost = 0;
+        EnumWindows(delegate(IntPtr h, IntPtr lp)
+        {
+            uint p; GetWindowThreadProcessId(h, out p); if (p != me) return true;
+            var sb = new System.Text.StringBuilder(256); GetWindowText(h, sb, 256);
+            if (!sb.ToString().Contains("ластхит")) return true;
+            if (IsWindowVisible(h) && (GetWindowLong(h, -20) & 0x00000008) != 0) topmost++;
+            return true;
+        }, IntPtr.Zero);
+        return topmost;
+    }
     static int _fail = 0;
     static void Check(bool cond, string name) { Console.WriteLine((cond ? "PASS " : "FAIL ") + name); if (!cond) _fail++; }
     static object GetField(object o, string n) { return o.GetType().GetField(n, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(o); }
@@ -216,6 +236,7 @@ class LastHitTest
             ov.SetStars(stars);
             Application.DoEvents();
             Check(ov.VisibleCount == 3 && ov.PoolCount == 3, "LastHitOverlay shows 3 stars in 3 layered windows");
+            Check(CountVisibleTopMostLastHitWindows() == 3, "LastHitOverlay all 3 star windows are visible WS_EX_TOPMOST (not hidden behind game): " + CountVisibleTopMostLastHitWindows());
             uint g0 = GetGuiResources(Process.GetCurrentProcess().Handle, 0);
             uint u0 = GetGuiResources(Process.GetCurrentProcess().Handle, 1);
             for (int i = 0; i < 80; i++)

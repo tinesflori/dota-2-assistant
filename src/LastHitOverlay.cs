@@ -75,6 +75,7 @@ namespace DotaAssistant
         private class StarWindow : Form
         {
             [DllImport("user32.dll")] private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+            [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
             [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
             [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
             [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
@@ -92,6 +93,8 @@ namespace DotaAssistant
             private const int WS_EX_NOACTIVATE = 0x08000000;
             private const int ULW_ALPHA = 2;
             private const byte AC_SRC_OVER = 0, AC_SRC_ALPHA = 1;
+            private const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010;
+            private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 
             private static readonly object _cacheLock = new object();
             private static readonly Dictionary<string, Bitmap> _cache = new Dictionary<string, Bitmap>();
@@ -137,6 +140,9 @@ namespace DotaAssistant
                         Show();
                     }
                     Render(bmp, centerX - _size / 2, centerY - _size / 2);
+                    // UpdateLayeredWindow/Show may leave the first layered window without WS_EX_TOPMOST
+                    // (then it stays behind the game and is invisible). Явно поднимаем каждую звезду наверх.
+                    try { SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } catch { }
                 }
                 catch { }
             }

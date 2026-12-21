@@ -146,6 +146,22 @@ namespace DotaAssistant
             return groups;
         }
 
+        private static Bitmap BinarizeForOcr(Bitmap src, int threshold)
+        {
+            int w = src.Width, h = src.Height;
+            Bitmap dst = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    Color c = src.GetPixel(x, y);
+                    int mx = Math.Max(c.R, Math.Max(c.G, c.B));
+                    dst.SetPixel(x, y, mx >= threshold ? Color.White : Color.Black);
+                }
+            }
+            return dst;
+        }
+
         private static int RecognizeCrop(Bitmap crop)
         {
             if (crop == null || crop.Width < 8 || crop.Height < 6) return 0;
@@ -163,7 +179,14 @@ namespace DotaAssistant
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         g.DrawImage(crop, new Rectangle(0, 0, w, h), new Rectangle(0, 0, crop.Width, crop.Height), GraphicsUnit.Pixel);
                     }
-                    string text = AppServices.Ocr.RecognizeDigits(scaled);
+                    // Бинаризация помогает Tesseract не путать зелёный «+» с цифрой «4» в новом HUD («91+2» -> «9142»).
+                    // Если по ч/б не распознали — пробуем исходный цветной кроп.
+                    string text = "";
+                    using (Bitmap bin = BinarizeForOcr(scaled, 140))
+                        text = AppServices.Ocr.RecognizeDigits(bin);
+                    int parsed = ParseDamageText(text);
+                    if (parsed > 0) return parsed;
+                    text = AppServices.Ocr.RecognizeDigits(scaled);
                     return ParseDamageText(text);
                 }
             }
@@ -202,16 +225,54 @@ namespace DotaAssistant
                     }
                     if (near.Count > 0) candidates = near;
                 }
+                // Сначала пробуем группы рядом с запомненной позицией числа. Если ни одна не распозналась
+                // (например, изменилась ширина/появился бонус «+N» и якорь указывает на бонус) — пробуем все
+                // группы полосы, чтобы не застрять с нулевым уроном навсегда.
                 int padL = Math.Max(2, (int)Math.Round(4 * s));
                 int padR = Math.Max(1, (int)Math.Round(1 * s));
                 int padT = Math.Max(2, (int)Math.Round(4 * s));
                 int padB = Math.Max(2, (int)Math.Round(4 * s));
-                for (int i = 0; i < candidates.Count; i++)
+                List<DamageGroup> order = new List<DamageGroup>();
+                if (!ReferenceEquals(candidates, groups))
                 {
-                    DamageGroup g = candidates[i];
-                    int x0 = Math.Max(0, g.X0 - padL);
+                    foreach (DamageGroup g in candidates) order.Add(g);
+                    foreach (DamageGroup g in groups) if (!order.Contains(g)) order.Add(g);
+                }
+                else foreach (DamageGroup g in groups) order.Add(g);
+                for (int i = 0; i < order.Count; i++)
+                {
+                    DamageGroup g = order[i];
+                    // В новом HUD бонусный урон стоит отдельной группой через небольшой пробел: «91 +2».
+                    // Расширяем кроп на соседние группы с той же высотой и зазором ≤10px, чтобы OCR прочитал
+                    // всё число целиком («91+2» = 93), а не только базу или только бонус.
+                    int ex0 = g.X0, ex1 = g.X1;
+                    bool grew = true;
+                    int guard = 0;
+                    while (grew && guard++ < 6)
+                    {
+                        grew = false;
+                        for (int j = 0; j < groups.Count; j++)
+                        {
+                            DamageGroup h = groups[j];
+                            if (ReferenceEquals(h, g)) continue;
+                            if (Math.Abs(h.Top - g.Top) > 2 || Math.Abs(h.Bottom - g.Bottom) > 2) continue;
+                            if (h.X1 < ex0)
+                            {
+                                int gap = ex0 - h.X1 - 1;
+                                if (gap >= 0 && gap <= (int)Math.Round(10 * s) && (ex1 - h.X0 + 1) <= (int)Math.Round(90 * s))
+                                { ex0 = h.X0; grew = true; }
+                            }
+                            else if (h.X0 > ex1)
+                            {
+                                int gap = h.X0 - ex1 - 1;
+                                if (gap >= 0 && gap <= (int)Math.Round(10 * s) && (h.X1 - ex0 + 1) <= (int)Math.Round(90 * s))
+                                { ex1 = h.X1; grew = true; }
+                            }
+                        }
+                    }
+                    int x0 = Math.Max(0, ex0 - padL);
                     int y0 = Math.Max(0, g.Top - padT);
-                    int x1 = Math.Min(band.Width - 1, g.X1 + padR);
+                    int x1 = Math.Min(band.Width - 1, ex1 + padR);
                     int y1 = Math.Min(band.Height - 1, g.Bottom + padB);
                     if (x1 - x0 < 8 || y1 - y0 < 5) continue;
                     int value = 0;
@@ -226,8 +287,8 @@ namespace DotaAssistant
                         {
                             lock (_cacheLock)
                             {
-                                _lastGoodBandOffset = g.CenterOffset;
-                                _lastGoodBandRight = g.X1 + 1;
+                                _lastGoodBandOffset = (ex0 + ex1) / 2.0 - band.Width / 2.0;
+                                _lastGoodBandRight = ex1 + 1;
                             }
                         }
                         return value;

@@ -510,7 +510,7 @@ namespace DotaAssistant
                 _lastHitScanBuffer = scanBuf;
                 barCount = bars.Count;
                 stars = new List<LastHitStarInfo>();
-                if (bars.Count > 0 && damage > 0)
+                if (bars.Count > 0)
                 {
                     for (int i = 0; i < bars.Count; i++)
                     {
@@ -522,7 +522,9 @@ namespace DotaAssistant
                         s.EstimatedHp = LastHitVision.EstimateHp(b, clockSeconds);
                         s.Fill = b.Fill;
                         s.CreepType = b.CreepType;
-                        s.Green = LastHitVision.ShouldHit(b, damage, clockSeconds, bonusHp);
+                        // Если урон ещё не прочитан (OCR стартует/недоступен) — показываем красные звёзды-ожидание,
+                        // чтобы помощник не выглядел полностью неработающим; зелёные появятся после чтения урона.
+                        s.Green = damage > 0 && LastHitVision.ShouldHit(b, damage, clockSeconds, bonusHp);
                         stars.Add(s);
                     }
                 }
