@@ -141,7 +141,7 @@ namespace DotaAssistant
                     using (StringFormat sf = new StringFormat())
                     {
                         sf.LineAlignment = StringAlignment.Center;
-                        g.DrawString("GPM за неделю", fBold, tb, new RectangleF(left + 18, 10, 150, 20), sf);
+                        g.DrawString(Loc.T("GPM за неделю"), fBold, tb, new RectangleF(left + 18, 10, 150, 20), sf);
                     }
                     using (Pen lp = new Pen(Color.FromArgb(255, 209, 102), 2.5f))
                     {
@@ -152,7 +152,7 @@ namespace DotaAssistant
                     using (StringFormat sf = new StringFormat())
                     {
                         sf.LineAlignment = StringAlignment.Center;
-                        g.DrawString("винрейт, %", fBold, tb, new RectangleF(left + 190, 10, 120, 20), sf);
+                        g.DrawString(Loc.T("винрейт, %"), fBold, tb, new RectangleF(left + 190, 10, 120, 20), sf);
                     }
 
                     if (!_enabled || !hasData || n == 0)
@@ -162,7 +162,7 @@ namespace DotaAssistant
                             : "График появится после сыгранных матчей (история копится автоматически)";
                         using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                         using (SolidBrush br = new SolidBrush(Color.FromArgb(170, 188, 215)))
-                            g.DrawString(msg, fEmpty, br, new RectangleF(left, top, plotW, plotH), sf);
+                            g.DrawString(Loc.TrText(msg), fEmpty, br, new RectangleF(left, top, plotW, plotH), sf);
                         return;
                     }
 
@@ -204,7 +204,8 @@ namespace DotaAssistant
                         using (SolidBrush br = new SolidBrush(Color.FromArgb(170, 188, 215)))
                         {
                             string label = p != null ? p.Label : "";
-                            string sub = p != null && p.Matches > 0 ? (p.Matches + " " + (p.Matches == 1 ? "матч" : (p.Matches >= 2 && p.Matches <= 4 ? "матча" : "матчей"))) : "—";
+                            string sub = p != null && p.Matches > 0 ?
+                                (Loc.IsEnglish ? (p.Matches + (p.Matches == 1 ? " match" : " matches")) : (p.Matches + " " + (p.Matches == 1 ? "матч" : (p.Matches >= 2 && p.Matches <= 4 ? "матча" : "матчей")))) : "—";
                             g.DrawString(label, fSmall, br, new RectangleF(cx - slot / 2f, top + plotH + 5, slot, 16), sf);
                             using (SolidBrush br2 = new SolidBrush(Color.FromArgb(120, 140, 170)))
                                 g.DrawString(sub, fSmall, br2, new RectangleF(cx - slot / 2f, top + plotH + 21, slot, 16), sf);
@@ -317,7 +318,7 @@ namespace DotaAssistant
                     btnReset.ForeColor = Color.FromArgb(150, 45, 45);
                     btnReset.Click += delegate
                     {
-                        DialogResult dr = MessageBox.Show(f,
+                        DialogResult dr = Loc.Msg(f,
                             "Сбросить только профиль игрока?\n\nБудут удалены: статистика по героям, позициям и недельный график (learning\\player_profile.json).\n\nИстория матчей, покупки «Умного закупа», обучение ластхита и цели на игру останутся на месте.",
                             "Сбросить профиль", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                         if (dr != DialogResult.Yes) return;

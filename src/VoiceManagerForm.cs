@@ -226,7 +226,7 @@ namespace DotaAssistant
                 msg = "Голос «Ирина» не установлен.\n\nСкачать бесплатный голосовой пак (Piper + Ирина, ~37 МБ, один раз, работает офлайн)?";
             else
                 msg = "Голос «" + VoiceService.PiperDisplayName(opt.Id) + "» ещё не скачан (~13 МБ).\n\nСкачать бесплатно с GitHub прямо сейчас? Голос сохранится и будет работать офлайн.";
-            return MessageBox.Show(this, msg, "Голоса", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+            return Loc.Msg(this, msg, "Голоса", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
         }
 
         /// <summary>Скачивает голос при необходимости (с диалогом прогресса). true — голос готов к использованию.</summary>
@@ -318,12 +318,12 @@ namespace DotaAssistant
             if (opt == null) return;
             if (!opt.IsPiper)
             {
-                MessageBox.Show(this, "Этот голос не нужно скачивать: голос Windows уже в системе, а «Авто» выбирает доступный голос сам.\n\nВыбери Ирину, Дениса, Дмитрия или Руслана и нажми «Скачать выбранный голос».", "Голоса", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Этот голос не нужно скачивать: голос Windows уже в системе, а «Авто» выбирает доступный голос сам.\n\nВыбери Ирину, Дениса, Дмитрия или Руслана и нажми «Скачать выбранный голос».", "Голоса", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (VoiceService.HasPiperModel(opt.Id))
             {
-                MessageBox.Show(this, "Голос «" + VoiceService.PiperDisplayName(opt.Id) + "» уже установлен — нажми «Выбрать и проверить».", "Голоса", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Голос «" + VoiceService.PiperDisplayName(opt.Id) + "» уже установлен — нажми «Выбрать и проверить».", "Голоса", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (!EnsureVoiceReady(opt, true)) return;

@@ -355,52 +355,52 @@ namespace DotaAssistant
             double hdmin = m.HeroDamage / min;
 
             if (d10 >= 2.5)
-                issues.Add(MakeIssue(100, string.Format(CultureInfo.InvariantCulture, "Очень много смертей: {0} за {1:0} мин ({2:0.0} на 10 мин). Ориентир — до 1,5–2 смертей на 10 минут.", m.Deaths, min, d10),
+                issues.Add(MakeIssue(100, string.Format(CultureInfo.InvariantCulture, Loc.T("Очень много смертей: {0} за {1:0} мин ({2:0.0} на 10 мин). Ориентир — до 1,5–2 смертей на 10 минут."), m.Deaths, min, d10),
                     "Смерти: смотри на миникарту каждые 3–5 секунд; не ходи в туман и за реку без вардов и информации о врагах; в драке заходи не первым, а после инициации или контроля; покупай защитные предметы (BKB, Force Staff, Glimmer Cape, Aghanim's Shard, Linken's Sphere) и отходи при низком HP, а не жадничай до последнего удара."));
             else if (d10 > 1.8)
-                issues.Add(MakeIssue(70, string.Format(CultureInfo.InvariantCulture, "Многовато смертей: {0} за {1:0} мин ({2:0.0} на 10 мин).", m.Deaths, min, d10),
+                issues.Add(MakeIssue(70, string.Format(CultureInfo.InvariantCulture, Loc.T("Многовато смертей: {0} за {1:0} мин ({2:0.0} на 10 мин)."), m.Deaths, min, d10),
                     "Смерти: перед каждым выходом на линию или в лес спрашивай себя, где враги; держи в голове кулдауны их станов и не стой на открытом месте без вардов."));
 
             if (min >= 8)
             {
                 if (lhmin < 3)
-                    issues.Add(MakeIssue(95, string.Format(CultureInfo.InvariantCulture, "Очень низкий фарм: {0} последних ударов ({1:0.0} в минуту) за {2:0} мин. Для кора/мидера это критично мало.", m.LastHits, lhmin, min),
+                    issues.Add(MakeIssue(95, string.Format(CultureInfo.InvariantCulture, Loc.T("Очень низкий фарм: {0} последних ударов ({1:0.0} в минуту) за {2:0} мин. Для кора/мидера это критично мало."), m.LastHits, lhmin, min),
                         "Фарм (LH): 10 минут в демо-режиме тренируй last hit без предметов (цель — 60–70 LH к 10-й минуте), затем с предметами; в игре добивай волну перед отходом, фарми лагеря по пути между событиями и не бегай по карте без цели."));
                 else if (lhmin < 5)
-                    issues.Add(MakeIssue(65, string.Format(CultureInfo.InvariantCulture, "Мало последних ударов: {0} ({1:0.0} в минуту). Если ты играл на коре или мидере — стоит подтянуть фарм.", m.LastHits, lhmin),
+                    issues.Add(MakeIssue(65, string.Format(CultureInfo.InvariantCulture, Loc.T("Мало последних ударов: {0} ({1:0.0} в минуту). Если ты играл на коре или мидере — стоит подтянуть фарм."), m.LastHits, lhmin),
                         "Фарм (LH): не пропускай волны без причины, забирай джангл между драками и используй способности для быстрого клира; цель — от 6 LH в минуту на коре."));
             }
 
             if (m.Gpm < 350)
-                issues.Add(MakeIssue(85, string.Format(CultureInfo.InvariantCulture, "Низкий GPM: {0}. Для большинства ролей комфортный уровень — от 450–500+.", m.Gpm),
+                issues.Add(MakeIssue(85, string.Format(CultureInfo.InvariantCulture, Loc.T("Низкий GPM: {0}. Для большинства ролей комфортный уровень — от 450–500+."), m.Gpm),
                     "Золото (GPM): каждый маршрут по карте должен заканчиваться фармом (волна или лес); после убийства или драки забирай волну/лагерь; не стой в фонтане и не жди без дела."));
             else if (m.Gpm < 450)
-                issues.Add(MakeIssue(50, string.Format(CultureInfo.InvariantCulture, "GPM ниже среднего: {0}. Есть куда расти по доходу.", m.Gpm),
+                issues.Add(MakeIssue(50, string.Format(CultureInfo.InvariantCulture, Loc.T("GPM ниже среднего: {0}. Есть куда расти по доходу."), m.Gpm),
                     "Золото (GPM): после каждой драки забирай ближайшую волну или лагерь; используй Midas/мачете по ситуации и не теряй время на пустые перемещения."));
 
             if (m.Xpm < 400)
-                issues.Add(MakeIssue(55, string.Format(CultureInfo.InvariantCulture, "Низкий XPM: {0} — ты отстаёшь по уровню от темпа игры.", m.Xpm),
+                issues.Add(MakeIssue(55, string.Format(CultureInfo.InvariantCulture, Loc.T("Низкий XPM: {0} — ты отстаёшь по уровню от темпа игры."), m.Xpm),
                     "Опыт (XPM): не отрывайся от волн и не стой в фонтане; добивай крипов рядом с союзниками, когда линия пустует; участвуй в драках за башни и Рошана."));
 
             if (min >= 10 && hdmin < 250)
-                issues.Add(MakeIssue(60, string.Format(CultureInfo.InvariantCulture, "Мало урона по героям: {0} ({1:0} в минуту). Если ты не саппорт — ты мало влиял на драки.", m.HeroDamage, hdmin),
+                issues.Add(MakeIssue(60, string.Format(CultureInfo.InvariantCulture, Loc.T("Мало урона по героям: {0} ({1:0} в минуту). Если ты не саппорт — ты мало влиял на драки."), m.HeroDamage, hdmin),
                     "Урон в драках: используй все активные способности и предметы по кулдауну; собирай предметы под свой урон и обязательно бери BKB/защиту, чтобы доживать до конца драки, а не умирать в начале."));
 
             if (m.Kills + m.Assists <= 1 && m.Deaths >= 5)
-                issues.Add(MakeIssue(90, string.Format(CultureInfo.InvariantCulture, "Почти нет пользы в драках: {0} убийств и {1} помощи при {2} смертях. Ты умирал, ничего не давая команде.", m.Kills, m.Assists, m.Deaths),
+                issues.Add(MakeIssue(90, string.Format(CultureInfo.InvariantCulture, Loc.T("Почти нет пользы в драках: {0} убийств и {1} помощи при {2} смертях. Ты умирал, ничего не давая команде."), m.Kills, m.Assists, m.Deaths),
                     "Участие в драках: держись рядом с командой перед драками за объекты, используй телепорты и Smoke of Deceit; лучше не умереть зря, чем обменять смерть на ничего. Если твоя роль — саппорт, ставь варды и используй сейвы (Glimmer, Force Staff, Mekansm)."));
             else if (m.Deaths >= 6 && m.Kills + m.Assists < m.Deaths)
-                issues.Add(MakeIssue(75, string.Format(CultureInfo.InvariantCulture, "Смертей больше, чем участий в убийствах: {0} смертей против {1} K+A.", m.Deaths, m.Kills + m.Assists),
+                issues.Add(MakeIssue(75, string.Format(CultureInfo.InvariantCulture, Loc.T("Смертей больше, чем участий в убийствах: {0} смертей против {1} K+A."), m.Deaths, m.Kills + m.Assists),
                     "Размен в драках: не инициируй, если команда не готова; фокусь одну цель с союзниками и отступай, когда способности на кулдауне."));
 
             issues.Sort(delegate(Issue a, Issue b) { return b.Priority.CompareTo(a.Priority); });
 
             if (m.Win) strengths.Add("Матч выигран");
-            if (d10 <= 1.2 && m.Deaths <= 3) strengths.Add(string.Format(CultureInfo.InvariantCulture, "Хорошая выживаемость: {0} смертей за матч", m.Deaths));
-            if (lhmin >= 6) strengths.Add(string.Format(CultureInfo.InvariantCulture, "Хороший фарм: {0:0.0} последних ударов в минуту", lhmin));
+            if (d10 <= 1.2 && m.Deaths <= 3) strengths.Add(string.Format(CultureInfo.InvariantCulture, Loc.T("Хорошая выживаемость: {0} смертей за матч"), m.Deaths));
+            if (lhmin >= 6) strengths.Add(string.Format(CultureInfo.InvariantCulture, Loc.T("Хороший фарм: {0:0.0} последних ударов в минуту"), lhmin));
             if (m.Gpm >= 550) strengths.Add("Высокий GPM: " + m.Gpm);
-            if (hdmin >= 700) strengths.Add(string.Format(CultureInfo.InvariantCulture, "Много урона по героям: {0:0} в минуту", hdmin));
-            if (m.Kda >= 5) strengths.Add(string.Format(CultureInfo.InvariantCulture, "Отличная KDA: {0:0.00}", m.Kda));
+            if (hdmin >= 700) strengths.Add(string.Format(CultureInfo.InvariantCulture, Loc.T("Много урона по героям: {0:0} в минуту"), hdmin));
+            if (m.Kda >= 5) strengths.Add(string.Format(CultureInfo.InvariantCulture, Loc.T("Отличная KDA: {0:0.00}"), m.Kda));
             if (m.TowerDamage >= 3000) strengths.Add("Хороший урон по строениям: " + m.TowerDamage);
             return issues;
         }
@@ -427,9 +427,9 @@ namespace DotaAssistant
             double lhmin = m.LastHits / min;
             double hdmin = m.HeroDamage / min;
             sb.AppendLine(m.HeroName + " · " + (m.Win ? "ПОБЕДА" : "ПОРАЖЕНИЕ") + " · " + m.GameModeName + " · " + Math.Round(min) + " мин");
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "K/D/A: {0}/{1}/{2} (KDA {3:0.00}) · GPM {4} · XPM {5} · LH/DN {6}/{7} ({8:0.0} LH/мин)",
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, Loc.T("K/D/A: {0}/{1}/{2} (KDA {3:0.00}) · GPM {4} · XPM {5} · LH/DN {6}/{7} ({8:0.0} LH/мин)"),
                 m.Kills, m.Deaths, m.Assists, m.Kda, m.Gpm, m.Xpm, m.LastHits, m.Denies, lhmin));
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Урон по героям: {0} ({1:0} в мин) · по строениям: {2} · лечение: {3}",
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, Loc.T("Урон по героям: {0} ({1:0} в мин) · по строениям: {2} · лечение: {3}"),
                 m.HeroDamage, hdmin, m.TowerDamage, m.HeroHealing));
             sb.AppendLine();
 
@@ -528,7 +528,7 @@ namespace DotaAssistant
                 lhmin += m.LastHits / m.Minutes;
             }
             string s = string.Format(CultureInfo.InvariantCulture,
-                "Последние {0} матчей: побед {1} из {2} ({3:0}%). Средние: KDA {4:0.00} · GPM {5:0} · смертей/10 мин {6:0.0} · LH/мин {7:0.0}",
+                Loc.T("Последние {0} матчей: побед {1} из {2} ({3:0}%). Средние: KDA {4:0.00} · GPM {5:0} · смертей/10 мин {6:0.0} · LH/мин {7:0.0}"),
                 n, wins, n, wins * 100.0 / n, kda / n, gpm / n, d10 / n, lhmin / n);
             // зоны роста по последним матчам
             int deathIssue = 0, farmIssue = 0, gpmIssue = 0;

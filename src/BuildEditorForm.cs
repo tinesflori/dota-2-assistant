@@ -163,9 +163,9 @@ namespace DotaAssistant
                 try
                 {
                     Clipboard.SetText(BuildStore.Export(CollectBuild()));
-                    MessageBox.Show(this, "Код сборки скопирован в буфер обмена — отправь его другу. Он вставит код кнопкой «📥 Импорт».", "Экспорт сборки", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Loc.Msg(this, "Код сборки скопирован в буфер обмена — отправь его другу. Он вставит код кнопкой «📥 Импорт».", "Экспорт сборки", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-                catch (Exception ex) { MessageBox.Show(this, "Не удалось скопировать: " + ex.Message, "Экспорт", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                catch (Exception ex) { Loc.Msg(this, "Не удалось скопировать: " + ex.Message, "Экспорт", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             };
 
             Button btnImport = new Button();
@@ -236,7 +236,7 @@ namespace DotaAssistant
             }
             if (ch == null || ch.Info == null)
             {
-                MessageBox.Show(this, "Выбери предмет из списка (начни вводить название — сработает автодополнение).", "Своя сборка", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Выбери предмет из списка (начни вводить название — сработает автодополнение).", "Своя сборка", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             string[] ph = new string[] { "start", "early", "mid", "late" };
@@ -304,7 +304,7 @@ namespace DotaAssistant
         {
             if (_items.Count == 0)
             {
-                MessageBox.Show(this, "Добавь хотя бы один предмет в сборку.", "Своя сборка", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Добавь хотя бы один предмет в сборку.", "Своя сборка", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             Result = CollectBuild();
@@ -318,19 +318,19 @@ namespace DotaAssistant
             try { code = Clipboard.GetText(); } catch { }
             if (string.IsNullOrEmpty(code))
             {
-                MessageBox.Show(this, "Буфер обмена пуст. Скопируй код сборки (начинается с DAB1:) и нажми «Импорт» ещё раз.", "Импорт сборки", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Буфер обмена пуст. Скопируй код сборки (начинается с DAB1:) и нажми «Импорт» ещё раз.", "Импорт сборки", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             string err;
             CustomBuild b = BuildStore.Import(code, out err);
             if (b == null)
             {
-                MessageBox.Show(this, err, "Импорт сборки", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Loc.Msg(this, err, "Импорт сборки", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             BuildStore.Save(b);
             Result = b;
-            MessageBox.Show(this, "Импортирована сборка: " + (b.HeroName ?? OpenDota.HeroDisplayName(b.HeroId)) + " · " + OpenDota.PositionName(b.Position) + ".", "Импорт сборки", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Loc.Msg(this, "Импортирована сборка: " + (b.HeroName ?? OpenDota.HeroDisplayName(b.HeroId)) + " · " + OpenDota.PositionName(b.Position) + ".", "Импорт сборки", MessageBoxButtons.OK, MessageBoxIcon.Information);
             DialogResult = DialogResult.OK;
         }
     }

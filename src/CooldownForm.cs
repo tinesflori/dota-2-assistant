@@ -342,7 +342,7 @@ namespace DotaAssistant
                 StringFormat hfmt = new StringFormat();
                 hfmt.FormatFlags = StringFormatFlags.NoWrap;
                 hfmt.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString(_title, _fontHeader, hb, new RectangleF(pad, 5f * s, W - pad * 2, 14f * s), hfmt);
+                g.DrawString(Loc.TrText(_title), _fontHeader, hb, new RectangleF(pad, 5f * s, W - pad * 2, 14f * s), hfmt);
                 hfmt.Dispose();
             }
 
@@ -355,7 +355,7 @@ namespace DotaAssistant
                     fmt.Alignment = StringAlignment.Center;
                     fmt.LineAlignment = StringAlignment.Center;
                     fmt.FormatFlags = StringFormatFlags.NoWrap;
-                    g.DrawString(_emptyText, _fontEmpty, rb, new RectangleF(pad, rowsTop, W - pad * 2, 24f * s), fmt);
+                    g.DrawString(Loc.TrText(_emptyText), _fontEmpty, rb, new RectangleF(pad, rowsTop, W - pad * 2, 24f * s), fmt);
                     fmt.Dispose();
                 }
                 return;
@@ -369,7 +369,7 @@ namespace DotaAssistant
                 fmt.LineAlignment = StringAlignment.Center;
                 fmt.FormatFlags = StringFormatFlags.NoWrap;
                 fmt.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString(_hint, _fontFooter, fb, new RectangleF(pad - 2, H - 16f * s, W - pad * 2 + 4, 13f * s), fmt);
+                g.DrawString(Loc.TrText(_hint), _fontFooter, fb, new RectangleF(pad - 2, H - 16f * s, W - pad * 2 + 4, 13f * s), fmt);
                 fmt.Dispose();
             }
 
@@ -394,10 +394,10 @@ namespace DotaAssistant
                     nfmt.FormatFlags = StringFormatFlags.NoWrap;
                     nfmt.Trimming = StringTrimming.EllipsisCharacter;
                     nfmt.LineAlignment = StringAlignment.Center;
-                    g.DrawString(r.Name ?? "", _fontRow, nameBrush, new RectangleF(pad, ry, nameW, 17f * s), nfmt);
+                    g.DrawString(Loc.TrText(r.Name ?? ""), _fontRow, nameBrush, new RectangleF(pad, ry, nameW, 17f * s), nfmt);
                     nfmt.Dispose();
 
-                    string cdText = r.Remaining > 0.05 ? ((r.Approx ? "≈" : "") + ((int)Math.Ceiling(r.Remaining)) + "с") : "";
+                    string cdText = r.Remaining > 0.05 ? ((r.Approx ? "≈" : "") + ((int)Math.Ceiling(r.Remaining)) + (Loc.IsEnglish ? "s" : "с")) : "";
                     string right;
                     bool isReadyLike = r.Remaining <= 0.05;
                     if (!string.IsNullOrEmpty(r.CustomRight))
@@ -419,7 +419,7 @@ namespace DotaAssistant
                     rfmt.LineAlignment = StringAlignment.Center;
                     rfmt.FormatFlags = StringFormatFlags.NoWrap;
                     rfmt.Trimming = StringTrimming.EllipsisCharacter;
-                    g.DrawString(right, _fontRow, rb, new RectangleF(W - pad - rightW, ry, rightW, 17f * s), rfmt);
+                    g.DrawString(Loc.TrText(right), _fontRow, rb, new RectangleF(W - pad - rightW, ry, rightW, 17f * s), rfmt);
                     rfmt.Dispose();
 
                     float frac = 0f;

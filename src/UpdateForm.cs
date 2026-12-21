@@ -334,7 +334,7 @@ namespace DotaAssistant
         private void OnInstallClick()
         {
             if (_downloading || _checking || _latest == null || !_available) return;
-            if (MessageBox.Show(this,
+            if (Loc.Msg(this,
                 "Скачать обновление " + _latest.Tag + " и установить его?\r\n\r\n" +
                 "Программа закроется, обновит файлы и снова запустит Dota 2 Помощник. " +
                 "Настройки, сборки, история и отчёты сохранятся.",
@@ -415,7 +415,7 @@ namespace DotaAssistant
                 lblProgress.Text = error;
                 try
                 {
-                    MessageBox.Show(this, "Не удалось скачать обновление.\n" + error +
+                    Loc.Msg(this, "Не удалось скачать обновление.\n" + error +
                         "\n\nПопробуй нажать «Скачать и установить» ещё раз или скачай DotaAssistant_Setup.exe со страницы релизов на GitHub.",
                         "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
@@ -445,7 +445,7 @@ namespace DotaAssistant
                 lblProgress.Text = lerr;
                 try
                 {
-                    MessageBox.Show(this, "Не удалось запустить " + (exeMode ? "обновление" : "установщик обновления") + ".\n" + lerr +
+                    Loc.Msg(this, "Не удалось запустить " + (exeMode ? "обновление" : "установщик обновления") + ".\n" + lerr +
                         "\n\nСкачай DotaAssistant_Setup.exe со страницы релизов и запусти вручную.",
                         "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }

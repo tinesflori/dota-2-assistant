@@ -198,7 +198,7 @@ namespace DotaAssistant
                 {
                     sf.Trimming = StringTrimming.EllipsisCharacter;
                     sf.LineAlignment = StringAlignment.Center;
-                    g.DrawString(head, hf, hb, new RectangleF(pad, 5f * s, W - pad * 2f, 16f * s), sf);
+                    g.DrawString(Loc.TrText(head), hf, hb, new RectangleF(pad, 5f * s, W - pad * 2f, 16f * s), sf);
                 }
 
                 // Крупно: обратный отсчёт или «СПАВН!»
@@ -208,7 +208,7 @@ namespace DotaAssistant
                 using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
                 {
                     sf.LineAlignment = StringAlignment.Center;
-                    g.DrawString(big, bf, bb, new RectangleF(pad - 1f, 19f * s, 118f * s, 29f * s), sf);
+                    g.DrawString(Loc.TrText(big), bf, bb, new RectangleF(pad - 1f, 19f * s, 118f * s, 29f * s), sf);
                 }
 
                 // Справа: «6/6 полон» / «3/6 в пуле» / «заспавнился!»
@@ -221,7 +221,7 @@ namespace DotaAssistant
                     sf.Alignment = StringAlignment.Far;
                     sf.LineAlignment = StringAlignment.Center;
                     sf.Trimming = StringTrimming.EllipsisCharacter;
-                    g.DrawString(right, rf, rb, new RectangleF(W * 0.42f, 27f * s, W * 0.58f - pad, 19f * s), sf);
+                    g.DrawString(Loc.TrText(right), rf, rb, new RectangleF(W * 0.42f, 27f * s, W * 0.58f - pad, 19f * s), sf);
                 }
 
                 // Полоса прогресса до спавна

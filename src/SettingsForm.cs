@@ -24,6 +24,7 @@ namespace DotaAssistant
         private ComboBox cboBuildSource;
         private CheckBox chkOverlayCounters;
         private Label lblVoiceStatus;
+        private ComboBox cboLanguage;
         private AppSettings _settings;
 
         public SettingsForm(AppSettings s)
@@ -44,6 +45,17 @@ namespace DotaAssistant
             t.ColumnCount = 2;
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            AddHeader(t, "Язык / Language");
+            cboLanguage = new ComboBox();
+            cboLanguage.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboLanguage.Items.AddRange(new object[] { "Русский", "English" });
+            cboLanguage.SelectedIndex = string.Equals(s.Language, "en", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            cboLanguage.Width = 200;
+            cboLanguage.Anchor = AnchorStyles.Left;
+            t.Controls.Add(new Label(), 0, t.RowCount);
+            t.Controls.Add(cboLanguage, 1, t.RowCount);
+            t.RowCount++;
 
             AddHeader(t, "Наблюдение за экраном");
             nudInterval = AddNumeric(t, "Интервал проверки экрана (сек):", 6, 600, s.IntervalSeconds);
@@ -205,6 +217,7 @@ namespace DotaAssistant
 
             Controls.Add(t);
             UiTheme.ApplyForm(this);
+            Loc.Apply(this);
             AcceptButton = btnOk;
             CancelButton = btnCancel;
         }
@@ -288,6 +301,19 @@ namespace DotaAssistant
         {
             try { VoiceService.SetVoice(_settings != null ? _settings.VoiceName : "auto"); } catch { }
             VoiceService.Reset();
+            if (Loc.IsEnglish)
+            {
+                if (!VoiceService.IsAvailable)
+                {
+                    lblVoiceStatus.Text = "Now: " + VoiceService.StatusText;
+                    Loc.Msg(this, "English voice was not found in Windows. Add an English speech voice in Windows Settings (Time & Language -> Speech) and try again.", "Voice tips", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                lblVoiceStatus.Text = "Now: " + VoiceService.StatusText;
+                try { VoiceService.Speak("Голосовые подсказки включены. Удачи в игре!"); } catch { }
+                Loc.Msg(this, "Voice connected: " + VoiceService.StatusText + "\n\nA test phrase has been spoken. Voice will announce in-game events (runes, item gold, timings, deaths, coach tips).", "Voice tips", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             if (!VoiceService.IsAvailable)
             {
                 string sel = _settings != null ? (_settings.VoiceName ?? "auto") : "auto";
@@ -296,7 +322,7 @@ namespace DotaAssistant
                 string msg = extraPiper
                     ? "Голос «" + VoiceService.PiperDisplayName(vid) + "» ещё не скачан (~13 МБ, а если движок Piper не установлен — сначала базовый пак ~37 МБ).\n\nСкачать бесплатно с GitHub прямо сейчас? Голос сохранится и будет работать офлайн."
                     : "Русский голос для озвучки не найден (в Windows нет русского голоса SAPI, а голосовой пак Piper ещё не скачан).\n\nСкачать бесплатный голосовой пак (Piper + русская модель Ирина, ~37 МБ, один раз, работает офлайн)?";
-                DialogResult dr = MessageBox.Show(this, msg, "Голосовые подсказки", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                DialogResult dr = Loc.Msg(this, msg, "Голосовые подсказки", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (dr != DialogResult.Yes) return;
                 using (VoiceInstallForm vf = new VoiceInstallForm(extraPiper ? vid : "")) { vf.ShowDialog(this); }
                 VoiceService.Reset();
@@ -308,13 +334,14 @@ namespace DotaAssistant
             }
             lblVoiceStatus.Text = "Сейчас: " + VoiceService.StatusText;
             try { VoiceService.Speak("Голосовые подсказки включены. Удачи в игре!"); } catch { }
-            MessageBox.Show(this,
+            Loc.Msg(this,
                 "Голос подключён: " + VoiceService.StatusText + "\n\nПроверочная фраза произнесена. Голос будет озвучивать события в игре (руны, золото на предмет, тайминги, смерть, советы тренера).",
                 "Голосовые подсказки", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void ApplyTo(AppSettings s)
         {
+            s.Language = cboLanguage.SelectedIndex == 1 ? "en" : "ru";
             s.VoiceEnabled = chkVoice.Checked;
             if (_settings != null) s.VoiceName = _settings.VoiceName;
             s.IntervalSeconds = (int)nudInterval.Value;

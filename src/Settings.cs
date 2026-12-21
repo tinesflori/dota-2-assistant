@@ -77,6 +77,8 @@ namespace DotaAssistant
         public bool PlayerProfileEnabled { get; set; }
         /// <summary>Автообновление: скачивать и устанавливать новый релиз без клика (по умолчанию выкл).</summary>
         public bool AutoUpdateEnabled { get; set; }
+        /// <summary>Interface/adviser language: "ru" (default) or "en".</summary>
+        public string Language { get; set; }
 
         public AppSettings()
         {
@@ -150,6 +152,7 @@ namespace DotaAssistant
             LastHitLearningEnabled = true;
             PlayerProfileEnabled = true;
             AutoUpdateEnabled = false;
+            Language = "ru";
         }
 
         public static AppSettings Load()
@@ -180,6 +183,8 @@ namespace DotaAssistant
             if (s.EnemyManualHeroes == null) s.EnemyManualHeroes = "";
             if (string.IsNullOrEmpty(s.BuildSource) || (s.BuildSource != "opendota" && s.BuildSource != "dotabuff")) s.BuildSource = "opendota";
             if (string.IsNullOrEmpty(s.VoiceName)) s.VoiceName = "auto";
+            if (!string.Equals(s.Language, "en", StringComparison.OrdinalIgnoreCase)) s.Language = "ru";
+            else s.Language = "en";
             if (string.IsNullOrEmpty(s.OverlayPosition) || (s.OverlayPosition != "top-right" && s.OverlayPosition != "top-left" && s.OverlayPosition != "bottom-right" && s.OverlayPosition != "bottom-left"))
                 s.OverlayPosition = "top-right";
             if (s.OverlayMode != "full" && s.OverlayMode != "build") s.OverlayMode = "full";

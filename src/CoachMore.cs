@@ -379,7 +379,7 @@ namespace DotaAssistant
             BuildItem bi = SelectedBuildRow();
             if (bi == null)
             {
-                MessageBox.Show(this, "Выбери предмет в таблице билда (кликни по строке) и нажми «✅ Я купил предмет» — программа перестанет его советовать и сразу покажет следующую цель.", "Я купил предмет", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Выбери предмет в таблице билда (кликни по строке) и нажми «✅ Я купил предмет» — программа перестанет его советовать и сразу покажет следующую цель.", "Я купил предмет", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             _manualOwned.Add(bi.ItemId);
@@ -392,7 +392,7 @@ namespace DotaAssistant
             BuildItem bi = SelectedBuildRow();
             if (bi == null)
             {
-                MessageBox.Show(this, "Выбери предмет в таблице билда, с которого нужно снять отметку.", "Снять отметку", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Выбери предмет в таблице билда, с которого нужно снять отметку.", "Снять отметку", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (_manualOwned.Remove(bi.ItemId))

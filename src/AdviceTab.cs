@@ -336,8 +336,8 @@ namespace DotaAssistant
                 string team = st.TeamName == "dire" ? "ты за Dire" : "ты за Radiant";
                 int diff = st.TeamName == "dire" ? st.DireScore - st.RadiantScore : st.RadiantScore - st.DireScore;
                 string scoreState = diff > 0 ? "ведёте +" + diff : (diff < 0 ? "отстаёте " + diff : "равный счёт");
-                sb.Append(string.Format(CultureInfo.InvariantCulture, " · время {0} · счёт {1}:{2} ({3}, {4})", FmtClock(st.ClockTime), st.RadiantScore, st.DireScore, team, scoreState));
-                sb.Append(string.Format(CultureInfo.InvariantCulture, "\r\nK/D/A {0}/{1}/{2} · LH/DN {3}/{4} · золото {5} · GPM {6} · XPM {7}", st.Kills, st.Deaths, st.Assists, st.LastHits, st.Denies, st.Gold, st.Gpm, st.Xpm));
+                sb.Append(string.Format(CultureInfo.InvariantCulture, Loc.T(" · время {0} · счёт {1}:{2} ({3}, {4})"), FmtClock(st.ClockTime), st.RadiantScore, st.DireScore, team, scoreState));
+                sb.Append(string.Format(CultureInfo.InvariantCulture, Loc.T("\r\nK/D/A {0}/{1}/{2} · LH/DN {3}/{4} · золото {5} · GPM {6} · XPM {7}"), st.Kills, st.Deaths, st.Assists, st.LastHits, st.Denies, st.Gold, st.Gpm, st.Xpm));
                 if (st.HeroMaxHealth > 0) sb.Append(string.Format(CultureInfo.InvariantCulture, " · HP {0}/{1}", st.HeroHealth, st.HeroMaxHealth));
                 sb.Append("\r\nПредметы: ");
                 List<string> names = new List<string>();
@@ -398,11 +398,11 @@ namespace DotaAssistant
 
         private void AskAdvice(string question)
         {
-            if (question != null) txtSituation.Text = question;
-            string q = txtSituation.Text.Trim();
+            if (question != null) txtSituation.Text = Loc.T(question);
+            string q = question != null ? question : txtSituation.Text.Trim();
             if (q.Length == 0)
             {
-                MessageBox.Show(this, "Опиши ситуацию в поле слева или нажми один из быстрых вопросов.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Опиши ситуацию в поле слева или нажми один из быстрых вопросов.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             GsiState st = LiveState();
@@ -524,16 +524,16 @@ namespace DotaAssistant
 
                 // фарм
                 if (min >= 4 && lhmin < 3)
-                    tips.Add(string.Format(CultureInfo.InvariantCulture, "Фарм очень низкий: {0:0.0} LH/мин ({1} LH за {2:0} мин). Каждая свободная минута — добивай волну и ближайший лагерь, не бегай по карте без цели. Цель для кора/мида — 6+ LH/мин.", lhmin, st.LastHits, min));
+                    tips.Add(string.Format(CultureInfo.InvariantCulture, Loc.T("Фарм очень низкий: {0:0.0} LH/мин ({1} LH за {2:0} мин). Каждая свободная минута — добивай волну и ближайший лагерь, не бегай по карте без цели. Цель для кора/мида — 6+ LH/мин."), lhmin, st.LastHits, min));
                 else if (min >= 6 && lhmin < 4.5)
-                    tips.Add(string.Format(CultureInfo.InvariantCulture, "Фарм ниже нормы: {0:0.0} LH/мин. После каждой драки или убийства забирай волну/лагерь, прежде чем идти дальше.", lhmin));
+                    tips.Add(string.Format(CultureInfo.InvariantCulture, Loc.T("Фарм ниже нормы: {0:0.0} LH/мин. После каждой драки или убийства забирай волну/лагерь, прежде чем идти дальше."), lhmin));
                 if (st.Gpm > 0 && st.Gpm < 400)
                     tips.Add("GPM " + st.Gpm + " — низковато. Избегай пустых перемещений по карте: каждый маршрут должен заканчиваться фармом.");
 
                 // смерти
                 double d10 = st.Deaths / min * 10.0;
                 if (d10 > 2.2)
-                    tips.Add(string.Format(CultureInfo.InvariantCulture, "Смертей многовато: {0} за {1:0} мин ({2:0.0} на 10 мин). Не ходи в туман и за реку без вардов; в драке заходи не первым и отходи при низком HP.", st.Deaths, min, d10));
+                    tips.Add(string.Format(CultureInfo.InvariantCulture, Loc.T("Смертей многовато: {0} за {1:0} мин ({2:0.0} на 10 мин). Не ходи в туман и за реку без вардов; в драке заходи не первым и отходи при низком HP."), st.Deaths, min, d10));
 
                 // здоровье
                 if (st.HeroMaxHealth > 0 && st.HeroHealth < st.HeroMaxHealth * 0.35)
@@ -623,34 +623,34 @@ namespace DotaAssistant
             List<string> tips = new List<string>();
             if (string.IsNullOrEmpty(q)) return tips;
 
-            if (Regex.IsMatch(q, "убива|умира|смерт|ганк|фид|слива|выжив"))
+            if (Regex.IsMatch(q, "убива|умира|смерт|ганк|фид|слива|выжив|kill|\\bdie|dying|death|feed|gank|surviv", RegexOptions.IgnoreCase))
                 tips.Add("Чтобы умирать реже: смотри на миникарту каждые 3–5 секунд; не ходи в туман без вардов и информации о врагах; держись ближе к союзникам; покупай защитные предметы (BKB, Force Staff, Glimmer Cape, Aeon Disk) и отходи при HP ниже 30–35%.");
 
-            if (Regex.IsMatch(q, "фарм|крип|ластхит|last\\s*hit|\\bголд|деньг|доход|\\bgpm\\b|\\blh\\b"))
+            if (Regex.IsMatch(q, "фарм|крип|ластхит|last\\s*hit|\\bголд|деньг|доход|\\bgpm\\b|\\blh\\b|farm|creep|last.?hit|gold|income"))
                 tips.Add("Чтобы фармить больше: тренируй last hit в демо-режиме (цель 60–70 LH к 10-й минуте), не стой без дела — после каждой драки забирай волну или лагерь, используй способности для быстрого клира, не пропускай волны без причины.");
 
-            if (Regex.IsMatch(q, "предмет|купить|закуп|билд|собрать|покуп"))
+            if (Regex.IsMatch(q, "предмет|купить|закуп|билд|собрать|покуп|item|\\bbuy|purchase|build|assembl", RegexOptions.IgnoreCase))
                 tips.Add("По предметам: смотри таблицу билда на вкладке «Герой и билд» — там популярные предметы по фазам, цены и ориентиры по времени. Покупай компоненты заранее и не задерживай ключевой предмет; если враги мешают — бери контр-предметы (BKB против магии, Ghost Scepter/броня против физики, детект против инвиза).");
 
-            if (Regex.IsMatch(q, "драк|файт|тима|команд|замес|бьемся|инициац"))
+            if (Regex.IsMatch(q, "драк|файт|тима|команд|замес|бьемся|инициац|fight|combat|initiat|\\bteam", RegexOptions.IgnoreCase))
                 tips.Add("В драках: заходи после инициации или контроля, а не первым; бей одну цель с союзниками; используй активные предметы (BKB, Blink, сейвы) по кулдауну; если драка проиграна — отступай, а не умирай по одному.");
 
-            if (Regex.IsMatch(q, "карта|вард|вижн|туман|рун|позици|миникарт"))
+            if (Regex.IsMatch(q, "карта|вард|вижн|туман|рун|позици|миникарт|\\bmap|ward|vision|fog|rune|position|minimap", RegexOptions.IgnoreCase))
                 tips.Add("Карта и вижн: ставь Observer/Sentry перед драками и Рошаном; не ходи в туман без варда; следи за пропавшими врагами и пингуй союзникам; смотри на миникарту каждые 3–5 секунд.");
 
-            if (Regex.IsMatch(q, "пуш|башн|хайграунд|толк|барак"))
+            if (Regex.IsMatch(q, "пуш|башн|хайграунд|толк|барак|push|tower|high.?ground|rax|barracks", RegexOptions.IgnoreCase))
                 tips.Add("Пуш и хайграунд: не лезь на хайграунд без крипов и видения; сначала заберите Аегис/Рошана или выиграйте драку, затем башню; на хайграунде бейте башни с максимальной дистанции и не растягивайтесь.");
 
-            if (Regex.IsMatch(q, "проигрыв|отстаем|отстаём|сливаем|переломить|камбек|comeback"))
+            if (Regex.IsMatch(q, "проигрыв|отстаем|отстаём|сливаем|переломить|камбек|comeback|losing|behind|throw", RegexOptions.IgnoreCase))
                 tips.Add("Как переломить игру: играйте от обороны, ставьте варды у своей части карты, фармите безопасные линии и лес, ловите врагов по одному на ошибках; не принимайте драку в меньшинстве и не выходите по одному за реку.");
 
-            if (Regex.IsMatch(q, "лини|лейн|стою против|сложн.*лини"))
+            if (Regex.IsMatch(q, "лини|лейн|стою против|сложн.*лини|\\blane|laning|offlane", RegexOptions.IgnoreCase))
                 tips.Add("Сложная линия: не умирай ради крипов — стой в опыте, добивай под башней, проси ганг/роум у саппорта, используй расходники и переключайся на лагеря/руны, если линия не идёт.");
 
-            if (Regex.IsMatch(q, "поздн|лейт|\\b(4[0-9]|5[0-9]|6[0-9])\\s*мин"))
+            if (Regex.IsMatch(q, "поздн|лейт|\\b(4[0-9]|5[0-9]|6[0-9])\\s*мин|late.?game|\\b(4[0-9]|5[0-9]|6[0-9])\\s*min", RegexOptions.IgnoreCase))
                 tips.Add("Поздняя игра: держитесь группой, покупайте BKB/сейвы, ставьте варды перед драками, не разбредайтесь по карте и после выигранной драки сразу забирайте объекты (Рошан, башни, бараки).");
 
-            if (Regex.IsMatch(q, "прямо сейчас|что делать сейчас|что делать дальше|что делать\\?"))
+            if (Regex.IsMatch(q, "прямо сейчас|что делать сейчас|что делать дальше|что делать\\?|right now|what to do|what should", RegexOptions.IgnoreCase))
                 tips.Add("Общий принцип: сначала реши, где безопаснее всего добыть золото/опыт (линия или лес под вардами), затем — какой предмет покупаешь и сколько до него не хватает, и только потом иди на драку или объект.");
 
             return tips;

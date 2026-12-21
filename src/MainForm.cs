@@ -191,6 +191,8 @@ namespace DotaAssistant
             _demo = demo;
             AppPaths.EnsureDirs();
             _settings = AppSettings.Load();
+            Loc.SetLanguage(_settings.Language);
+            Loc.InstallAutoTranslate();
             if (!_demo) CheckSessionSafety();
             PlayerProfile.Enabled = _settings.PlayerProfileEnabled;
             _safeModeActive = CrashRecovery.SafeModeActive;
@@ -265,7 +267,7 @@ namespace DotaAssistant
                         SelectHeroInCombo(8);
                         LoadBuild(8, false);
                         ShowDemoGsiState();
-                        txtSituation.Text = "У врагов Рики и Зевс, меня постоянно ганкают на 18 минуте. Что купить и что делать?";
+                        txtSituation.Text = Loc.TrText("У врагов Рики и Зевс, меня постоянно ганкают на 18 минуте. Что купить и что делать?");
                         ShowLocalAdvice();
                     }
                     else
@@ -516,6 +518,7 @@ namespace DotaAssistant
                 hb.FlatAppearance.BorderSize = 0;
                 UiTheme.RoundControl(hb, 9);
             }
+            Loc.Apply(this);
         }
 
         private static Button MakeTopButton(string text, int width, Color back)
@@ -704,6 +707,8 @@ namespace DotaAssistant
 
             btnCopyOcr = MakeSmallButton("📋 Копировать текст");
             btnCopyOcr.Click += delegate { CopyToClipboard(txtOcr.Text); SetFoot("Распознанный текст скопирован"); };
+            txtOcr.Tag = "loc-skip"; // OCR text of user's screen must stay as-is
+            txtOcr.Name = "txtOcr";
             flpOcrBtns.Controls.Add(btnCopyOcr);
 
             tRight.Controls.Add(lOcr, 0, 0);
@@ -1271,8 +1276,9 @@ namespace DotaAssistant
         {
             _tray = new NotifyIcon();
             _tray.Icon = _appIcon;
-            _tray.Text = "Dota 2 Помощник";
+            _tray.Text = Loc.T("Dota 2 Помощник");
             ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Opening += delegate { Loc.Apply(menu); };
             menu.Items.Add("Открыть", null, delegate { ShowFromTray(); });
             menu.Items.Add("Проверить экран сейчас", null, delegate { ShowFromTray(); RunCheck(true); });
             menu.Items.Add("Голоса: выбрать / скачать", null, delegate { ShowFromTray(); OnVoicesClick(); });
@@ -1345,6 +1351,7 @@ namespace DotaAssistant
             UpdatePlayerProfileTrayText();
             UpdateAutoUpdateTrayText();
             UpdateMinimapTrayText();
+            Loc.Apply(menu);
         }
 
         private int EffectiveCheckSeconds()
@@ -1444,7 +1451,7 @@ namespace DotaAssistant
                 _timer.Start();
                 btnToggle.Text = "■ Остановить мониторинг";
                 btnToggle.BackColor = Color.FromArgb(205, 72, 84);
-                SetStatus("● Мониторинг включён", string.Format("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу", sec));
+                SetStatus("● Мониторинг включён", string.Format(Loc.T("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу"), sec));
                 OnTimerTick(null, EventArgs.Empty);
             }
             else
@@ -1476,7 +1483,7 @@ namespace DotaAssistant
             if (_safeModeActive)
             {
                 SetStatus("⚠ Безопасный режим: OCR отключён", "Перезапусти программу вручную, чтобы вернуть обычный режим");
-                if (manual) MessageBox.Show(this, "Программа запущена в безопасном режиме после повторного сбоя: OCR и сканирование экрана отключены.\n\nПерезапусти программу вручную, чтобы вернуть обычный режим.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (manual) Loc.Msg(this, "Программа запущена в безопасном режиме после повторного сбоя: OCR и сканирование экрана отключены.\n\nПерезапусти программу вручную, чтобы вернуть обычный режим.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (_busy)
@@ -1488,7 +1495,7 @@ namespace DotaAssistant
             if (!AppServices.Ocr.IsAvailable(out ocrErr))
             {
                 SetStatus("⚠ OCR недоступен", ocrErr);
-                if (manual) MessageBox.Show(this, ocrErr, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (manual) Loc.Msg(this, ocrErr, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (!manual && _settings.OnlyWhenDota && !SteamLocator.IsDotaRunning())
@@ -1613,7 +1620,7 @@ namespace DotaAssistant
             if (error != null && error.Length > 0)
             {
                 SetStatus("⚠ Ошибка проверки", error);
-                if (manual) MessageBox.Show(this, "Ошибка проверки экрана:\n" + error, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (manual) Loc.Msg(this, "Ошибка проверки экрана:\n" + error, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -1625,7 +1632,7 @@ namespace DotaAssistant
             int matchCount = matches != null ? matches.Count : 0;
             if (matchCount == 0)
             {
-                SetStatus("✅ Ошибок не найдено", string.Format("Проверено в {0} · OCR {1:0.0} с · символов: {2}",
+                SetStatus("✅ Ошибок не найдено", string.Format(Loc.T("Проверено в {0} · OCR {1:0.0} с · символов: {2}"),
                     timeStr, ocr != null ? ocr.Seconds : 0, _lastOcrText.Length));
                 if (manual) ShowNoMatchDetails();
                 return;
@@ -1655,8 +1662,8 @@ namespace DotaAssistant
             }
 
             if (lastAdded != null) SelectFinding(lastAdded);
-            SetStatus(string.Format("⚠ Найдено проблем: {0}", fresh.Count > 0 ? fresh.Count : matchCount),
-                string.Format("Проверено в {0} · OCR {1:0.0} с · новых: {2}", timeStr, ocr != null ? ocr.Seconds : 0, fresh.Count));
+            SetStatus(string.Format(Loc.T("⚠ Найдено проблем: {0}"), fresh.Count > 0 ? fresh.Count : matchCount),
+                string.Format(Loc.T("Проверено в {0} · OCR {1:0.0} с · новых: {2}"), timeStr, ocr != null ? ocr.Seconds : 0, fresh.Count));
 
             if (fresh.Count > 0)
             {
@@ -1763,7 +1770,7 @@ namespace DotaAssistant
         {
             flpActions.Controls.Clear();
             lblTitle.Text = "Ошибок пока не найдено";
-            lblMeta.Text = string.Format("Правил в базе: {0} · OCR: {1}", _rules.Rules.Count, File.Exists(AppPaths.TesseractExe) ? "готов" : "не найден");
+            lblMeta.Text = string.Format(Loc.T("Правил в базе: {0} · OCR: {1}"), _rules.Rules.Count, File.Exists(AppPaths.TesseractExe) ? "готов" : "не найден");
             SetDetails(
                 "Как пользоваться:\n\n" +
                 "1. Запустите Dota 2 и нажмите «Включить мониторинг» — программа раз в несколько секунд делает скриншот экрана и ищет на нём сообщения об ошибках Dota 2, Steam и Windows.\n\n" +
@@ -1797,7 +1804,7 @@ namespace DotaAssistant
         {
             Rule r = f.Match.Rule;
             lblTitle.Text = r.Title;
-            lblMeta.Text = string.Format("Важность: {0} · Категория: {1} · Найдено: {2}",
+            lblMeta.Text = string.Format(Loc.T("Важность: {0} · Категория: {1} · Найдено: {2}"),
                 r.SeverityRu, r.Category ?? "—", f.Time.ToString("HH:mm:ss"));
 
             Color head = Color.FromArgb(40, 50, 75);
@@ -1870,7 +1877,7 @@ namespace DotaAssistant
                 {
                     if (val.Length == 0)
                     {
-                        MessageBox.Show(this, "Папка не найдена (возможно, Steam или Dota 2 установлены в нестандартное место).", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        Loc.Msg(this, "Папка не найдена (возможно, Steam или Dota 2 установлены в нестандартное место).", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
                     if (!Directory.Exists(val))
@@ -1878,7 +1885,7 @@ namespace DotaAssistant
                         try { Directory.CreateDirectory(val); }
                         catch
                         {
-                            MessageBox.Show(this, "Папка не найдена:\n" + val, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            Loc.Msg(this, "Папка не найдена:\n" + val, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             return;
                         }
                     }
@@ -1892,7 +1899,7 @@ namespace DotaAssistant
                 else if (type == "run")
                 {
                     if (val.Length == 0) return;
-                    if (MessageBox.Show(this, "Выполнить команду?\n\n" + val, "Подтверждение действия", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    if (Loc.Msg(this, "Выполнить команду?\n\n" + val, "Подтверждение действия", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                     {
                         ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c " + val);
                         psi.UseShellExecute = true;
@@ -1903,7 +1910,7 @@ namespace DotaAssistant
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Не удалось выполнить действие: " + ex.Message, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Loc.Msg(this, "Не удалось выполнить действие: " + ex.Message, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -1948,7 +1955,7 @@ namespace DotaAssistant
             string text = txtDiag.Text;
             if (text.Trim().Length == 0 || text.StartsWith("Нажмите «Собрать"))
             {
-                MessageBox.Show(this, "Сначала соберите диагностику.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Сначала соберите диагностику.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             try
@@ -1959,7 +1966,7 @@ namespace DotaAssistant
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Не удалось сохранить отчёт: " + ex.Message, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Loc.Msg(this, "Не удалось сохранить отчёт: " + ex.Message, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -1975,7 +1982,7 @@ namespace DotaAssistant
                 acc = OpenDota.DetectAccountId();
                 if (acc <= 0)
                 {
-                    MessageBox.Show(this, "Не удалось автоматически определить Steam-аккаунт.\nВведите SteamID64 (17 цифр, начинается с 7656119…) или Account ID (до 10 цифр).", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Loc.Msg(this, "Не удалось автоматически определить Steam-аккаунт.\nВведите SteamID64 (17 цифр, начинается с 7656119…) или Account ID (до 10 цифр).", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 txtAccount.Text = acc.ToString();
@@ -1984,7 +1991,7 @@ namespace DotaAssistant
             {
                 if (!OpenDota.TryParseAccountId(input, out acc, out err))
                 {
-                    MessageBox.Show(this, err, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Loc.Msg(this, err, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
             }
@@ -2371,7 +2378,7 @@ namespace DotaAssistant
             {
                 string team = st.TeamName == "dire" ? "Dire" : (st.TeamName == "radiant" ? "Radiant" : "");
                 lblLiveMatch.Text = "Матч идёт" + (team.Length > 0 ? " · " + team : "") + " · счёт " + st.RadiantScore + " : " + st.DireScore + (st.Paused ? " · ПАУЗА" : "");
-                lblLiveStats.Text = string.Format("K/D/A: {0}/{1}/{2} · LH/DN: {3}/{4} · Золото: {5} · GPM: {6} · XPM: {7}",
+                lblLiveStats.Text = string.Format(Loc.T("K/D/A: {0}/{1}/{2} · LH/DN: {3}/{4} · Золото: {5} · GPM: {6} · XPM: {7}"),
                     st.Kills, st.Deaths, st.Assists, st.LastHits, st.Denies, st.Gold, st.Gpm, st.Xpm);
                 lblLiveTiming.Text = "Время игры: " + FmtClock(st.ClockTime) + (st.HeroMaxHealth > 0 ? " · HP " + st.HeroHealth + "/" + st.HeroMaxHealth : "");
             }
@@ -2544,7 +2551,7 @@ namespace DotaAssistant
             string lhAssess = lhmin >= 6 ? "отлично" : (lhmin >= 4 ? "нормально" : (lhmin >= 2.5 ? "слабовато" : "очень мало"));
             string gpmAssess = st.Gpm >= 550 ? "отлично" : (st.Gpm >= 400 ? "нормально" : "низковато");
             lblFarmAdvice.Text = string.Format(CultureInfo.InvariantCulture,
-                "Фарм на {0:0} мин: {1} LH = {2:0.0} LH/мин ({3}) · GPM {4} ({5}).\r\nОриентир для кора/мида: 6+ LH/мин и 500+ GPM; для саппорта фарм менее важен.",
+                Loc.T("Фарм на {0:0} мин: {1} LH = {2:0.0} LH/мин ({3}) · GPM {4} ({5}).\r\nОриентир для кора/мида: 6+ LH/мин и 500+ GPM; для саппорта фарм менее важен."),
                 min, st.LastHits, lhmin, lhAssess, st.Gpm, gpmAssess);
 
             string curPhase = st.ClockTime < 8 * 60 ? "ранняя игра" : (st.ClockTime < 22 * 60 ? "середина игры" : "поздняя игра");
@@ -2572,7 +2579,7 @@ namespace DotaAssistant
                           (need == 0 ? " — золота уже хватает" : " · не хватает " + need + " зол.");
                 }
                 else if (need == 0) eta = "золота хватает — можно покупать";
-                else eta = string.Format(CultureInfo.InvariantCulture, "не хватает {0} зол. (≈ {1:0} мин при твоём GPM)", need, need / Math.Max(150.0, st.Gpm));
+                else eta = string.Format(CultureInfo.InvariantCulture, Loc.T("не хватает {0} зол. (≈ {1:0} мин при твоём GPM)"), need, need / Math.Max(150.0, st.Gpm));
                 string phaseText = bi.PhaseOrder == 0 ? "старт (0:00)" : bi.Phase + (bi.TargetMin > 0 && st.ClockTime / 60.0 > bi.TargetMin + 2 ? " · цель " + bi.TargetLabel + " уже прошла" : " · цель " + bi.TargetLabel);
                 sb.AppendLine("• " + BuildItemLabel(bi) + " (" + lineCost + " зол., " + phaseText + ") — " + eta);
                 shown++;
@@ -2935,7 +2942,7 @@ namespace DotaAssistant
             }
             if (heroId <= 0)
             {
-                MessageBox.Show(this, "Сначала выбери героя в списке и нажми «Показать билд» (или зайди в матч — герой определится сам).", "Своя сборка", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Сначала выбери героя в списке и нажми «Показать билд» (или зайди в матч — герой определится сам).", "Своя сборка", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             HeroInfo meta = null;
@@ -2956,7 +2963,7 @@ namespace DotaAssistant
         {
             if (_buildHeroId <= 0)
             {
-                MessageBox.Show(this, "Сначала выберите героя и нажмите «Показать билд».", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Сначала выберите героя и нажмите «Показать билд».", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             LoadBuild(_buildHeroId, true);
@@ -2967,7 +2974,7 @@ namespace DotaAssistant
             HeroComboItem it = cboHero.SelectedItem as HeroComboItem;
             if (it == null)
             {
-                MessageBox.Show(this, "Список героев ещё не загружен (при первом запуске нужен интернет). Попробуйте через пару секунд.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.Msg(this, "Список героев ещё не загружен (при первом запуске нужен интернет). Попробуйте через пару секунд.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             LoadBuild(it.Id, false);
@@ -3025,7 +3032,7 @@ namespace DotaAssistant
             string dota = SteamLocator.GetDotaPath();
             if (dota.Length == 0)
             {
-                MessageBox.Show(this, "Не удалось найти папку Dota 2. Запустите игру хотя бы раз или проверьте установку Steam.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Loc.Msg(this, "Не удалось найти папку Dota 2. Запустите игру хотя бы раз или проверьте установку Steam.", "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             string dir = Path.Combine(dota, "game", "dota", "cfg", "gamestate_integration");
@@ -3037,10 +3044,10 @@ namespace DotaAssistant
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Не удалось записать файл настроек:\n" + file + "\n\n" + ex.Message, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Loc.Msg(this, "Не удалось записать файл настроек:\n" + file + "\n\n" + ex.Message, "Dota 2 Помощник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            MessageBox.Show(this,
+            Loc.Msg(this,
                 "Файл связи с Dota 2 установлен:\n" + file + "\n\n" +
                 "Что дальше:\n" +
                 "1. Если Dota 2 уже запущена — полностью закройте её и запустите снова (игра читает этот файл только при старте).\n" +
@@ -3445,7 +3452,7 @@ namespace DotaAssistant
                     string diffStr = diff > 0 ? " (+" + diff + ")" : (diff < 0 ? " (" + diff + ")" : "");
                     accent = diff >= 0 ? Color.FromArgb(46, 160, 67) : Color.FromArgb(192, 57, 43);
                     stats = string.Format(CultureInfo.InvariantCulture,
-                        "{0}{1}  ·  K/D/A {2}/{3}/{4}  ·  LH {5} ({6:0.0}/мин)  ·  золото {7}  ·  GPM {8}\r\nСчёт {9}:{10}{11}  ·  XPM {12}  ·  GPM-оценка: {13}",
+                        Loc.T("{0}{1}  ·  K/D/A {2}/{3}/{4}  ·  LH {5} ({6:0.0}/мин)  ·  золото {7}  ·  GPM {8}\r\nСчёт {9}:{10}{11}  ·  XPM {12}  ·  GPM-оценка: {13}"),
                         FmtClock(st.ClockTime), st.Paused ? " (пауза)" : "", st.Kills, st.Deaths, st.Assists, st.LastHits, lhmin, st.Gold, st.Gpm,
                         st.RadiantScore, st.DireScore, diffStr, st.Xpm,
                         st.Gpm >= 550 ? "отлично" : (st.Gpm >= 400 ? "нормально" : "низковато"));
@@ -3474,7 +3481,7 @@ namespace DotaAssistant
                                        (need == 0 ? ", золота уже хватает" : ", не хватает " + need + " зол.") + "  ·  ориентир " + nextItem.TargetLabel;
                             }
                             else if (need == 0) next = "Цель: " + nextLabel + " (" + nextItem.Cost + " зол.) — хватает, покупай!  ·  ориентир " + nextItem.TargetLabel;
-                            else next = string.Format(CultureInfo.InvariantCulture, "Цель: {0} ({1} зол.) — не хватает {2} ≈ {3:0} мин  ·  ориентир {4}",
+                            else next = string.Format(CultureInfo.InvariantCulture, Loc.T("Цель: {0} ({1} зол.) — не хватает {2} ≈ {3:0} мин  ·  ориентир {4}"),
                                 nextLabel, nextItem.Cost, need, need / Math.Max(150.0, st.Gpm), nextItem.TargetLabel);
                             if (upcoming.Count > 1)
                             {
@@ -3514,7 +3521,7 @@ namespace DotaAssistant
                     if (profileTip.Length > 0) t.Add(profileTip);
                     if (d10 > 2.2 || diff <= -6) t.Add("Ты один — не выходи за реку и в туман без варда и ТП, фарми ближе к своей вышке.");
                     if (st.HeroMaxHealth > 0 && st.HeroHealth < st.HeroMaxHealth * 0.35) t.Add("HP ниже 35% — отойди на реген, не лезь в драку.");
-                    if (min >= 4 && lhmin < 3.5) t.Add(string.Format(CultureInfo.InvariantCulture, "Фарм низкий ({0:0.0} LH/мин) — добивай волну/лес между событиями.", lhmin));
+                    if (min >= 4 && lhmin < 3.5) t.Add(string.Format(CultureInfo.InvariantCulture, Loc.T("Фарм низкий ({0:0.0} LH/мин) — добивай волну/лес между событиями."), lhmin));
                     if (nextItem != null && nextItem.TargetMin > 0 && min > nextItem.TargetMin + 2) t.Add("Тайминг «" + nextItem.Name + "» уже прошёл — добери золото и купи предмет.");
                     if (diff <= -6) t.Add("Вы отстаёте: играйте от обороны, ловите врагов по одному, фармите безопасные линии.");
                     else if (diff >= 6) t.Add("Вы ведёте: после выигранной драки сразу забирайте башни/Рошана.");
@@ -3666,7 +3673,7 @@ namespace DotaAssistant
                 if (btnUpdate == null) return;
                 if (res == null || !res.Ok)
                 {
-                    btnUpdate.Text = "↻ Обновления";
+                    btnUpdate.Text = Loc.T("↻ Обновления");
                     btnUpdate.BackColor = Color.FromArgb(48, 58, 84);
                     if (manual) SetFoot("Не удалось проверить обновления (нужен интернет)");
                     return;
@@ -3674,7 +3681,7 @@ namespace DotaAssistant
                 if (res.UpdateAvailable && res.Latest != null)
                 {
                     string tag = res.Latest.Tag;
-                    btnUpdate.Text = "⬆ Обновить " + tag;
+                    btnUpdate.Text = Loc.T("⬆ Обновить ") + tag;
                     btnUpdate.BackColor = Color.FromArgb(230, 126, 34);
                     SetFoot("Доступно обновление " + tag + " (у тебя " + AppInfo.VersionLabel + ") — нажми «⬆ Обновить " + tag + "»");
                     if (!manual && _settings != null && _settings.LastUpdateNotified != tag)
@@ -3695,7 +3702,7 @@ namespace DotaAssistant
                 }
                 else
                 {
-                    btnUpdate.Text = "↻ Обновления";
+                    btnUpdate.Text = Loc.T("↻ Обновления");
                     btnUpdate.BackColor = Color.FromArgb(48, 58, 84);
                     if (manual) SetFoot("Установлена последняя версия: " + AppInfo.VersionLabel);
                 }
@@ -3722,6 +3729,7 @@ namespace DotaAssistant
         {
             string oldCorner = _settings.OverlayPosition;
             string oldSource = _settings.BuildSource ?? "opendota";
+            string oldLanguage = _settings.Language ?? "ru";
             using (SettingsForm sf = new SettingsForm(_settings))
             {
                 if (sf.ShowDialog(this) == DialogResult.OK)
@@ -3732,7 +3740,7 @@ namespace DotaAssistant
                     {
                         int sec = EffectiveCheckSeconds();
                         _timer.Interval = sec * 1000;
-                        SetStatus("● Мониторинг включён", string.Format("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу", sec));
+                        SetStatus("● Мониторинг включён", string.Format(Loc.T("Проверка каждые {0} с · Ctrl+Shift+D — проверить сразу"), sec));
                     }
                     SetFoot("Настройки сохранены");
                     if (!string.Equals(oldSource, _settings.BuildSource, StringComparison.OrdinalIgnoreCase))
@@ -3759,19 +3767,31 @@ namespace DotaAssistant
                     try { UpdateLotusControllerPanel(LiveState()); } catch { }
                     try { UpdateRuneTrackerPanel(LiveState()); } catch { }
                     try { UpdateLastHitTrainingPanel(LiveState()); } catch { }
+                    if (!string.Equals(oldLanguage, _settings.Language, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string langMsg = Loc.IsEnglish
+                            ? "Language changed. Restart Dota 2 Assistant now to apply it?"
+                            : "Язык изменён. Перезапустить Dota 2 Помощник сейчас, чтобы применить?";
+                        string langTitle = Loc.IsEnglish ? "Dota 2 Assistant" : "Dota 2 Помощник";
+                        if (Loc.Msg(this, langMsg, langTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                        {
+                            Application.Restart();
+                            return;
+                        }
+                    }
                 }
             }
         }
 
         private void SetStatus(string title, string sub)
         {
-            lblStatus.Text = title;
-            lblSub.Text = sub ?? "";
+            lblStatus.Text = Loc.TrText(title ?? "");
+            lblSub.Text = Loc.TrText(sub ?? "");
         }
 
         private void SetFoot(string text)
         {
-            lblFoot.Text = text;
+            lblFoot.Text = Loc.TrText(text ?? "");
         }
 
         private void CopyToClipboard(string text)

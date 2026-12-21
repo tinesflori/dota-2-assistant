@@ -151,7 +151,7 @@ namespace DotaAssistant
         {
             try
             {
-                DialogResult dr = MessageBox.Show(this,
+                DialogResult dr = Loc.Msg(this,
                     "Сбросить обучающую статистику?\n\nБудут удалены:\n• история покупок для «Умного закупа» (learning\\buy_history.json);\n• профиль реакции и история тренировок ластхита (learning\\last_hit_profile.json);\n• профиль игрока и личная статистика по героям (learning\\player_profile.json);\n• цели на следующую игру (learning\\match_goals.json).\n\nБилды, настройки, отчёты и история матчей не тронуты.",
                     "Сбросить обучающую статистику", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (dr != DialogResult.Yes) return;

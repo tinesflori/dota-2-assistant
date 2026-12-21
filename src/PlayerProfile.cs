@@ -646,7 +646,7 @@ namespace DotaAssistant
                 else if (deaths10 > avgD + 0.5) tail = " Смертей больше обычного — играй осторожнее и не выходи один в туман.";
                 else tail = " Ты в своём обычном темпе — сохраняй ритм.";
                 return string.Format(CultureInfo.InvariantCulture,
-                    "📊 Личный ориентир ({0}, {1} {2}): средние GPM {3} · LH/мин {4:0.0} · смертей/10 {5:0.0}. Сейчас: GPM {6} ({7}) · LH/мин {8:0.0} ({9}) · смертей/10 {10:0.0} ({11}).{12}",
+                    Loc.T("📊 Личный ориентир ({0}, {1} {2}): средние GPM {3} · LH/мин {4:0.0} · смертей/10 {5:0.0}. Сейчас: GPM {6} ({7}) · LH/мин {8:0.0} ({9}) · смертей/10 {10:0.0} ({11}).{12}"),
                     src, cnt, MatchWord(cnt), avgG.ToString("0", CultureInfo.InvariantCulture), avgL, avgD, gpm,
                     Signed(gpm - avgG, "0"), lhmin, Signed(lhmin - avgL, "0.0"), deaths10, Signed(deaths10 - avgD, "0.0"), tail);
             }
@@ -675,13 +675,13 @@ namespace DotaAssistant
                 }
                 double avgG = b.AvgGpm(), avgL = b.AvgLhMin(), avgD = b.AvgDeaths10();
                 if (deaths10 > avgD + 0.5)
-                    return string.Format(CultureInfo.InvariantCulture, "Ты умираешь чаще обычного: {0:0.0} против {1:0.0} на 10 мин — играй осторожнее.", deaths10, avgD);
+                    return string.Format(CultureInfo.InvariantCulture, Loc.T("Ты умираешь чаще обычного: {0:0.0} против {1:0.0} на 10 мин — играй осторожнее."), deaths10, avgD);
                 if (gpm < avgG - 25)
-                    return string.Format(CultureInfo.InvariantCulture, "Твой средний GPM {0:0}, сейчас {1} ({2}) — подтяни фарм.", avgG, gpm, Signed(gpm - avgG, "0"));
+                    return string.Format(CultureInfo.InvariantCulture, Loc.T("Твой средний GPM {0:0}, сейчас {1} ({2}) — подтяни фарм."), avgG, gpm, Signed(gpm - avgG, "0"));
                 if (lhmin < avgL - 0.5)
-                    return string.Format(CultureInfo.InvariantCulture, "Твой средний фарм {0:0.0} LH/мин, сейчас {1:0.0} ({2}) — не пропускай волны.", avgL, lhmin, Signed(lhmin - avgL, "0.0"));
+                    return string.Format(CultureInfo.InvariantCulture, Loc.T("Твой средний фарм {0:0.0} LH/мин, сейчас {1:0.0} ({2}) — не пропускай волны."), avgL, lhmin, Signed(lhmin - avgL, "0.0"));
                 if (gpm > avgG + 40)
-                    return string.Format(CultureInfo.InvariantCulture, "Ты выше своего среднего по GPM ({0} против {1:0}) — сохраняй темп.", gpm, avgG);
+                    return string.Format(CultureInfo.InvariantCulture, Loc.T("Ты выше своего среднего по GPM ({0} против {1:0}) — сохраняй темп."), gpm, avgG);
                 return "";
             }
         }
@@ -709,7 +709,7 @@ namespace DotaAssistant
                     double d10 = m.Deaths / m.Minutes * 10.0;
                     sb.AppendLine();
                     sb.Append(string.Format(CultureInfo.InvariantCulture,
-                        "📊 Этот матч против твоего среднего ({0}, {1} {2}): GPM {3} ({4}) · LH/мин {5:0.0} ({6}) · смертей/10 {7:0.0} ({8})",
+                        Loc.T("📊 Этот матч против твоего среднего ({0}, {1} {2}): GPM {3} ({4}) · LH/мин {5:0.0} ({6}) · смертей/10 {7:0.0} ({8})"),
                         src, cnt, MatchWord(cnt), m.Gpm, Signed(m.Gpm - b.AvgGpm(), "0"), lh, Signed(lh - b.AvgLhMin(), "0.0"), d10, Signed(d10 - b.AvgDeaths10(), "0.0")));
                 }
             }
@@ -800,7 +800,7 @@ namespace DotaAssistant
                 {
                     string name = !string.IsNullOrEmpty(h.HeroName) ? h.HeroName : OpenDota.HeroDisplayName(h.HeroId);
                     sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "  • {0} — {1} {2}, винрейт {3}%, GPM {4:0} (лучший {5:0}) · LH/мин {6:0.0} · смертей/10 {7:0.0} · KDA {8:0.00}",
+                        Loc.T("  • {0} — {1} {2}, винрейт {3}%, GPM {4:0} (лучший {5:0}) · LH/мин {6:0.0} · смертей/10 {7:0.0} · KDA {8:0.00}"),
                         name, h.Matches, MatchWord(h.Matches), h.WinRatePercent(), h.AvgGpm(), h.BestGpm, h.AvgLhMin(), h.AvgDeaths10(), h.AvgKda()));
                 }
                 List<PositionPlayerStat> plist = new List<PositionPlayerStat>();
@@ -813,7 +813,7 @@ namespace DotaAssistant
                     foreach (PositionPlayerStat pp in plist)
                     {
                         sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                            "  • Поз. {0} · {1} — {2} {3}, винрейт {4}%, GPM {5:0} · LH/мин {6:0.0} · смертей/10 {7:0.0} · KDA {8:0.00}",
+                            Loc.T("  • Поз. {0} · {1} — {2} {3}, винрейт {4}%, GPM {5:0} · LH/мин {6:0.0} · смертей/10 {7:0.0} · KDA {8:0.00}"),
                             pp.Position, PositionShort(pp.Position), pp.Matches, MatchWord(pp.Matches), pp.WinRatePercent(), pp.AvgGpm(), pp.AvgLhMin(), pp.AvgDeaths10(), pp.AvgKda()));
                     }
                 }
@@ -835,7 +835,7 @@ namespace DotaAssistant
                     {
                         string name = !string.IsNullOrEmpty(hp.HeroName) ? hp.HeroName : OpenDota.HeroDisplayName(hp.HeroId);
                         sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                            "  • {0} (поз. {1}) — {2} {3}, винрейт {4}%, GPM {5:0} · LH/мин {6:0.0} · смертей/10 {7:0.0}",
+                            Loc.T("  • {0} (поз. {1}) — {2} {3}, винрейт {4}%, GPM {5:0} · LH/мин {6:0.0} · смертей/10 {7:0.0}"),
                             name, hp.Position, hp.Matches, MatchWord(hp.Matches), hp.WinRatePercent(), hp.AvgGpm(), hp.AvgLhMin(), hp.AvgDeaths10()));
                     }
                 }

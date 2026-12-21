@@ -410,7 +410,7 @@ namespace DotaAssistant
                 sf.FormatFlags = StringFormatFlags.NoWrap;
                 if (ellipsis) sf.Trimming = StringTrimming.EllipsisCharacter;
                 using (SolidBrush b = new SolidBrush(color))
-                    g.DrawString(text ?? "", GetFont(px, style), b, rect, sf);
+                    g.DrawString(Loc.TrText(text ?? ""), GetFont(px, style), b, rect, sf);
             }
         }
 

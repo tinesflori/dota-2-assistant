@@ -70,7 +70,7 @@ namespace DotaAssistant
                 sb.AppendLine("Процессор: " + WmiFirst("SELECT Name FROM Win32_Processor", "Name").Trim());
             }
             catch { }
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "ОЗУ: всего {0:0.0} ГБ, свободно {1:0.0} ГБ", totalRamGb, freeRamGb));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, Loc.T("ОЗУ: всего {0:0.0} ГБ, свободно {1:0.0} ГБ"), totalRamGb, freeRamGb));
 
             try
             {
@@ -176,7 +176,7 @@ namespace DotaAssistant
                 try
                 {
                     DriveInfo di = new DriveInfo(Path.GetPathRoot(dota));
-                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Диск {0}: свободно {1:0.0} ГБ из {2:0.0} ГБ", di.Name, di.AvailableFreeSpace / 1024.0 / 1024.0 / 1024.0, di.TotalSize / 1024.0 / 1024.0 / 1024.0));
+                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture, Loc.T("Диск {0}: свободно {1:0.0} ГБ из {2:0.0} ГБ"), di.Name, di.AvailableFreeSpace / 1024.0 / 1024.0 / 1024.0, di.TotalSize / 1024.0 / 1024.0 / 1024.0));
                 }
                 catch { }
 
@@ -200,7 +200,7 @@ namespace DotaAssistant
                         long unix;
                         if (long.TryParse(lastUpd, out unix))
                             updText = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(unix).ToLocalTime().ToString("dd.MM.yyyy HH:mm");
-                        sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "appmanifest_570.acf: StateFlags={0}, размер {1:0.0} ГБ, обновлено {2}", flagsText, sizeGb, updText));
+                        sb.AppendLine(string.Format(CultureInfo.InvariantCulture, Loc.T("appmanifest_570.acf: StateFlags={0}, размер {1:0.0} ГБ, обновлено {2}"), flagsText, sizeGb, updText));
                     }
                     else sb.AppendLine("appmanifest_570.acf: не найден рядом с папкой игры");
                 }
@@ -333,8 +333,8 @@ namespace DotaAssistant
                         }
                         catch { lost++; }
                     }
-                    if (ok == 0) return string.Format(CultureInfo.InvariantCulture, "нет ответа (потери {0}%)", lost * 100 / 3);
-                    return string.Format(CultureInfo.InvariantCulture, "средний {0} мс, потери {1}%", sum / ok, lost * 100 / 3);
+                    if (ok == 0) return string.Format(CultureInfo.InvariantCulture, Loc.T("нет ответа (потери {0}%)"), lost * 100 / 3);
+                    return string.Format(CultureInfo.InvariantCulture, Loc.T("средний {0} мс, потери {1}%"), sum / ok, lost * 100 / 3);
                 }
             }
             catch (Exception ex) { return "ошибка проверки: " + ex.Message; }

@@ -152,6 +152,29 @@ namespace DotaAssistant
             return res;
         }
 
+        /// <summary>Установленные английские голоса Windows (SAPI) — используются в English-режиме.</summary>
+        public static List<string> GetInstalledSapiEnglishVoices()
+        {
+            List<string> res = new List<string>();
+            try
+            {
+                using (SpeechSynthesizer probe = new SpeechSynthesizer())
+                {
+                    foreach (InstalledVoice v in probe.GetInstalledVoices())
+                    {
+                        if (!v.Enabled) continue;
+                        string culture = v.VoiceInfo != null && v.VoiceInfo.Culture != null ? v.VoiceInfo.Culture.Name : "";
+                        if (culture.StartsWith("en", StringComparison.OrdinalIgnoreCase) && v.VoiceInfo != null && !string.IsNullOrEmpty(v.VoiceInfo.Name))
+                        {
+                            if (!res.Contains(v.VoiceInfo.Name)) res.Add(v.VoiceInfo.Name);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return res;
+        }
+
         /// <summary>Список всех доступных вариантов для окна «Голоса» и настроек.</summary>
         public static List<VoiceOption> GetVoiceOptions()
         {
@@ -233,6 +256,11 @@ namespace DotaAssistant
             {
                 EnsureInit();
                 string sel = _selectedVoiceId ?? "auto";
+                if (Loc.IsEnglish)
+                {
+                    if (_available && !string.IsNullOrEmpty(_sapiVoiceRu)) return "Windows voice: " + _sapiVoiceRu;
+                    return "English voice not found in Windows — add an English speech voice in Windows settings";
+                }
                 if (_usePiper)
                 {
                     if (_available) return "Piper · " + PiperDisplayName(_activePiperId);
@@ -279,6 +307,37 @@ namespace DotaAssistant
                 _sapiVoiceRu = null;
                 string sel = (_selectedVoiceId ?? "auto").Trim();
                 if (sel.Length == 0) sel = "auto";
+
+                // English mode: local Windows English SAPI voice only (Piper Russian voices are not used)
+                if (Loc.IsEnglish)
+                {
+                    List<string> eng = GetInstalledSapiEnglishVoices();
+                    if (sel.StartsWith("sapi:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string wantEn = sel.Substring(5);
+                        foreach (string s in eng)
+                        {
+                            if (string.Equals(s, wantEn, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _activeSapiVoice = s;
+                                _sapiVoiceRu = s;
+                                _available = true;
+                                return;
+                            }
+                        }
+                        _selectedVoiceId = "auto";
+                        sel = "auto";
+                    }
+                    if (eng.Count > 0)
+                    {
+                        _activeSapiVoice = eng[0];
+                        _sapiVoiceRu = eng[0];
+                        _available = true;
+                        return;
+                    }
+                    _available = false;
+                    return;
+                }
 
                 // 1) конкретный голос Windows (sapi:<имя>)
                 if (sel.StartsWith("sapi:", StringComparison.OrdinalIgnoreCase))
@@ -355,7 +414,14 @@ namespace DotaAssistant
                     sb.Append(' ');
             }
             string r = Regex.Replace(sb.ToString(), "\\s+", " ").Trim();
-            r = r.Replace(" GPM ", " джи пи эм ").Replace(" XPM ", " икс пи эм ");
+            if (Loc.IsEnglish)
+            {
+                r = r.Replace(" GPM ", " G P M ").Replace(" XPM ", " X P M ").Replace(" LH/min", " L H per minute");
+            }
+            else
+            {
+                r = r.Replace(" GPM ", " джи пи эм ").Replace(" XPM ", " икс пи эм ");
+            }
             return r;
         }
 
@@ -366,7 +432,8 @@ namespace DotaAssistant
             {
                 EnsureInit();
                 if (!_available || string.IsNullOrEmpty(text)) return;
-                string clean = CleanForSpeech(text);
+                string src = Loc.IsEnglish ? Loc.TrText(text) : text;
+                string clean = CleanForSpeech(src);
                 if (clean.Length < 2) return;
                 lock (_queueLock)
                 {

@@ -40,7 +40,7 @@ namespace DotaAssistant
                     string extra = CrashRecovery.SafeModeActive
                         ? "\n\nПрограмма уже в безопасном режиме — автоперезапуск остановлен, чтобы не зацикливаться. Перезапусти её вручную."
                         : "\n\nПодробности записаны в error.log.";
-                    MessageBox.Show("Непредвиденная ошибка:\n" + e.Exception.Message + extra, "Dota 2 Помощник",
+                    Loc.Msg("Непредвиденная ошибка:\n" + e.Exception.Message + extra, "Dota 2 Помощник",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 catch { }
