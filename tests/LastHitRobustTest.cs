@@ -145,13 +145,14 @@ class LastHitRobustTest
             tr = GetField(f, "_lastHitTracks") as System.Collections.IList;
             Check(tr.Count == 1 && TrackBool(tr[0], "Green") && TrackInt(tr[0], "CreepType") == LastHitVision.CreepMelee, "tracker creates green melee track (type stored)");
 
-            // ложная классификация: кадры «ranged» (HP 150 > 100) — тип и цвет не меняются, пока серия не наберётся
+            // ложная классификация: кадры «ranged» не меняют устойчивый тип melee; цвет считается
+            // по устойчивому melee-HP (0.45×550=247 > 100) и остаётся стабильно красным, без заморозки
             for (int fi = 1; fi <= 4; fi++)
             {
                 raw.Clear();
                 raw.Add(new LastHitStarInfo { X = 502, Y = 300, Green = false, IsAlly = false, EstimatedHp = 150, Fill = 0.45, CreepType = LastHitVision.CreepRanged });
                 upd.Invoke(f, new object[] { raw, now.AddMilliseconds(100 * fi) });
-                Check(tr.Count == 1 && TrackInt(tr[0], "CreepType") == LastHitVision.CreepMelee && TrackBool(tr[0], "Green") && TrackInt(tr[0], "TypeCandidateCount") == fi, "ranged frame " + fi + "/5: type and green color stay (no flicker)");
+                Check(tr.Count == 1 && TrackInt(tr[0], "CreepType") == LastHitVision.CreepMelee && !TrackBool(tr[0], "Green") && TrackInt(tr[0], "TypeCandidateCount") == fi, "ranged frame " + fi + "/5: type stays melee, color from stable melee HP stays RED");
             }
             // пятый кадр подряд «ranged» — тип подтверждается, цвет пересчитывается (150 HP > 120 гистерезис)
             raw.Clear();

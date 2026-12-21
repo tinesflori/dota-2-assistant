@@ -29,6 +29,8 @@ namespace DotaAssistant
             public int CreepType = 0;
             public int TypeCandidate = -1;
             public int TypeCandidateCount = 0;
+            /// <summary>Тип уже подтверждён (или новый трек сразу melee); false — ждём подтверждения ranged/siege.</summary>
+            public bool TypeConfirmed = true;
         }
 
         private class LastHitPendingKill
@@ -64,6 +66,7 @@ namespace DotaAssistant
         private DateTime _lastHitPendingDamageAt = DateTime.MinValue;
         private DateTime _lastHitPendingDamageFirstAt = DateTime.MinValue;
         private double _lastHitBonusHp = 0.0;
+        private int _lastHitClock = 0;
         private Bitmap _lastHitCapture = null;
         private Rectangle _lastHitCaptureRect = Rectangle.Empty;
         private Rectangle _lastHitScreenRect = Rectangle.Empty;
@@ -268,6 +271,7 @@ namespace DotaAssistant
             _lastHitBusy = true;
             int epoch = _lastHitEpoch;
             int clock = (st != null && st.ClockTime > 0) ? st.ClockTime : 0;
+            _lastHitClock = clock;
             int damage = _lastHitDamage;
             // Обучение: если игрок стабильно добивает с задержкой, звезда загорается чуть раньше (по профилю реакции).
             int heroId = st != null ? st.HeroId : 0;
@@ -616,12 +620,13 @@ namespace DotaAssistant
                 {
                     used[best] = true;
                     LastHitStarInfo r = raw[best];
-                    if (t.Missed > 0) { t.X = r.X; t.Y = r.Y; t.TypeCandidate = -1; t.TypeCandidateCount = 0; }
+                    if (t.Missed > 0) { t.X = r.X; t.Y = r.Y; }
                     else { t.X = t.X * 0.35 + r.X * 0.65; t.Y = t.Y * 0.35 + r.Y * 0.65; }
                     // Тип крипа меняем только после серии одинаковых кадров (melee -> ranged/siege: 5 кадров,
                     // обратно: 3). Одиночные/краткие ложные срабатывания (эффект/тень/соседний крип под
                     // полоской) не должны перекидывать HP melee↔ranged и зажигать зелёную звезду раньше времени.
-                    bool typeStable = true;
+                    // Но цвет звезды не «замораживаем»: считаем его по устойчивому типу трека, иначе один
+                    // кадр с ошибочным melee на ranged-крипе оставлял звезду красной, пока крип не умрёт.
                     if (r.CreepType != t.CreepType)
                     {
                         if (t.TypeCandidate == r.CreepType) t.TypeCandidateCount++;
@@ -633,18 +638,31 @@ namespace DotaAssistant
                             t.CreepType = r.CreepType;
                             t.TypeCandidate = -1;
                             t.TypeCandidateCount = 0;
+                            t.TypeConfirmed = true;
                         }
-                        else typeStable = false;
                     }
-                    else { t.TypeCandidate = -1; t.TypeCandidateCount = 0; }
+                    else { t.TypeCandidate = -1; t.TypeCandidateCount = 0; t.TypeConfirmed = true; }
                     bool prevGreen = t.Green;
                     bool ng = r.Green;
-                    if (!typeStable) ng = t.Green; // тип ещё не подтверждён — цвет не меняем
-                    else if (t.Green && !ng && _lastHitDamage > 0)
+                    bool guaranteed = LastHitVision.GuaranteedLethal(r.Fill, r.IsAlly, _lastHitDamage, _lastHitBonusHp);
+                    if (r.CreepType != t.CreepType)
+                    {
+                        // Текущий кадр не совпал с устойчивым типом трека. Для подтверждённого трека
+                        // считаем по его типу; для нового без подтверждения — только 100% добиваемые.
+                        if (t.TypeConfirmed)
+                            ng = LastHitVision.ShouldHit(r.IsAlly, r.Fill, t.CreepType, _lastHitDamage, _lastHitClock, _lastHitBonusHp);
+                        else
+                            ng = false;
+                    }
+                    if (guaranteed) ng = true;
+                    if (!ng && t.Green && _lastHitDamage > 0)
                     {
                         // Гистерезис: не мигаем красным, если HP у самой границы урона (реген/округление пикселей).
+                        double estHp = r.CreepType == t.CreepType
+                            ? r.EstimatedHp
+                            : r.Fill * (t.TypeConfirmed ? LastHitVision.MaxHealth(t.CreepType, _lastHitClock) : LastHitVision.MaxLaneCreepHealth);
                         double limit = _lastHitDamage * 1.12 + 8.0 + _lastHitBonusHp;
-                        if (r.EstimatedHp <= limit && (!t.Ally || r.Fill <= 0.505)) ng = true;
+                        if (estHp <= limit && (!t.Ally || r.Fill <= 0.505)) ng = true;
                     }
                     t.Green = ng;
                     if (t.Green)
@@ -660,14 +678,14 @@ namespace DotaAssistant
                 else
                 {
                     t.Missed++;
-                    t.TypeCandidate = -1;
-                    t.TypeCandidateCount = 0;
                     if (t.Missed <= 1)
                     {
-                        keep.Add(t); // короткое перекрытие/пропуск кадра — звезда остаётся на месте
+                        keep.Add(t); // короткое перекрытие/пропуск — звезда и накопленный кандидат типа сохраняются
                     }
                     else
                     {
+                        t.TypeCandidate = -1;
+                        t.TypeCandidateCount = 0;
                         if (t.Green)
                         {
                             try { OnLastHitTrainingStarVanished(t.Ally); } catch { }
@@ -687,17 +705,20 @@ namespace DotaAssistant
                 t.Ally = raw[i].IsAlly;
                 // Новый трек стартует с самого «безопасного» типа melee (550 HP): если кадр ошибочно
                 // распознал ranged (300 HP), зелёная звезда не загорится, пока тип не подтвердится серией кадров.
+                // Исключение — 100% добиваемые крипы (хватает даже 935 HP осадного): им зелёная сразу.
                 t.CreepType = LastHitVision.CreepMelee;
                 if (raw[i].CreepType != LastHitVision.CreepMelee)
                 {
                     t.TypeCandidate = raw[i].CreepType;
                     t.TypeCandidateCount = 1;
-                    t.Green = false;
+                    t.TypeConfirmed = false;
+                    t.Green = LastHitVision.GuaranteedLethal(raw[i].Fill, raw[i].IsAlly, _lastHitDamage, _lastHitBonusHp);
                 }
                 else
                 {
                     t.TypeCandidate = -1;
                     t.TypeCandidateCount = 0;
+                    t.TypeConfirmed = true;
                     t.Green = raw[i].Green;
                 }
                 t.Missed = 0;

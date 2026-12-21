@@ -2,7 +2,7 @@ param(
     [string[]]$Tests,
     [string]$Dotnet = "dotnet"
 )
-# Builds the test project and runs the 30 test sets on Windows.
+# Builds the test project and runs the test sets on Windows.
 # Used by GitHub Actions CI and can be run locally: powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -34,7 +34,20 @@ try {
 try {
     $cacheDst = Join-Path $root 'cache'
     New-Item -ItemType Directory -Force -Path $cacheDst | Out-Null
-    if (Test-Path $seedCache) { Copy-Item (Join-Path $seedCache '*') $cacheDst -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path $seedCache) {
+        $seedFiles = @(Get-ChildItem $seedCache -Recurse -File)
+        Copy-Item (Join-Path $seedCache '*') $cacheDst -Recurse -Force -ErrorAction SilentlyContinue
+        # Copy-Item сохраняет старую дату файлов, а билд-кэш (popularity_*.json) живёт 3 дня.
+        # Освежаем mtime сида, иначе тесты через несколько дней начинают ходить в сеть и зависеть от OpenDota.
+        $nowStamp = Get-Date
+        foreach ($sf in $seedFiles) {
+            try {
+                $rel = $sf.FullName.Substring($seedCache.Length).TrimStart('\')
+                $df = Join-Path $cacheDst $rel
+                if (Test-Path $df) { (Get-Item $df).LastWriteTime = $nowStamp }
+            } catch { }
+        }
+    }
 } catch { }
 
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'

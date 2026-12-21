@@ -41,6 +41,7 @@ class LastHitTest
     static string Dir2 = @"C:\Temp\opencode\user_creep_shots2";
     static bool TrackBool(object t, string n) { return (bool)t.GetType().GetField(n, BindingFlags.Public | BindingFlags.Instance).GetValue(t); }
     static double TrackDouble(object t, string n) { return (double)t.GetType().GetField(n, BindingFlags.Public | BindingFlags.Instance).GetValue(t); }
+    static int TrackInt(object t, string n) { return (int)t.GetType().GetField(n, BindingFlags.Public | BindingFlags.Instance).GetValue(t); }
     static string[] Files = new string[]
     {
         "7A630224-C7E3-4570-BFEF-CFE351B4AC83.png.jpg",
@@ -390,6 +391,58 @@ class LastHitTest
             raw.Clear();
             upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(1400) });
             Check(tr.Count <= 1, "tracker hides stars when no bars visible: " + tr.Count);
+
+            // 9b) Низкое HP ranged/siege: цвет считается по устойчивому типу трека, а 100% добиваемые
+            // (хватает даже 935 HP осадного) зеленеют сразу, не дожидаясь 5 кадров подтверждения типа.
+            SetField(tf, "_lastHitDamage", 49);
+            SetField(tf, "_lastHitBonusHp", 0.0);
+            SetField(tf, "_lastHitClock", 0);
+            Call(tf, "ClearLastHitTracks");
+
+            // 1. Новый трек: 2 px ranged-крипа (≈8 HP) — гарантированно добиваемый, зелёный сразу.
+            raw.Clear();
+            raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = false, IsAlly = false, EstimatedHp = 8, Fill = 2.0 / 78.0, CreepType = LastHitVision.CreepRanged });
+            upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(2000) });
+            Check(tr.Count == 1 && TrackBool(tr[0], "Green"), "low HP ranged 2px fill (guaranteed <=49 HP) turns GREEN on first frame: " + (tr.Count > 0 ? TrackBool(tr[0], "Green").ToString() : "no track"));
+
+            // 2. Новый трек 18 HP ranged (6 px), но для осадного это 56 HP: раньше подтверждения типа красный.
+            Call(tf, "ClearLastHitTracks");
+            raw.Clear();
+            raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = true, IsAlly = false, EstimatedHp = 18, Fill = 6.0 / 78.0, CreepType = LastHitVision.CreepRanged });
+            upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(2050) });
+            Check(tr.Count == 1 && !TrackBool(tr[0], "Green"), "new unconfirmed ranged 6px fill stays RED (could be 56 HP siege)");
+
+            // 3. Новый трек 8 px ranged (≈34 HP): не зеленеет до подтверждения типа (5 кадров, пропуск не сбрасывает счётчик).
+            Call(tf, "ClearLastHitTracks");
+            raw.Clear();
+            raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = true, IsAlly = false, EstimatedHp = 34, Fill = 8.0 / 78.0, CreepType = LastHitVision.CreepRanged });
+            upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(2100) });
+            Check(tr.Count == 1 && !TrackBool(tr[0], "Green"), "new ranged track 8px fill (34 HP) stays RED until type confirmed");
+            for (int fr = 0; fr < 5; fr++)
+            {
+                if (fr == 2) upd.Invoke(tf, new object[] { new List<LastHitStarInfo>(), now.AddMilliseconds(2200 + fr * 100) });
+                raw.Clear();
+                raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = true, IsAlly = false, EstimatedHp = 34, Fill = 8.0 / 78.0, CreepType = LastHitVision.CreepRanged });
+                upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(2200 + fr * 100) });
+            }
+            Check(tr.Count == 1 && TrackBool(tr[0], "Green") && TrackInt(tr[0], "CreepType") == LastHitVision.CreepRanged,
+                "ranged type confirmed after 5 frames despite one missed frame; 34 HP becomes GREEN: green=" + (tr.Count > 0 ? TrackBool(tr[0], "Green").ToString() : "no track") + " type=" + (tr.Count > 0 ? TrackInt(tr[0], "CreepType").ToString() : "-"));
+
+            // 4. Подтверждённый ranged-трек: один кадр с ошибочным melee на 8 px (34 HP) не замораживает красный цвет.
+            Call(tf, "ClearLastHitTracks");
+            for (int fr = 0; fr < 5; fr++)
+            {
+                raw.Clear();
+                raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = false, IsAlly = false, EstimatedHp = 120, Fill = 0.4, CreepType = LastHitVision.CreepRanged });
+                upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(3000 + fr * 100) });
+            }
+            Check(tr.Count == 1 && !TrackBool(tr[0], "Green") && TrackInt(tr[0], "CreepType") == LastHitVision.CreepRanged,
+                "confirmed ranged track at 40% fill (120 HP) is RED");
+            raw.Clear();
+            raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = false, IsAlly = false, EstimatedHp = 62, Fill = 8.0 / 78.0, CreepType = LastHitVision.CreepMelee });
+            upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(3600) });
+            Check(tr.Count == 1 && TrackBool(tr[0], "Green") && TrackInt(tr[0], "CreepType") == LastHitVision.CreepRanged,
+                "confirmed ranged track ignores one melee misread at 8px (34 HP) and turns GREEN immediately");
         }
 
         // 10) Интеграция настроек/трея

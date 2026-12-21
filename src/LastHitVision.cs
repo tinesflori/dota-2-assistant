@@ -40,6 +40,8 @@ namespace DotaAssistant
         public const int CreepMelee = 0;
         public const int CreepRanged = 1;
         public const int CreepSiege = 2;
+        /// <summary>Самый жирный лайновый крип — осадный (935 HP; melee к 225-й минуте 550+30×12=910).</summary>
+        public const double MaxLaneCreepHealth = 935.0;
 
         private static bool IsDark(int r, int g, int b)
         {
@@ -251,10 +253,14 @@ namespace DotaAssistant
         /// <summary>Оценка максимального HP лайнового крипа с учётом времени игры (обычные крипы, без super/mega).</summary>
         public static double MaxHealth(CreepBarInfo bar, int clockSeconds)
         {
-            if (bar == null) return 550;
+            return MaxHealth(bar == null ? CreepMelee : bar.CreepType, clockSeconds);
+        }
+
+        public static double MaxHealth(int creepType, int clockSeconds)
+        {
             int tier = clockSeconds > 0 ? Math.Min(30, clockSeconds / 450) : 0; // апгрейд каждые 7:30
-            if (bar.CreepType == CreepRanged) return 300 + 12 * tier;
-            if (bar.CreepType == CreepSiege) return 935;
+            if (creepType == CreepRanged) return 300 + 12 * tier;
+            if (creepType == CreepSiege) return 935;
             return 550 + 12 * tier; // melee / flagbearer (у flagbearer апгрейда нет, но разница мала)
         }
 
@@ -270,16 +276,35 @@ namespace DotaAssistant
         /// </summary>
         public static bool ShouldHit(CreepBarInfo bar, int heroDamage, int clockSeconds, double bonusHp)
         {
-            if (bar == null || heroDamage <= 0) return false;
-            double maxHp = MaxHealth(bar, clockSeconds);
-            double estimatedHp = bar.Fill * maxHp;
+            if (bar == null) return false;
+            return ShouldHit(bar.IsAlly, bar.Fill, bar.CreepType, heroDamage, clockSeconds, bonusHp);
+        }
+
+        public static bool ShouldHit(bool isAlly, double fill, int creepType, int heroDamage, int clockSeconds, double bonusHp)
+        {
+            if (heroDamage <= 0) return false;
+            double maxHp = MaxHealth(creepType, clockSeconds);
+            double estimatedHp = fill * maxHp;
             double limit = heroDamage + Math.Max(0.0, bonusHp) + 0.5;
             if (estimatedHp > limit) return false;
-            if (bar.IsAlly)
+            if (isAlly)
             {
                 // Союзного крипа можно заденить только когда у него меньше половины здоровья.
-                if (bar.Fill > 0.503) return false;
+                if (fill > 0.503) return false;
             }
+            return true;
+        }
+
+        /// <summary>
+        /// Крип гарантированно добивается при любом типе (даже если это осадный крип 935 HP).
+        /// Не зависит от распознавания типа и защищает от «замороженной» красной звезды на низком HP.
+        /// </summary>
+        public static bool GuaranteedLethal(double fill, bool isAlly, int heroDamage, double bonusHp)
+        {
+            if (heroDamage <= 0) return false;
+            double limit = heroDamage + Math.Max(0.0, bonusHp) + 0.5;
+            if (fill * MaxLaneCreepHealth > limit) return false;
+            if (isAlly && fill > 0.503) return false;
             return true;
         }
 
