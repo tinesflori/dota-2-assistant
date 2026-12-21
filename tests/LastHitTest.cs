@@ -108,7 +108,7 @@ class LastHitTest
         {
             string[] files2 = System.IO.Directory.GetFiles(Dir2, "*.jpg");
             Array.Sort(files2);
-            int[] expectGreen = new int[] { 7, 7, 4, 7 };
+            int[] expectGreen = new int[] { 6, 6, 4, 6 };
             int[] expectBars = new int[] { 8, 8, 6, 8 };
             for (int i = 0; i < files2.Length && i < 4; i++)
             {
@@ -161,19 +161,21 @@ class LastHitTest
                 else if (i == 2)
                 {
                     Check(bars.Count == 3, "shot3 detects 3 unoccluded bars (4th overlapped by hero HUD): " + bars.Count);
-                    Check(CountGreen(bars, 79, 0) == 2, "shot3 damage 79: 2 GREEN (ranged + siege) and 1 RED (melee): " + Describe(bars, 79, 0));
+                    Check(CountGreen(bars, 79, 0) == 1, "shot3 damage 79: 1 GREEN (ranged) and 2 RED (melee armor 2, siege Reinforced): " + Describe(bars, 79, 0));
                     CreepBarInfo ranged = FindBar(bars, 894, 433);
                     CreepBarInfo melee = FindBar(bars, 738, 446);
                     CreepBarInfo siege = FindBar(bars, 955, 584);
-                    Check(ranged != null && LastHitVision.ShouldHit(ranged, 79, 0), "shot3 ranged (58 HP) GREEN");
-                    Check(melee != null && !LastHitVision.ShouldHit(melee, 79, 0), "shot3 melee (113 HP) RED");
-                    Check(siege != null && LastHitVision.ShouldHit(siege, 79, 0), "shot3 siege (72 HP) GREEN");
+                    Check(ranged != null && LastHitVision.ShouldHit(ranged, 79, 0), "shot3 ranged (58 HP, armor 0 -> 79 dmg) GREEN");
+                    Check(melee != null && !LastHitVision.ShouldHit(melee, 79, 0), "shot3 melee (113 HP, armor 2 -> 70.5 dmg) RED");
+                    Check(siege != null && !LastHitVision.ShouldHit(siege, 79, 0), "shot3 siege (75 HP, Reinforced -> 39.5 dmg) RED");
                 }
                 else if (i == 3)
                 {
                     Check(bars.Count == 4, "shot4 detects 4 bars: " + bars.Count);
-                    Check(CountGreen(bars, 79, 0) == 4, "shot4 damage 79: all 4 stars GREEN (hit): " + Describe(bars, 79, 0));
-                    Check(AllGreen(bars, 79, 0), "shot4 all bars killable");
+                    Check(CountGreen(bars, 79, 0) == 3, "shot4 damage 79: 3 GREEN (ranged + 2 melee) and 1 RED (siege Reinforced): " + Describe(bars, 79, 0));
+                    CreepBarInfo siege4 = null;
+                    foreach (CreepBarInfo b in bars) if (b.CreepType == LastHitVision.CreepSiege) siege4 = b;
+                    Check(siege4 != null && !LastHitVision.ShouldHit(siege4, 79, 0), "shot4 siege (Reinforced halves hero hit) stays RED with 79 dmg");
                     barsShot4 = bars;
                 }
                 Check(sw.ElapsedMilliseconds < 150, "detect scan fast (" + sw.ElapsedMilliseconds + "ms)");
@@ -188,6 +190,26 @@ class LastHitTest
         Check(!LastHitVision.ShouldHit(Mk(0.45, true, LastHitVision.CreepMelee), 140, 0), "ally melee 45% (247 HP) damage 140 -> RED (not lethal)");
         Check(LastHitVision.ShouldHit(Mk(0.80, false, LastHitVision.CreepRanged), 250, 0), "enemy 80% (240 HP) damage 250 -> GREEN (no 50% rule for enemies)");
         Check(!LastHitVision.ShouldHit(Mk(0.25, false, LastHitVision.CreepMelee), 120, 0), "enemy melee 25% (137 HP) damage 120 -> RED");
+
+        // 3b) Броня крипа и Reinforced осадного (Liquipedia 7.42):
+        // melee/flagbearer — 2 брони, ranged/siege — 0; осадный дополнительно получает 50% урона от атаки героя.
+        Check(Math.Abs(LastHitVision.BaseArmor(LastHitVision.CreepMelee) - 2.0) < 0.001 &&
+              Math.Abs(LastHitVision.BaseArmor(LastHitVision.CreepRanged)) < 0.001 &&
+              Math.Abs(LastHitVision.BaseArmor(LastHitVision.CreepSiege)) < 0.001, "base armor: melee 2, ranged 0, siege 0");
+        Check(Math.Abs(LastHitVision.ArmorDamageMultiplier(0) - 1.0) < 0.001 &&
+              Math.Abs(LastHitVision.ArmorDamageMultiplier(2) - (1.0 - 0.12 / 1.12)) < 0.001 &&
+              Math.Abs(LastHitVision.ArmorDamageMultiplier(-2) - (1.0 + 0.12 / 1.12)) < 0.001, "armor formula: 0 -> 100%, 2 -> 89.29%, -2 -> 110.71%");
+        Check(Math.Abs(LastHitVision.EffectiveHeroDamage(49, LastHitVision.CreepMelee) - 49.0 * (1.0 - 0.12 / 1.12)) < 0.01 &&
+              Math.Abs(LastHitVision.EffectiveHeroDamage(49, LastHitVision.CreepRanged) - 49.0) < 0.01 &&
+              Math.Abs(LastHitVision.EffectiveHeroDamage(49, LastHitVision.CreepSiege) - 24.5) < 0.01, "49 raw hero hit -> melee 43.75, ranged 49, siege 24.5");
+        Check(LastHitVision.ShouldHit(Mk(44.0 / 550.0, false, LastHitVision.CreepMelee), 49, 0), "melee 44 HP vs 49 raw (43.75 after armor 2) -> GREEN");
+        Check(!LastHitVision.ShouldHit(Mk(45.0 / 550.0, false, LastHitVision.CreepMelee), 49, 0), "melee 45 HP vs 49 raw (43.75 after armor 2) -> RED");
+        Check(LastHitVision.ShouldHit(Mk(49.0 / 300.0, false, LastHitVision.CreepRanged), 49, 0), "ranged 49 HP vs 49 raw (armor 0) -> GREEN");
+        Check(!LastHitVision.ShouldHit(Mk(50.0 / 300.0, false, LastHitVision.CreepRanged), 49, 0), "ranged 50 HP vs 49 raw (armor 0) -> RED");
+        Check(LastHitVision.ShouldHit(Mk(25.0 / 935.0, false, LastHitVision.CreepSiege), 49, 0), "siege 25 HP vs 49 raw (Reinforced -> 24.5) -> GREEN");
+        Check(!LastHitVision.ShouldHit(Mk(26.0 / 935.0, false, LastHitVision.CreepSiege), 49, 0), "siege 26 HP vs 49 raw (Reinforced -> 24.5) -> RED");
+        Check(LastHitVision.GuaranteedLethal(2.0 / 78.0, false, 49, 0, 0.0, LastHitVision.CreepRanged), "guaranteed lethal: ranged 2 px (~8 HP) vs 49 raw");
+        Check(!LastHitVision.GuaranteedLethal(3.0 / 78.0, false, 49, 0, 0.0, LastHitVision.CreepSiege), "guaranteed lethal rejects siege 3 px (~36 HP) vs 49 raw (24.5 after Reinforced)");
 
         // 4) Скейлинг HP лайновых крипов по времени (апгрейд каждые 7:30)
         Check(Math.Abs(LastHitVision.MaxHealth(Mk(1, false, LastHitVision.CreepMelee), 0) - 550) < 0.01, "melee HP at 0:00 = 550");
@@ -222,7 +244,7 @@ class LastHitTest
                 {
                     List<CreepBarInfo> allyBars = LastHitVision.Detect(region, cap.X, cap.Y, full.Height);
                     Check(allyBars.Count == 4 && allyBarsTrue(allyBars), "recolored green bars detected as allied: " + allyBars.Count);
-                    Check(CountGreen(allyBars, 79, 0) == 4, "allied low-HP & lethal bars -> all GREEN deny: " + Describe(allyBars, 79, 0));
+                    Check(CountGreen(allyBars, 79, 0) == 3, "allied low-HP & lethal bars -> 3 GREEN deny, 1 siege RED (Reinforced): " + Describe(allyBars, 79, 0));
                 }
             }
         }
@@ -405,12 +427,26 @@ class LastHitTest
             upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(2000) });
             Check(tr.Count == 1 && TrackBool(tr[0], "Green"), "low HP ranged 2px fill (guaranteed <=49 HP) turns GREEN on first frame: " + (tr.Count > 0 ? TrackBool(tr[0], "Green").ToString() : "no track"));
 
-            // 2. Новый трек 18 HP ranged (6 px), но для осадного это 56 HP: раньше подтверждения типа красный.
+            // 2. Новый трек 6 px ranged (≈23 HP ranged, 42 HP даже если melee): урон 49*0.893=43.75 добивает и melee -> GREEN сразу.
             Call(tf, "ClearLastHitTracks");
             raw.Clear();
-            raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = true, IsAlly = false, EstimatedHp = 18, Fill = 6.0 / 78.0, CreepType = LastHitVision.CreepRanged });
+            raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = true, IsAlly = false, EstimatedHp = 23, Fill = 6.0 / 78.0, CreepType = LastHitVision.CreepRanged });
             upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(2050) });
-            Check(tr.Count == 1 && !TrackBool(tr[0], "Green"), "new unconfirmed ranged 6px fill stays RED (could be 56 HP siege)");
+            Check(tr.Count == 1 && TrackBool(tr[0], "Green"), "new unconfirmed ranged 6px fill (melee worst-case 42 HP <= 43.75 after armor) is GREEN immediately");
+
+            // 2b. Новый трек 7 px ranged (≈49 HP если melee > 43.75 после брони): раньше подтверждения типа RED.
+            Call(tf, "ClearLastHitTracks");
+            raw.Clear();
+            raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = true, IsAlly = false, EstimatedHp = 27, Fill = 7.0 / 78.0, CreepType = LastHitVision.CreepRanged });
+            upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(2075) });
+            Check(tr.Count == 1 && !TrackBool(tr[0], "Green"), "new unconfirmed ranged 7px fill (melee worst-case 49 HP > 43.75) stays RED until type confirmed");
+
+            // 2c. Осадный крип: Reinforced режет урон героя вдвое (49 -> 24.5), 3 px (~36 HP) не добивается -> RED.
+            Call(tf, "ClearLastHitTracks");
+            raw.Clear();
+            raw.Add(new LastHitStarInfo { X = 900, Y = 500, Green = true, IsAlly = false, EstimatedHp = 36, Fill = 3.0 / 78.0, CreepType = LastHitVision.CreepSiege });
+            upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(2090) });
+            Check(tr.Count == 1 && !TrackBool(tr[0], "Green"), "new unconfirmed siege 3px fill stays RED (Reinforced halves hero damage)");
 
             // 3. Новый трек 8 px ranged (≈34 HP): не зеленеет до подтверждения типа (5 кадров, пропуск не сбрасывает счётчик).
             Call(tf, "ClearLastHitTracks");

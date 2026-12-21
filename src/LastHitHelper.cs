@@ -644,7 +644,7 @@ namespace DotaAssistant
                     else { t.TypeCandidate = -1; t.TypeCandidateCount = 0; t.TypeConfirmed = true; }
                     bool prevGreen = t.Green;
                     bool ng = r.Green;
-                    bool guaranteed = LastHitVision.GuaranteedLethal(r.Fill, r.IsAlly, _lastHitDamage, _lastHitBonusHp);
+                    bool guaranteed = LastHitVision.GuaranteedLethal(r.Fill, r.IsAlly, _lastHitDamage, _lastHitClock, _lastHitBonusHp, r.CreepType);
                     if (r.CreepType != t.CreepType)
                     {
                         // Текущий кадр не совпал с устойчивым типом трека. Для подтверждённого трека
@@ -658,10 +658,26 @@ namespace DotaAssistant
                     if (!ng && t.Green && _lastHitDamage > 0)
                     {
                         // Гистерезис: не мигаем красным, если HP у самой границы урона (реген/округление пикселей).
-                        double estHp = r.CreepType == t.CreepType
-                            ? r.EstimatedHp
-                            : r.Fill * (t.TypeConfirmed ? LastHitVision.MaxHealth(t.CreepType, _lastHitClock) : LastHitVision.MaxLaneCreepHealth);
-                        double limit = _lastHitDamage * 1.12 + 8.0 + _lastHitBonusHp;
+                        // Считаем по фактическому урону после брони/Reinforced и устойчивому типу трека.
+                        double estHp;
+                        double limit;
+                        if (t.TypeConfirmed && r.CreepType == t.CreepType)
+                        {
+                            estHp = r.EstimatedHp;
+                            limit = LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, t.CreepType);
+                        }
+                        else if (!t.TypeConfirmed)
+                        {
+                            estHp = r.Fill * Math.Max(LastHitVision.MaxHealth(t.CreepType, _lastHitClock), LastHitVision.MaxHealth(r.CreepType, _lastHitClock));
+                            limit = Math.Min(
+                                LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, t.CreepType),
+                                LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, r.CreepType));
+                        }
+                        else
+                        {
+                            estHp = r.Fill * LastHitVision.MaxHealth(t.CreepType, _lastHitClock);
+                            limit = LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, t.CreepType);
+                        }
                         if (estHp <= limit && (!t.Ally || r.Fill <= 0.505)) ng = true;
                     }
                     t.Green = ng;
@@ -703,16 +719,16 @@ namespace DotaAssistant
                 t.Y = raw[i].Y;
                 t.Hp = raw[i].EstimatedHp;
                 t.Ally = raw[i].IsAlly;
-                // Новый трек стартует с самого «безопасного» типа melee (550 HP): если кадр ошибочно
+                // Новый трек стартует с самого «безопасного» типа melee (550 HP, 2 брони): если кадр ошибочно
                 // распознал ranged (300 HP), зелёная звезда не загорится, пока тип не подтвердится серией кадров.
-                // Исключение — 100% добиваемые крипы (хватает даже 935 HP осадного): им зелёная сразу.
+                // Исключение — 100% добиваемые крипы с учётом брони/Reinforced (проверяем и melee, и заявленный тип).
                 t.CreepType = LastHitVision.CreepMelee;
                 if (raw[i].CreepType != LastHitVision.CreepMelee)
                 {
                     t.TypeCandidate = raw[i].CreepType;
                     t.TypeCandidateCount = 1;
                     t.TypeConfirmed = false;
-                    t.Green = LastHitVision.GuaranteedLethal(raw[i].Fill, raw[i].IsAlly, _lastHitDamage, _lastHitBonusHp);
+                    t.Green = LastHitVision.GuaranteedLethal(raw[i].Fill, raw[i].IsAlly, _lastHitDamage, _lastHitClock, _lastHitBonusHp, raw[i].CreepType);
                 }
                 else
                 {

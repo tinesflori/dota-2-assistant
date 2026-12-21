@@ -96,11 +96,11 @@ class LastHitLearningTest
             Check(Math.Abs(LastHitLearning.EffectiveBonusHp(100, 200) - 12.0) < 0.001, "bonus HP 100 dmg @200 ms capped at 12: " + LastHitLearning.EffectiveBonusHp(100, 200));
             Check(Math.Abs(LastHitLearning.EffectiveBonusHp(100, 400) - 12.0) < 0.001, "bonus HP capped at 12% of damage: " + LastHitLearning.EffectiveBonusHp(100, 400));
             Check(LastHitLearning.EffectiveDamage(100, 0) == 100 && LastHitLearning.EffectiveDamage(100, 200) == 112 && LastHitLearning.EffectiveDamage(100, 400) == 112, "effective damage 100 -> 112 cap: " + LastHitLearning.EffectiveDamage(100, 200) + " / " + LastHitLearning.EffectiveDamage(100, 400));
-            CreepBarInfo bar = MkBar(0.20, false, LastHitVision.CreepMelee); // 110 HP at 0:00
-            Check(!LastHitVision.ShouldHit(bar, 100, 0), "110 HP vs 100 dmg: no signal without bonus");
-            Check(LastHitVision.ShouldHit(bar, 100, 0, 20.0), "110 HP: early signal with +20 bonus HP");
-            CreepBarInfo far = MkBar(0.22, false, LastHitVision.CreepMelee); // 121 HP
-            Check(!LastHitVision.ShouldHit(far, 100, 0, 20.0), "121 HP still above 100+20 -> red");
+            CreepBarInfo bar = MkBar(105.0 / 550.0, false, LastHitVision.CreepMelee); // 105 HP; 100 raw vs armor 2 = 89.29 (+бонус 20 -> 107.14)
+            Check(!LastHitVision.ShouldHit(bar, 100, 0), "105 HP vs 100 raw melee (89.29 after armor 2): no signal without bonus");
+            Check(LastHitVision.ShouldHit(bar, 100, 0, 20.0), "105 HP: early signal with +20 bonus HP (107.14 after armor 2)");
+            CreepBarInfo far = MkBar(115.0 / 550.0, false, LastHitVision.CreepMelee); // 115 HP > 107.14
+            Check(!LastHitVision.ShouldHit(far, 100, 0, 20.0), "115 HP still above 107.14 after armor 2 -> red");
             CreepBarInfo deny = MkBar(0.60, true, LastHitVision.CreepRanged); // 144 HP, above 50%
             Check(!LastHitVision.ShouldHit(deny, 200, 0, 60.0), "deny 50% rule holds even with bonus HP");
             CreepBarInfo denyLow = MkBar(0.20, true, LastHitVision.CreepRanged); // 60 HP (ranged max 300), below 50%

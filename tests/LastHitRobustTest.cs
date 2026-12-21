@@ -166,16 +166,16 @@ class LastHitRobustTest
             Call(f, "ClearLastHitTracks");
             tr = GetField(f, "_lastHitTracks") as System.Collections.IList;
             raw.Clear();
-            raw.Add(new LastHitStarInfo { X = 600, Y = 400, Green = true, IsAlly = false, EstimatedHp = 90, Fill = 0.3, CreepType = LastHitVision.CreepMelee });
+            raw.Add(new LastHitStarInfo { X = 600, Y = 400, Green = true, IsAlly = false, EstimatedHp = 99, Fill = 99.0 / 550.0, CreepType = LastHitVision.CreepMelee });
             upd.Invoke(f, new object[] { raw, now.AddMilliseconds(300) });
             raw.Clear();
-            raw.Add(new LastHitStarInfo { X = 600, Y = 400, Green = false, IsAlly = false, EstimatedHp = 135, Fill = 0.45, CreepType = LastHitVision.CreepMelee });
+            raw.Add(new LastHitStarInfo { X = 600, Y = 400, Green = false, IsAlly = false, EstimatedHp = 120, Fill = 120.0 / 550.0, CreepType = LastHitVision.CreepMelee });
             upd.Invoke(f, new object[] { raw, now.AddMilliseconds(400) });
-            Check(tr.Count == 1 && TrackBool(tr[0], "Green"), "hysteresis includes learned bonus: 135 HP kept green at 100 dmg + 20 bonus");
+            Check(tr.Count == 1 && TrackBool(tr[0], "Green"), "hysteresis includes learned bonus + armor 2: 120 HP kept green at 100 raw dmg + 20 bonus (limit ~125.9)");
             raw.Clear();
-            raw.Add(new LastHitStarInfo { X = 600, Y = 400, Green = false, IsAlly = false, EstimatedHp = 160, Fill = 0.55, CreepType = LastHitVision.CreepMelee });
+            raw.Add(new LastHitStarInfo { X = 600, Y = 400, Green = false, IsAlly = false, EstimatedHp = 135, Fill = 135.0 / 550.0, CreepType = LastHitVision.CreepMelee });
             upd.Invoke(f, new object[] { raw, now.AddMilliseconds(500) });
-            Check(tr.Count == 1 && !TrackBool(tr[0], "Green"), "160 HP drops green (above 100*1.12+8+20=140)");
+            Check(tr.Count == 1 && !TrackBool(tr[0], "Green"), "135 HP drops green after armor 2 (above 100 raw*0.893*1.12+8+bonus20 ~125.9)");
 
             // ---------- 5) Диагностика ластхита: отчёт сохраняется и содержит данные ----------
             SetField(f, "_lastHitActive", false);

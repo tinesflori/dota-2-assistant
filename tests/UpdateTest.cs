@@ -45,7 +45,7 @@ class UpdateTest
         AppPaths.EnsureDirs();
 
         // 1) version helpers
-        Check(AppInfo.Version == "1.34.3", "AppInfo.Version = " + AppInfo.Version);
+        Check(AppInfo.Version == "1.35.0", "AppInfo.Version = " + AppInfo.Version);
         Check(UpdateService.IsNewer("v1.5.1", "1.5.0"), "IsNewer v1.5.1 > 1.5.0");
         Check(UpdateService.IsNewer("1.6", "1.5.0"), "IsNewer 1.6 > 1.5.0");
         Check(UpdateService.IsNewer("1.10.0", "1.9.9"), "IsNewer 1.10.0 > 1.9.9");

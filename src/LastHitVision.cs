@@ -42,6 +42,10 @@ namespace DotaAssistant
         public const int CreepSiege = 2;
         /// <summary>Самый жирный лайновый крип — осадный (935 HP; melee к 225-й минуте 550+30×12=910).</summary>
         public const double MaxLaneCreepHealth = 935.0;
+        /// <summary>Коэффициент формулы брони Dota 2 (с 7.27): 1 - (0.06×A)/(1+0.06×|A|).</summary>
+        public const double ArmorFactor = 0.06;
+        /// <summary>Reinforced (осадный крип): входящий урон от атак героя снижен на 50%.</summary>
+        public const double ReinforcedHeroAttackFactor = 0.5;
 
         private static bool IsDark(int r, int g, int b)
         {
@@ -250,6 +254,41 @@ namespace DotaAssistant
             return CreepMelee;
         }
 
+        /// <summary>База лайнового крипа (Liquipedia, 7.42): melee/flagbearer — 2 брони, ranged/siege — 0.</summary>
+        public static double BaseArmor(int creepType)
+        {
+            return creepType == CreepRanged || creepType == CreepSiege ? 0.0 : 2.0;
+        }
+
+        /// <summary>Множитель физического урона по броне: 1 - (0.06×armor)/(1+0.06×|armor|).</summary>
+        public static double ArmorDamageMultiplier(double armor)
+        {
+            return 1.0 - (ArmorFactor * armor) / (1.0 + ArmorFactor * Math.Abs(armor));
+        }
+
+        /// <summary>
+        /// Множитель урона атаки героя по крипу: броня типа + Reinforced у осадного
+        /// (герой бьёт осадного вдвое слабее, затем действует броня).
+        /// </summary>
+        public static double HeroAttackMultiplier(int creepType)
+        {
+            double mult = ArmorDamageMultiplier(BaseArmor(creepType));
+            if (creepType == CreepSiege) mult *= ReinforcedHeroAttackFactor;
+            return mult;
+        }
+
+        /// <summary>Фактический урон атаки героя по крипу после брони и Reinforced.</summary>
+        public static double EffectiveHeroDamage(double heroDamage, int creepType)
+        {
+            if (heroDamage <= 0) return 0.0;
+            return heroDamage * HeroAttackMultiplier(creepType);
+        }
+
+        public static double EffectiveHeroDamage(int heroDamage, int creepType)
+        {
+            return EffectiveHeroDamage((double)heroDamage, creepType);
+        }
+
         /// <summary>Оценка максимального HP лайнового крипа с учётом времени игры (обычные крипы, без super/mega).</summary>
         public static double MaxHealth(CreepBarInfo bar, int clockSeconds)
         {
@@ -285,8 +324,9 @@ namespace DotaAssistant
             if (heroDamage <= 0) return false;
             double maxHp = MaxHealth(creepType, clockSeconds);
             double estimatedHp = fill * maxHp;
-            double limit = heroDamage + Math.Max(0.0, bonusHp) + 0.5;
-            if (estimatedHp > limit) return false;
+            // Урон героя после брони крипа (и Reinforced у осадного); запас обучения масштабируется так же.
+            double effective = EffectiveHeroDamage(heroDamage + Math.Max(0.0, bonusHp), creepType);
+            if (estimatedHp > effective + 0.5) return false;
             if (isAlly)
             {
                 // Союзного крипа можно заденить только когда у него меньше половины здоровья.
@@ -296,16 +336,32 @@ namespace DotaAssistant
         }
 
         /// <summary>
-        /// Крип гарантированно добивается при любом типе (даже если это осадный крип 935 HP).
-        /// Не зависит от распознавания типа и защищает от «замороженной» красной звезды на низком HP.
+        /// Крип гарантированно добивается, даже если классификатор ошибся и это melee (2 брони),
+        /// либо если это заявленный candidateType (ranged/siege). Учитывает броню и Reinforced осадного.
         /// </summary>
-        public static bool GuaranteedLethal(double fill, bool isAlly, int heroDamage, double bonusHp)
+        public static bool GuaranteedLethal(double fill, bool isAlly, int heroDamage, int clockSeconds, double bonusHp, int candidateType)
         {
             if (heroDamage <= 0) return false;
-            double limit = heroDamage + Math.Max(0.0, bonusHp) + 0.5;
-            if (fill * MaxLaneCreepHealth > limit) return false;
             if (isAlly && fill > 0.503) return false;
+            double raw = heroDamage + Math.Max(0.0, bonusHp);
+            if (!IsFillLethalForType(fill, raw, clockSeconds, CreepMelee)) return false;
+            if (candidateType != CreepMelee && !IsFillLethalForType(fill, raw, clockSeconds, candidateType)) return false;
             return true;
+        }
+
+        private static bool IsFillLethalForType(double fill, double rawDamage, int clockSeconds, int creepType)
+        {
+            double estimatedHp = fill * MaxHealth(creepType, clockSeconds);
+            double effective = EffectiveHeroDamage(rawDamage, creepType);
+            return estimatedHp <= effective + 0.5;
+        }
+
+        /// <summary>Порог HP для гистерезиса: 112% фактического урона + 8 HP + запас обучения (после брони).</summary>
+        public static double HysteresisLimit(int heroDamage, double bonusHp, int creepType)
+        {
+            double effDamage = EffectiveHeroDamage(heroDamage, creepType);
+            double effBonus = bonusHp > 0 ? EffectiveHeroDamage(bonusHp, creepType) : 0.0;
+            return effDamage * 1.12 + 8.0 + effBonus;
         }
 
         public static double EstimateHp(CreepBarInfo bar, int clockSeconds)
