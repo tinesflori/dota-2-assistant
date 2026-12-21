@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dota 2 Helper — TikTok авторизация</title>
+<style>
+body{font-family:Segoe UI,Arial,sans-serif;max-width:760px;margin:40px auto;padding:0 18px;line-height:1.55;color:#1d2733;background:#f5f6fa}
+.card{background:#fff;border-radius:16px;padding:22px 24px;box-shadow:0 4px 18px rgba(20,30,60,.08)}
+h1{color:#20325c;font-size:24px;margin:0 0 8px}
+.muted{color:#667085}
+textarea{width:100%;min-height:120px;font-family:Consolas,monospace;font-size:13px;border:1px solid #cbd5e1;border-radius:10px;padding:10px;resize:vertical;box-sizing:border-box;margin-top:10px}
+button{background:#2b5fb3;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:14px;font-weight:600;cursor:pointer;margin-top:10px}
+button:hover{background:#234f96}
+.err{color:#b42318;font-weight:600}
+.ok{color:#027a48;font-weight:600}
+.hidden{display:none}
+</style></head>
+<body>
+<div class="card">
+<h1>Авторизация TikTok</h1>
+<p class="muted">Это страница возврата для приложения «Dota 2 Helper». Код авторизации ниже нужно скопировать и вставить в локальное окно загрузчика Dota 2 Helper.</p>
+<div id="status" class="muted">Обрабатываю ответ TikTok…</div>
+<div id="codeBox" class="hidden">
+  <textarea id="code" readonly></textarea>
+  <button id="copy">📋 Скопировать код</button>
+  <span id="copied" class="ok hidden">Скопировано!</span>
+</div>
+<div id="errBox" class="err hidden"></div>
+</div>
+<script>
+(function(){
+  function getParam(name){
+    var q = window.location.search || "";
+    var m = new RegExp("[?&]" + name + "=([^&]*)").exec(q);
+    if (m) return decodeURIComponent(m[1].replace(/\+/g, " "));
+    if (window.location.hash) {
+      var h = window.location.hash.substring(1);
+      var p = new URLSearchParams(h);
+      if (p.has(name)) return p.get(name);
+    }
+    return "";
+  }
+  var code = getParam("code");
+  var err = getParam("error");
+  var desc = getParam("error_description");
+  var status = document.getElementById("status");
+  var codeBox = document.getElementById("codeBox");
+  var errBox = document.getElementById("errBox");
+  if (code) {
+    status.textContent = "Готово! Скопируй код и вставь его в окно Dota 2 Helper → «Вставить код».";
+    status.className = "ok";
+    document.getElementById("code").value = code;
+    codeBox.className = "";
+    document.getElementById("copy").onclick = function(){
+      var ta = document.getElementById("code");
+      ta.select(); ta.setSelectionRange(0, 99999);
+      try { document.execCommand("copy"); } catch(e) {}
+      if (navigator.clipboard) { try { navigator.clipboard.writeText(ta.value); } catch(e) {} }
+      document.getElementById("copied").className = "ok";
+    };
+  } else if (err) {
+    status.textContent = "TikTok сообщил об ошибке:";
+    status.className = "err";
+    errBox.textContent = err + (desc ? " — " + desc : "");
+    errBox.className = "err";
+  } else {
+    status.textContent = "В адресе нет кода авторизации. Открой ссылку из окна Dota 2 Helper ещё раз и нажми «Authorize».";
+    status.className = "err";
+  }
+})();
+</script>
+</body></html>
