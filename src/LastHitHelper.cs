@@ -71,6 +71,8 @@ namespace DotaAssistant
         private DateTime _lastHitPendingDamageFirstAt = DateTime.MinValue;
         private double _lastHitBonusHp = 0.0;
         private int _lastHitClock = 0;
+        private double _lastHitArmorBonusAlly = 0.0;
+        private double _lastHitArmorBonusEnemy = 0.0;
         private Bitmap _lastHitCapture = null;
         private Rectangle _lastHitCaptureRect = Rectangle.Empty;
         private Rectangle _lastHitScreenRect = Rectangle.Empty;
@@ -232,6 +234,7 @@ namespace DotaAssistant
             }
             _lastHitActive = true;
             UpdateLastHitCounters(st);
+            UpdateLastHitOwnArmorAuras(st);
 
             if (!object.ReferenceEquals(st, _lastHitSigState))
             {
@@ -287,11 +290,12 @@ namespace DotaAssistant
             Bitmap cap = _lastHitCapture;
             Rectangle capR = capRect;
             int fullH = scr.Height;
+            double allyArmor = _lastHitArmorBonusAlly; double enemyArmor = _lastHitArmorBonusEnemy;
             try
             {
                 ThreadPool.QueueUserWorkItem(delegate
                 {
-                    LastHitWorker(epoch, cap, capR, fullH, clock, damage, bonusHp);
+                    LastHitWorker(epoch, cap, capR, fullH, clock, damage, bonusHp, allyArmor, enemyArmor);
                 });
             }
             catch { _lastHitBusy = false; }
@@ -410,6 +414,25 @@ namespace DotaAssistant
         }
 
         /// <summary>Счётчики LastHits/Denies из GSI: надёжный сигнал, что ластхит/денай сделал именно игрок.</summary>
+        private void UpdateLastHitOwnArmorAuras(GsiState st)
+        {
+            List<string> keys = new List<string>();
+            if (st != null && st.Items != null)
+            {
+                for (int i = 0; i < st.Items.Count; i++)
+                {
+                    GsiItem it = st.Items[i];
+                    if (it == null || string.IsNullOrEmpty(it.Key)) continue;
+                    if (it.Order > 5) continue; // только активный инвентарь (slot0..slot5), не рюкзак/тайник/TP/нейтральный
+                    keys.Add(it.Key);
+                }
+            }
+            double ally, enemy;
+            LastHitVision.OwnItemArmorAuras(keys, out ally, out enemy);
+            _lastHitArmorBonusAlly = ally;
+            _lastHitArmorBonusEnemy = enemy;
+        }
+
         private void UpdateLastHitCounters(GsiState st)
         {
             if (st == null || st.HeroId <= 0 || !st.IsPlaying)
@@ -508,7 +531,7 @@ namespace DotaAssistant
         }
 
         private void LastHitWorker(int epoch, Bitmap capBmp, Rectangle capRect,
-            int fullScreenHeight, int clockSeconds, int damage, double bonusHp)
+            int fullScreenHeight, int clockSeconds, int damage, double bonusHp, double allyArmorBonus, double enemyArmorBonus)
         {
             List<LastHitStarInfo> stars = null;
             int barCount = 0;
@@ -538,7 +561,7 @@ namespace DotaAssistant
                         s.CreepType = b.CreepType;
                         // Если урон ещё не прочитан (OCR стартует/недоступен) — показываем красные звёзды-ожидание,
                         // чтобы помощник не выглядел полностью неработающим; зелёные появятся после чтения урона.
-                        s.Green = damage > 0 && LastHitVision.ShouldHit(b, damage, clockSeconds, bonusHp);
+                        s.Green = damage > 0 && LastHitVision.ShouldHit(b, damage, clockSeconds, bonusHp, b.IsAlly ? allyArmorBonus : enemyArmorBonus);
                         stars.Add(s);
                     }
                 }
@@ -701,6 +724,7 @@ namespace DotaAssistant
                     matchedExisting++;
                     used[best] = true;
                     LastHitStarInfo r = raw[best];
+                    double armorBonus = t.Ally ? _lastHitArmorBonusAlly : _lastHitArmorBonusEnemy;
                     if (t.Missed > 0 || cameraPan) { t.X = r.X; t.Y = r.Y; }
                     else { t.X = t.X * 0.35 + r.X * 0.65; t.Y = t.Y * 0.35 + r.Y * 0.65; }
                     // Тип крипа меняем только после серии одинаковых кадров (melee -> ranged/siege: 5 кадров,
@@ -725,13 +749,13 @@ namespace DotaAssistant
                     else { t.TypeCandidate = -1; t.TypeCandidateCount = 0; t.TypeConfirmed = true; }
                     bool prevGreen = t.Green;
                     bool ng = r.Green;
-                    bool guaranteed = LastHitVision.GuaranteedLethal(r.Fill, r.IsAlly, _lastHitDamage, _lastHitClock, _lastHitBonusHp, r.CreepType);
+                    bool guaranteed = LastHitVision.GuaranteedLethal(r.Fill, r.IsAlly, _lastHitDamage, _lastHitClock, _lastHitBonusHp, r.CreepType, armorBonus);
                     if (r.CreepType != t.CreepType)
                     {
                         // Текущий кадр не совпал с устойчивым типом трека. Для подтверждённого трека
                         // считаем по его типу; для нового без подтверждения — только 100% добиваемые.
                         if (t.TypeConfirmed)
-                            ng = LastHitVision.ShouldHit(r.IsAlly, r.Fill, t.CreepType, _lastHitDamage, _lastHitClock, _lastHitBonusHp);
+                            ng = LastHitVision.ShouldHit(r.IsAlly, r.Fill, t.CreepType, _lastHitDamage, _lastHitClock, _lastHitBonusHp, armorBonus);
                         else
                             ng = false;
                     }
@@ -745,19 +769,19 @@ namespace DotaAssistant
                         if (t.TypeConfirmed && r.CreepType == t.CreepType)
                         {
                             estHp = r.EstimatedHp;
-                            limit = LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, t.CreepType);
+                            limit = LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, t.CreepType, armorBonus);
                         }
                         else if (!t.TypeConfirmed)
                         {
                             estHp = r.Fill * Math.Max(LastHitVision.MaxHealth(t.CreepType, _lastHitClock), LastHitVision.MaxHealth(r.CreepType, _lastHitClock));
                             limit = Math.Min(
-                                LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, t.CreepType),
-                                LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, r.CreepType));
+                                LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, t.CreepType, armorBonus),
+                                LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, r.CreepType, armorBonus));
                         }
                         else
                         {
                             estHp = r.Fill * LastHitVision.MaxHealth(t.CreepType, _lastHitClock);
-                            limit = LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, t.CreepType);
+                            limit = LastHitVision.HysteresisLimit(_lastHitDamage, _lastHitBonusHp, t.CreepType, armorBonus);
                         }
                         if (estHp <= limit && (!t.Ally || r.Fill <= 0.505)) ng = true;
                     }
@@ -810,12 +834,13 @@ namespace DotaAssistant
                 // распознал ranged (300 HP), зелёная звезда не загорится, пока тип не подтвердится серией кадров.
                 // Исключение — 100% добиваемые крипы с учётом брони/Reinforced (проверяем и melee, и заявленный тип).
                 t.CreepType = LastHitVision.CreepMelee;
+                double rawArmor = raw[i].IsAlly ? _lastHitArmorBonusAlly : _lastHitArmorBonusEnemy;
                 if (raw[i].CreepType != LastHitVision.CreepMelee)
                 {
                     t.TypeCandidate = raw[i].CreepType;
                     t.TypeCandidateCount = 1;
                     t.TypeConfirmed = false;
-                    t.Green = LastHitVision.GuaranteedLethal(raw[i].Fill, raw[i].IsAlly, _lastHitDamage, _lastHitClock, _lastHitBonusHp, raw[i].CreepType);
+                    t.Green = LastHitVision.GuaranteedLethal(raw[i].Fill, raw[i].IsAlly, _lastHitDamage, _lastHitClock, _lastHitBonusHp, raw[i].CreepType, rawArmor);
                 }
                 else
                 {

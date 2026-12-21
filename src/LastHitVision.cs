@@ -292,6 +292,31 @@ namespace DotaAssistant
             return creepType == CreepRanged || creepType == CreepSiege ? 0.0 : 2.0;
         }
 
+        /// <summary>
+        /// Ауры брони от своих активных предметов (слоты инвентаря, не рюкзак/тайник).
+        /// 7.42: Assault Cuirass даёт союзникам +5 и врагам -5; Ristul's Devotion/Crimson Guard +2,
+        /// Vladmir's Offering/Buckler +1; Assault не стакается с Buckler-семейством — берём максимум.
+        /// Вражеские ауры и способности героев по GSI не видны и здесь не учитываются.
+        /// </summary>
+        public static void OwnItemArmorAuras(IEnumerable<string> activeItemKeys, out double allyArmorBonus, out double enemyArmorBonus)
+        {
+            allyArmorBonus = 0.0;
+            enemyArmorBonus = 0.0;
+            if (activeItemKeys == null) return;
+            double assault = 0.0, defense = 0.0;
+            foreach (string raw in activeItemKeys)
+            {
+                if (string.IsNullOrEmpty(raw)) continue;
+                string k = raw.ToLowerInvariant();
+                if (k.StartsWith("item_")) k = k.Substring(5);
+                if (k == "assault") assault = 5.0;
+                else if (k == "ristuls_devotion" || k == "crimson_guard") defense = Math.Max(defense, 2.0);
+                else if (k == "vladmir" || k == "buckler") defense = Math.Max(defense, 1.0);
+            }
+            allyArmorBonus = Math.Max(assault, defense);
+            enemyArmorBonus = -assault;
+        }
+
         /// <summary>Множитель физического урона по броне: 1 - (0.06×armor)/(1+0.06×|armor|).</summary>
         public static double ArmorDamageMultiplier(double armor)
         {
@@ -299,26 +324,26 @@ namespace DotaAssistant
         }
 
         /// <summary>
-        /// Множитель урона атаки героя по крипу: броня типа + Reinforced у осадного
+        /// Множитель урона атаки героя по крипу: броня типа (+ аура) + Reinforced у осадного
         /// (герой бьёт осадного вдвое слабее, затем действует броня).
         /// </summary>
-        public static double HeroAttackMultiplier(int creepType)
+        public static double HeroAttackMultiplier(int creepType, double armorBonus = 0.0)
         {
-            double mult = ArmorDamageMultiplier(BaseArmor(creepType));
+            double mult = ArmorDamageMultiplier(BaseArmor(creepType) + armorBonus);
             if (creepType == CreepSiege) mult *= ReinforcedHeroAttackFactor;
             return mult;
         }
 
-        /// <summary>Фактический урон атаки героя по крипу после брони и Reinforced.</summary>
-        public static double EffectiveHeroDamage(double heroDamage, int creepType)
+        /// <summary>Фактический урон атаки героя по крипу после брони (с учётом ауры) и Reinforced.</summary>
+        public static double EffectiveHeroDamage(double heroDamage, int creepType, double armorBonus = 0.0)
         {
             if (heroDamage <= 0) return 0.0;
-            return heroDamage * HeroAttackMultiplier(creepType);
+            return heroDamage * HeroAttackMultiplier(creepType, armorBonus);
         }
 
-        public static double EffectiveHeroDamage(int heroDamage, int creepType)
+        public static double EffectiveHeroDamage(int heroDamage, int creepType, double armorBonus = 0.0)
         {
-            return EffectiveHeroDamage((double)heroDamage, creepType);
+            return EffectiveHeroDamage((double)heroDamage, creepType, armorBonus);
         }
 
         /// <summary>Оценка максимального HP лайнового крипа с учётом времени игры (обычные крипы, без super/mega).</summary>
@@ -345,19 +370,19 @@ namespace DotaAssistant
         /// То же, но с запасом HP сверх урона (bonusHp): обучение ластхита под реакцию игрока
         /// открывает окно «бить» чуть раньше, пока HP крипа ещё на чуть-чуть выше урона героя.
         /// </summary>
-        public static bool ShouldHit(CreepBarInfo bar, int heroDamage, int clockSeconds, double bonusHp)
+        public static bool ShouldHit(CreepBarInfo bar, int heroDamage, int clockSeconds, double bonusHp, double armorBonus = 0.0)
         {
             if (bar == null) return false;
-            return ShouldHit(bar.IsAlly, bar.Fill, bar.CreepType, heroDamage, clockSeconds, bonusHp);
+            return ShouldHit(bar.IsAlly, bar.Fill, bar.CreepType, heroDamage, clockSeconds, bonusHp, armorBonus);
         }
 
-        public static bool ShouldHit(bool isAlly, double fill, int creepType, int heroDamage, int clockSeconds, double bonusHp)
+        public static bool ShouldHit(bool isAlly, double fill, int creepType, int heroDamage, int clockSeconds, double bonusHp, double armorBonus = 0.0)
         {
             if (heroDamage <= 0) return false;
             double maxHp = MaxHealth(creepType, clockSeconds);
             double estimatedHp = fill * maxHp;
-            // Урон героя после брони крипа (и Reinforced у осадного); запас обучения масштабируется так же.
-            double effective = EffectiveHeroDamage(heroDamage + Math.Max(0.0, bonusHp), creepType);
+            // Урон героя после брони крипа (с аурой) и Reinforced у осадного; запас обучения масштабируется так же.
+            double effective = EffectiveHeroDamage(heroDamage + Math.Max(0.0, bonusHp), creepType, armorBonus);
             if (estimatedHp > effective + 0.5) return false;
             if (isAlly)
             {
@@ -369,30 +394,30 @@ namespace DotaAssistant
 
         /// <summary>
         /// Крип гарантированно добивается, даже если классификатор ошибся и это melee (2 брони),
-        /// либо если это заявленный candidateType (ranged/siege). Учитывает броню и Reinforced осадного.
+        /// либо если это заявленный candidateType (ranged/siege). Учитывает броню (с бонусом ауры) и Reinforced.
         /// </summary>
-        public static bool GuaranteedLethal(double fill, bool isAlly, int heroDamage, int clockSeconds, double bonusHp, int candidateType)
+        public static bool GuaranteedLethal(double fill, bool isAlly, int heroDamage, int clockSeconds, double bonusHp, int candidateType, double armorBonus = 0.0)
         {
             if (heroDamage <= 0) return false;
             if (isAlly && fill > 0.503) return false;
             double raw = heroDamage + Math.Max(0.0, bonusHp);
-            if (!IsFillLethalForType(fill, raw, clockSeconds, CreepMelee)) return false;
-            if (candidateType != CreepMelee && !IsFillLethalForType(fill, raw, clockSeconds, candidateType)) return false;
+            if (!IsFillLethalForType(fill, raw, clockSeconds, CreepMelee, armorBonus)) return false;
+            if (candidateType != CreepMelee && !IsFillLethalForType(fill, raw, clockSeconds, candidateType, armorBonus)) return false;
             return true;
         }
 
-        private static bool IsFillLethalForType(double fill, double rawDamage, int clockSeconds, int creepType)
+        private static bool IsFillLethalForType(double fill, double rawDamage, int clockSeconds, int creepType, double armorBonus)
         {
             double estimatedHp = fill * MaxHealth(creepType, clockSeconds);
-            double effective = EffectiveHeroDamage(rawDamage, creepType);
+            double effective = EffectiveHeroDamage(rawDamage, creepType, armorBonus);
             return estimatedHp <= effective + 0.5;
         }
 
-        /// <summary>Порог HP для гистерезиса: 112% фактического урона + 8 HP + запас обучения (после брони).</summary>
-        public static double HysteresisLimit(int heroDamage, double bonusHp, int creepType)
+        /// <summary>Порог HP для гистерезиса: 112% фактического урона + 8 HP + запас обучения (после брони/ауры).</summary>
+        public static double HysteresisLimit(int heroDamage, double bonusHp, int creepType, double armorBonus = 0.0)
         {
-            double effDamage = EffectiveHeroDamage(heroDamage, creepType);
-            double effBonus = bonusHp > 0 ? EffectiveHeroDamage(bonusHp, creepType) : 0.0;
+            double effDamage = EffectiveHeroDamage(heroDamage, creepType, armorBonus);
+            double effBonus = bonusHp > 0 ? EffectiveHeroDamage(bonusHp, creepType, armorBonus) : 0.0;
             return effDamage * 1.12 + 8.0 + effBonus;
         }
 

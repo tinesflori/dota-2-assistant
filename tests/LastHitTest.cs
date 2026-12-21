@@ -229,6 +229,32 @@ class LastHitTest
         Check(LastHitVision.GuaranteedLethal(2.0 / 78.0, false, 49, 0, 0.0, LastHitVision.CreepRanged), "guaranteed lethal: ranged 2 px (~8 HP) vs 49 raw");
         Check(!LastHitVision.GuaranteedLethal(3.0 / 78.0, false, 49, 0, 0.0, LastHitVision.CreepSiege), "guaranteed lethal rejects siege 3 px (~36 HP) vs 49 raw (24.5 after Reinforced)");
 
+        // 3c) Ауры брони от своих активных предметов (7.42)
+        double auraAlly, auraEnemy;
+        LastHitVision.OwnItemArmorAuras(new string[] { "assault" }, out auraAlly, out auraEnemy);
+        Check(Math.Abs(auraAlly - 5) < 0.001 && Math.Abs(auraEnemy + 5) < 0.001, "Assault Cuirass aura: allies +5, enemies -5: " + auraAlly + "/" + auraEnemy);
+        LastHitVision.OwnItemArmorAuras(new string[] { "vladmir", "buckler" }, out auraAlly, out auraEnemy);
+        Check(Math.Abs(auraAlly - 1) < 0.001 && Math.Abs(auraEnemy) < 0.001, "Vladmir/Buckler aura: allies +1, enemies 0: " + auraAlly + "/" + auraEnemy);
+        LastHitVision.OwnItemArmorAuras(new string[] { "crimson_guard", "buckler" }, out auraAlly, out auraEnemy);
+        Check(Math.Abs(auraAlly - 2) < 0.001, "Crimson Guard overrides Buckler: allies +2");
+        LastHitVision.OwnItemArmorAuras(new string[] { "ristuls_devotion", "vladmir" }, out auraAlly, out auraEnemy);
+        Check(Math.Abs(auraAlly - 2) < 0.001, "Ristul's Devotion: allies +2");
+        LastHitVision.OwnItemArmorAuras(new string[] { "assault", "vladmir" }, out auraAlly, out auraEnemy);
+        Check(Math.Abs(auraAlly - 5) < 0.001 && Math.Abs(auraEnemy + 5) < 0.001, "Assault does not stack with Vladmir (max 5, enemy -5)");
+        Check(Math.Abs(LastHitVision.EffectiveHeroDamage(49, LastHitVision.CreepMelee, -5) - 49.0 * (1.0 + 0.18 / 1.18)) < 0.01 &&
+              Math.Abs(LastHitVision.EffectiveHeroDamage(49, LastHitVision.CreepRanged, -5) - 49.0 * (1.0 + 0.30 / 1.30)) < 0.01 &&
+              Math.Abs(LastHitVision.EffectiveHeroDamage(49, LastHitVision.CreepSiege, -5) - 49.0 * (1.0 + 0.30 / 1.30) * 0.5) < 0.01,
+              "AC -5 armor: 49 raw -> melee 56.47, ranged 60.31, siege 30.15 (Reinforced after armor)");
+        Check(LastHitVision.ShouldHit(Mk(50.0 / 550.0, false, LastHitVision.CreepMelee), 49, 0, 0.0, -5.0) &&
+              !LastHitVision.ShouldHit(Mk(50.0 / 550.0, false, LastHitVision.CreepMelee), 49, 0),
+              "enemy melee 50 HP: RED normally (43.75), GREEN under AC -5 (56.47)");
+        Check(LastHitVision.ShouldHit(Mk(68.0 / 550.0, true, LastHitVision.CreepMelee), 79, 0) &&
+              !LastHitVision.ShouldHit(Mk(68.0 / 550.0, true, LastHitVision.CreepMelee), 79, 0, 0.0, 1.0),
+              "ally melee 68 HP deny: GREEN normally (70.5), RED under +1 armor aura (66.95)");
+        Check(LastHitVision.GuaranteedLethal(7.0 / 78.0, false, 49, 0, 0.0, LastHitVision.CreepRanged, -5.0) &&
+              !LastHitVision.GuaranteedLethal(7.0 / 78.0, false, 49, 0, 0.0, LastHitVision.CreepRanged),
+              "guaranteed lethal uses armor aura: ranged 7 px green under AC -5, red normally");
+
         // 4) Скейлинг HP лайновых крипов по времени (апгрейд каждые 7:30)
         Check(Math.Abs(LastHitVision.MaxHealth(Mk(1, false, LastHitVision.CreepMelee), 0) - 550) < 0.01, "melee HP at 0:00 = 550");
         Check(Math.Abs(LastHitVision.MaxHealth(Mk(1, false, LastHitVision.CreepMelee), 450) - 562) < 0.01, "melee HP at 7:30 = 562");
@@ -538,6 +564,24 @@ class LastHitTest
             object pan2 = FindTrack(tr, false, 740);
             Check(tr.Count == 3 && FindTrack(tr, false, 620) != null && pan2 != null && FindTrack(tr, false, 860) != null &&
                   Math.Abs(TrackDouble(pan2, "Y") - 330) < 2, "camera pan shifts tracks with no ghost stars: count=" + tr.Count);
+
+            // 6. Ауры брони из GSI: активный инвентарь (slot0..5) учитывается, рюкзак (order>5) — нет
+            GsiState auraState = new GsiState();
+            auraState.Items.Add(new GsiItem { Key = "assault", Order = 0 });
+            auraState.Items.Add(new GsiItem { Key = "crimson_guard", Order = 6 }); // рюкзак
+            Call(tf, "UpdateLastHitOwnArmorAuras", auraState);
+            double auraA = (double)GetField(tf, "_lastHitArmorBonusAlly");
+            double auraE = (double)GetField(tf, "_lastHitArmorBonusEnemy");
+            Check(Math.Abs(auraA - 5) < 0.001 && Math.Abs(auraE + 5) < 0.001, "GSI own outfit: active assault gives ally +5 / enemy -5, backpack crimson ignored: " + auraA + "/" + auraE);
+            GsiState auraState2 = new GsiState();
+            auraState2.Items.Add(new GsiItem { Key = "crimson_guard", Order = 6 });
+            auraState2.Items.Add(new GsiItem { Key = "vladmir", Order = 1 });
+            Call(tf, "UpdateLastHitOwnArmorAuras", auraState2);
+            Check(Math.Abs((double)GetField(tf, "_lastHitArmorBonusAlly") - 1) < 0.001 && Math.Abs((double)GetField(tf, "_lastHitArmorBonusEnemy")) < 0.001,
+                "GSI own outfit: active vladmir +1, backpack crimson ignored");
+            Call(tf, "UpdateLastHitOwnArmorAuras", (GsiState)null);
+            Check(Math.Abs((double)GetField(tf, "_lastHitArmorBonusAlly")) < 0.001 && Math.Abs((double)GetField(tf, "_lastHitArmorBonusEnemy")) < 0.001,
+                "GSI own outfit: no state resets aura bonuses to 0");
         }
 
         // 10) Интеграция настроек/трея
