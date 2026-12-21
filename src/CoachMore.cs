@@ -354,6 +354,13 @@ namespace DotaAssistant
             HashSet<int> owned = new HashSet<int>();
             if (st != null) foreach (GsiItem it in st.Items) owned.Add(it.Id);
             foreach (int mid in _manualOwned) owned.Add(mid);
+            // Купленные предметы, временно пропавшие из GSI (курьер/использование), тоже считаем купленными.
+            if (_missingOwnedUntil.Count > 0)
+            {
+                DateTime now = DateTime.UtcNow;
+                foreach (KeyValuePair<int, DateTime> kv in _missingOwnedUntil)
+                    if (kv.Value > now) owned.Add(kv.Key);
+            }
             return owned;
         }
 

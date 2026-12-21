@@ -147,6 +147,13 @@ namespace DotaAssistant
         private Dictionary<int, double> _itemTimes = new Dictionary<int, double>();
         private HashSet<int> _knownItems = new HashSet<int>();
         private bool _baselinePending = true;
+        // Купленные предметы, временно пропавшие из GSI (курьер/использование): помним их как купленные,
+        // чтобы оверлей сразу показывал следующий предмет и не возвращался к уже купленному.
+        private readonly Dictionary<int, DateTime> _missingOwnedUntil = new Dictionary<int, DateTime>();
+        private readonly HashSet<int> _presentItems = new HashSet<int>();
+        private const int MissingOwnedRememberSeconds = 90;
+        // Предмет, который оверлей/билд советует следующим (для события «Куплено: … → следующий …»).
+        private int _advisedNextId = 0;
 
         // вкладка "Экран и ошибки"
         private ListView lvFindings;
@@ -2275,6 +2282,9 @@ namespace DotaAssistant
         {
             _itemTimes.Clear();
             _knownItems.Clear();
+            _missingOwnedUntil.Clear();
+            _presentItems.Clear();
+            _advisedNextId = 0;
             _baselinePending = true;
         }
 
@@ -2316,15 +2326,41 @@ namespace DotaAssistant
 
         private void TrackItems(GsiState st)
         {
+            if (st == null) return;
+            DateTime nowUtc = DateTime.UtcNow;
             if (_baselinePending)
             {
                 // Первый снимок в матче: то, что уже в инвентаре, считаем «было при подключении»,
                 // а всё, что появится потом, — покупками с фактическим временем игры.
                 _knownItems.Clear();
-                foreach (GsiItem it in st.Items) _knownItems.Add(it.Id);
+                _missingOwnedUntil.Clear();
+                _presentItems.Clear();
+                foreach (GsiItem it in st.Items)
+                {
+                    if (it == null || it.Id <= 0) continue;
+                    _knownItems.Add(it.Id);
+                    _presentItems.Add(it.Id);
+                }
                 _baselinePending = false;
                 return;
             }
+            // Предметы, которые были видны в прошлом снимке и пропали (курьер везёт, съеден/использован):
+            // временно помним как купленные; когда появятся снова или истечёт срок — уберём.
+            HashSet<int> curSnapshot = new HashSet<int>();
+            foreach (GsiItem it in st.Items) if (it != null && it.Id > 0) curSnapshot.Add(it.Id);
+            foreach (int prevId in _presentItems)
+                if (!curSnapshot.Contains(prevId)) _missingOwnedUntil[prevId] = nowUtc.AddSeconds(MissingOwnedRememberSeconds);
+            foreach (int curId in curSnapshot) _missingOwnedUntil.Remove(curId);
+            if (_missingOwnedUntil.Count > 0)
+            {
+                List<int> expired = null;
+                foreach (KeyValuePair<int, DateTime> kv in _missingOwnedUntil)
+                    if (kv.Value <= nowUtc) { if (expired == null) expired = new List<int>(); expired.Add(kv.Key); }
+                if (expired != null) foreach (int id in expired) _missingOwnedUntil.Remove(id);
+            }
+            _presentItems.Clear();
+            foreach (int curId in curSnapshot) _presentItems.Add(curId);
+
             foreach (GsiItem it in st.Items)
             {
                 if (it.Id == 46) continue; // Town Portal Scroll — расходник
@@ -2332,13 +2368,33 @@ namespace DotaAssistant
                 {
                     _knownItems.Add(it.Id);
                     _itemTimes[it.Id] = st.ClockTime;
+                    ItemInfo boughtInfo = null;
+                    try { boughtInfo = OpenDota.FindItem(it.Id); } catch { }
                     try { CoachOnItemPurchased(it.Id, st.ClockTime); } catch { }
+                    // Если куплен именно тот предмет, который советовал оверлей/билд, — показываем подтверждение
+                    // и сразу переключаем оверлей на следующий предмет.
+                    bool wasAdvised = _advisedNextId > 0 && it.Id == _advisedNextId;
+                    if (wasAdvised)
+                    {
+                        BuildItem nextNow = null;
+                        try { nextNow = FindNextBuildItem(st); } catch { }
+                        string boughtName = boughtInfo != null && !string.IsNullOrEmpty(boughtInfo.Name)
+                            ? boughtInfo.Name
+                            : (!string.IsNullOrEmpty(it.Key) ? it.Key : ("#" + it.Id));
+                        string nextTxt = nextNow != null
+                            ? BuildItemLabel(nextNow)
+                            : (Loc.IsEnglish ? "all build items collected" : "все предметы билда собраны");
+                        string msg = Loc.IsEnglish
+                            ? ("✅ Bought: " + boughtName + " — next: " + nextTxt)
+                            : ("✅ Куплено: " + boughtName + " — следующий: " + nextTxt);
+                        PushCoachEvent(msg);
+                        _advisedNextId = nextNow != null ? nextNow.ItemId : 0;
+                    }
                     // Личная история покупок для «Умного закупа» (локально, не в демо-режиме).
                     if (!_demo && _settings != null && _settings.SmartBuyEnabled && st.ClockTime >= 0 && st.HeroId > 0)
                     {
                         try
                         {
-                            ItemInfo boughtInfo = OpenDota.FindItem(it.Id);
                             bool sameHeroBuild = _buildHeroId == st.HeroId;
                             BuyHistory.NotePurchase(st.MatchId ?? "", st.HeroId,
                                 sameHeroBuild && _buildPosition > 0 ? _buildPosition : _settings.PreferredPosition,
@@ -2441,6 +2497,7 @@ namespace DotaAssistant
                         nextItem = cand[0];
                         nextProgress = ComputeBuildProgress(st, nextItem);
                     }
+                    _advisedNextId = nextItem != null ? nextItem.ItemId : 0;
                 }
                 catch { }
             }
@@ -3414,6 +3471,7 @@ namespace DotaAssistant
         private void UpdateOverlayContent(GsiState st)
         {
             if (!_overlayService.IsVisible) return;
+            _advisedNextId = 0;
             string title = "Dota 2 Помощник";
             string stats = "Ожидание данных из игры... Подключи GSI и зайди в матч.";
             string next = "";
@@ -3459,6 +3517,7 @@ namespace DotaAssistant
 
                     List<BuildItem> upcoming = GetMissingBuildCandidates(st);
                     BuildItem nextItem = upcoming.Count > 0 ? upcoming[0] : null;
+                    _advisedNextId = nextItem != null ? nextItem.ItemId : 0;
 
                     if (nextItem != null && nextItem.PhaseOrder == 0 && TryBuildStartBuyOverlay(upcoming, out next, out componentsText, out nextItemName, out nextIconKey))
                     {

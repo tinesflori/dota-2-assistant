@@ -6,7 +6,7 @@ on:
 
 jobs:
   build-and-test:
-    name: Build + 31 test sets (windows-latest)
+    name: Build + 32 test sets (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
@@ -26,6 +26,6 @@ jobs:
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File fetch_tools.ps1
 
-      - name: Run all 31 test sets
+      - name: Run all 32 test sets
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1 -Dotnet dotnet

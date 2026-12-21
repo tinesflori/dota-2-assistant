@@ -17,7 +17,7 @@ $allTests = @(
     'LastHitTest','RunesTrainingTest','LotusTest','InvokerPanelTest','CooldownPanelTest','SafetyTest','MinimapTest','DraftVisionTest',
     'UpdateTest','TestRunner','CoachTest','BuildFeatureTest','BuildAuditTest','GsiTest','AbilitiesTest','BarTest','BootTest','IconTest',
     'InteractTest','OwnedTest','RemindersTest','StartBuyTest','VoiceTest','SmartBuyTest','LastHitLearningTest','DraftStateTest',
-    'LastHitRobustTest','BuildRoleTest','V130Test','PlayerProfileTest','LocTest')
+    'LastHitRobustTest','BuildRoleTest','V130Test','PlayerProfileTest','LocTest','OverlayBuyTest')
 if (-not $Tests -or $Tests.Count -eq 0) { $Tests = $allTests }
 $expanded = @()
 foreach ($t in $Tests) { foreach ($part in ($t -split ',')) { if ($part.Trim().Length -gt 0) { $expanded += $part.Trim() } } }
