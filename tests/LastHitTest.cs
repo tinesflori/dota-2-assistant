@@ -182,6 +182,24 @@ class LastHitTest
             }
         }
 
+        // 2b) Подсвеченная полоска выбранной цели (розово-красная рамка) — детектится без дубля, fill читается
+        string hlPath = @"C:\Temp\opencode\bar_highlight_6px.png";
+        if (System.IO.File.Exists(hlPath))
+        {
+            using (Bitmap full = new Bitmap(hlPath))
+            {
+                List<CreepBarInfo> hb = LastHitVision.Detect(full, 0, 0, 1080);
+                Check(hb.Count == 1, "highlighted bar detected once (no inner dark duplicate): " + hb.Count);
+                if (hb.Count == 1)
+                {
+                    CreepBarInfo b = hb[0];
+                    Check(b.X >= 30 && b.X <= 44 && b.Y >= 10 && b.Y <= 18 && b.Width >= 78 && b.Width <= 90, "highlighted bar geometry: " + b.X + "," + b.Y + " " + b.Width + "x" + b.Height);
+                    Check(b.FilledPixels >= 5 && b.FilledPixels <= 8 && b.Fill > 0.05 && b.Fill < 0.11, "highlighted bar low fill not lost: px=" + b.FilledPixels + " fill=" + b.Fill.ToString("0.000"));
+                }
+            }
+        }
+        else Check(false, "fixture exists: " + hlPath);
+
         // 3) Логика союзных крипов (денай): только <50% HP и удар добивает
         Check(LastHitVision.ShouldHit(Mk(0.20, true, LastHitVision.CreepRanged), 79, 0), "ally ranged 20% (60 HP) damage 79 -> GREEN deny");
         Check(!LastHitVision.ShouldHit(Mk(0.60, true, LastHitVision.CreepRanged), 200, 0), "ally 60% HP (above 50%) -> RED even with huge damage");
@@ -284,6 +302,29 @@ class LastHitTest
             ov.HideAll();
             Application.DoEvents();
             Check(ov.VisibleCount == 0, "LastHitOverlay HideAll hides all stars");
+        }
+
+        // 6b) Перекрывающиеся звёзды разводятся по X, зелёная остаётся на месте (приоритет)
+        {
+            List<LastHitStarInfo> hit = new List<LastHitStarInfo>();
+            hit.Add(new LastHitStarInfo { X = 500, Y = 300, Green = false });
+            hit.Add(new LastHitStarInfo { X = 503, Y = 304, Green = true });
+            List<Point> pos = LastHitOverlay.LayoutStarPositions(hit, 26, 1920);
+            Check(pos.Count == 2 && pos[1].X == 503 && pos[1].Y == 289, "overlap layout keeps green star at its bar: " + pos[1].X + "," + pos[1].Y);
+            int dx = pos[1].X - pos[0].X, dy = pos[1].Y - pos[0].Y;
+            Check(dx * dx + dy * dy >= 22 * 22, "overlap layout separates stars >=22 px: " + pos[0].X + "," + pos[0].Y + " vs " + pos[1].X + "," + pos[1].Y);
+            List<LastHitStarInfo> triple = new List<LastHitStarInfo>();
+            triple.Add(new LastHitStarInfo { X = 800, Y = 400, Green = false });
+            triple.Add(new LastHitStarInfo { X = 804, Y = 405, Green = false });
+            triple.Add(new LastHitStarInfo { X = 801, Y = 407, Green = true });
+            List<Point> p3 = LastHitOverlay.LayoutStarPositions(triple, 26, 1920);
+            bool allFar = true;
+            for (int a = 0; a < 3; a++) for (int b = a + 1; b < 3; b++)
+                {
+                    int ddx = p3[a].X - p3[b].X, ddy = p3[a].Y - p3[b].Y;
+                    if (ddx * ddx + ddy * ddy < 22 * 22) allFar = false;
+                }
+            Check(p3.Count == 3 && allFar, "overlap layout separates 3 close stars");
         }
 
         // 7) Справочник и настройки партиклов
@@ -479,6 +520,24 @@ class LastHitTest
             upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(3600) });
             Check(tr.Count == 1 && TrackBool(tr[0], "Green") && TrackInt(tr[0], "CreepType") == LastHitVision.CreepRanged,
                 "confirmed ranged track ignores one melee misread at 8px (34 HP) and turns GREEN immediately");
+
+            // 5. Панорамирование камеры: все полоски уехали на +220/+30 — треки сдвигаются вместе с камерой,
+            //    старые звёзды не остаются «хвостом» (без этого было бы 6 треков: 3 старых + 3 новых).
+            Call(tf, "ClearLastHitTracks");
+            raw.Clear();
+            raw.Add(new LastHitStarInfo { X = 400, Y = 300, Green = false, IsAlly = false, EstimatedHp = 300, Fill = 0.5, CreepType = LastHitVision.CreepMelee });
+            raw.Add(new LastHitStarInfo { X = 520, Y = 300, Green = false, IsAlly = false, EstimatedHp = 300, Fill = 0.5, CreepType = LastHitVision.CreepMelee });
+            raw.Add(new LastHitStarInfo { X = 640, Y = 300, Green = false, IsAlly = false, EstimatedHp = 300, Fill = 0.5, CreepType = LastHitVision.CreepMelee });
+            upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(4000) });
+            Check(tr.Count == 3, "pan test: 3 tracks created");
+            raw.Clear();
+            raw.Add(new LastHitStarInfo { X = 620, Y = 330, Green = false, IsAlly = false, EstimatedHp = 300, Fill = 0.5, CreepType = LastHitVision.CreepMelee });
+            raw.Add(new LastHitStarInfo { X = 740, Y = 330, Green = false, IsAlly = false, EstimatedHp = 300, Fill = 0.5, CreepType = LastHitVision.CreepMelee });
+            raw.Add(new LastHitStarInfo { X = 860, Y = 330, Green = false, IsAlly = false, EstimatedHp = 300, Fill = 0.5, CreepType = LastHitVision.CreepMelee });
+            upd.Invoke(tf, new object[] { raw, now.AddMilliseconds(4100) });
+            object pan2 = FindTrack(tr, false, 740);
+            Check(tr.Count == 3 && FindTrack(tr, false, 620) != null && pan2 != null && FindTrack(tr, false, 860) != null &&
+                  Math.Abs(TrackDouble(pan2, "Y") - 330) < 2, "camera pan shifts tracks with no ghost stars: count=" + tr.Count);
         }
 
         // 10) Интеграция настроек/трея

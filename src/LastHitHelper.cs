@@ -44,6 +44,10 @@ namespace DotaAssistant
         private LastHitOverlay _lastHitOverlay = null;
         private LastHitParticleOverlay _lastHitParticles = null;
         private ToolStripMenuItem _trayLastHitItem = null;
+        // ~10 Гц при видимых крипах; при высокой нагрузке — ~3.3 Гц (только OCR реже, звёзды не отстают).
+        private const int LastHitScanVisibleMs = 95;
+        private const int LastHitScanIdleMs = 280;
+        private const int LastHitScanHighLoadMs = 300;
         private bool _lastHitBusy = false;
         private bool _lastHitOcrBusy = false;
         private bool _lastHitActive = false;
@@ -250,8 +254,9 @@ namespace DotaAssistant
             if (_lastHitBusy) return;
             if (now < _lastHitNextScanAt) return;
             // Пока крипы в кадре — обновляем полоски ~10 раз/с (задержка ≤ ~0.1 с); без них — реже,
-            // экономя CPU; при перегрузке — ~1 раз/с, чтобы не грузить ПК, но звёзды не пропадали.
-            _lastHitNextScanAt = now.AddMilliseconds(highLoad ? 900 : (_lastHitBarsWereVisible ? 95 : 280));
+            // экономя CPU; при перегрузке — ~3 раза/с (OCR при этом всё ещё раз в 5 с), чтобы звёзды
+            // не отставали от камеры огромным хвостом, как было при 900 мс.
+            _lastHitNextScanAt = now.AddMilliseconds(highLoad ? LastHitScanHighLoadMs : (_lastHitBarsWereVisible ? LastHitScanVisibleMs : LastHitScanIdleMs));
 
             int topMargin = (int)Math.Round(scr.Height * 0.06);
             int bottomExclude = (int)Math.Round(scr.Height * 0.19);
@@ -593,6 +598,69 @@ namespace DotaAssistant
             try { _lhLearnPending.Clear(); _lhLearnSuppressLh = 0; _lhLearnSuppressDeny = 0; } catch { }
         }
 
+        /// <summary>
+        /// Определяет резкое движение камеры между кадрами: ищет такую общую дельту X/Y, при которой
+        /// ≥60% старых полосок находят соответствующую полоску в новом кадре (а не только ближайшую —
+        /// в плотной толпе крипов ближайшая может быть соседом). Позволяет сдвинуть треки вместе с
+        /// камерой и не плодить «хвост» из старых звёзд при панорамировании.
+        /// </summary>
+        private static bool TryDetectCameraPan(List<LastHitTrack> tracks, List<LastHitStarInfo> raw, double scale, out double panDx, out double panDy)
+        {
+            panDx = 0; panDy = 0;
+            if (tracks == null || raw == null || tracks.Count < 2 || raw.Count < 2) return false;
+            double maxPan = 1400.0 * scale;
+            double maxPan2 = maxPan * maxPan;
+            double tol = 14.0 * scale;
+            // Кандидаты — все возможные смещения «старый трек → любая полоска того же лагеря».
+            List<double> candDx = new List<double>();
+            List<double> candDy = new List<double>();
+            for (int ti = 0; ti < tracks.Count; ti++)
+            {
+                LastHitTrack t = tracks[ti];
+                for (int i = 0; i < raw.Count; i++)
+                {
+                    if (raw[i].IsAlly != t.Ally) continue;
+                    double dx = raw[i].X - t.X, dy = raw[i].Y - t.Y;
+                    if (dx * dx + dy * dy > maxPan2) continue;
+                    candDx.Add(dx); candDy.Add(dy);
+                }
+            }
+            if (candDx.Count == 0) return false;
+            int bestCount = 0;
+            double bestDx = 0, bestDy = 0;
+            for (int c = 0; c < candDx.Count; c++)
+            {
+                double cx = candDx[c], cy = candDy[c];
+                int cnt = 0; double sx = 0, sy = 0;
+                for (int ti = 0; ti < tracks.Count; ti++)
+                {
+                    LastHitTrack t = tracks[ti];
+                    double bestD = tol * tol;
+                    double bdx = 0, bdy = 0;
+                    bool found = false;
+                    for (int i = 0; i < raw.Count; i++)
+                    {
+                        if (raw[i].IsAlly != t.Ally) continue;
+                        double dx = raw[i].X - (t.X + cx), dy = raw[i].Y - (t.Y + cy);
+                        double d = dx * dx + dy * dy;
+                        if (d <= bestD) { bestD = d; bdx = raw[i].X - t.X; bdy = raw[i].Y - t.Y; found = true; }
+                    }
+                    if (found) { cnt++; sx += bdx; sy += bdy; }
+                }
+                if (cnt > bestCount)
+                {
+                    bestCount = cnt;
+                    bestDx = sx / cnt;
+                    bestDy = sy / cnt;
+                }
+            }
+            int need = Math.Max(2, (tracks.Count * 3 + 4) / 5);
+            if (bestCount < need) return false;
+            if (Math.Abs(bestDx) < 12.0 * scale && Math.Abs(bestDy) < 12.0 * scale) return false;
+            panDx = bestDx; panDy = bestDy;
+            return true;
+        }
+
         private void UpdateLastHitTracks(List<LastHitStarInfo> raw, DateTime now)
         {
             try { TrainingExpirePending(now); } catch { }
@@ -603,6 +671,18 @@ namespace DotaAssistant
             double maxDist2 = maxDist * maxDist;
             bool[] used = new bool[raw.Count];
             List<LastHitTrack> keep = new List<LastHitTrack>();
+            bool cameraPan = false;
+            double panDx, panDy;
+            if (TryDetectCameraPan(_lastHitTracks, raw, scale, out panDx, out panDy))
+            {
+                cameraPan = true;
+                for (int ti = 0; ti < _lastHitTracks.Count; ti++)
+                {
+                    _lastHitTracks[ti].X += panDx;
+                    _lastHitTracks[ti].Y += panDy;
+                }
+            }
+            int matchedExisting = 0;
 
             for (int ti = 0; ti < _lastHitTracks.Count; ti++)
             {
@@ -618,9 +698,10 @@ namespace DotaAssistant
                 }
                 if (best >= 0)
                 {
+                    matchedExisting++;
                     used[best] = true;
                     LastHitStarInfo r = raw[best];
-                    if (t.Missed > 0) { t.X = r.X; t.Y = r.Y; }
+                    if (t.Missed > 0 || cameraPan) { t.X = r.X; t.Y = r.Y; }
                     else { t.X = t.X * 0.35 + r.X * 0.65; t.Y = t.Y * 0.35 + r.Y * 0.65; }
                     // Тип крипа меняем только после серии одинаковых кадров (melee -> ranged/siege: 5 кадров,
                     // обратно: 3). Одиночные/краткие ложные срабатывания (эффект/тень/соседний крип под
@@ -694,7 +775,7 @@ namespace DotaAssistant
                 else
                 {
                     t.Missed++;
-                    if (t.Missed <= 1)
+                    if (!cameraPan && t.Missed <= 1)
                     {
                         keep.Add(t); // короткое перекрытие/пропуск — звезда и накопленный кандидат типа сохраняются
                     }
@@ -702,7 +783,9 @@ namespace DotaAssistant
                     {
                         t.TypeCandidate = -1;
                         t.TypeCandidateCount = 0;
-                        if (t.Green)
+                        // При панорамировании камеры пропажа полоски — не смерть крипа: не считаем
+                        // промах/убийство и не спавним партиклы в старом месте экрана.
+                        if (!cameraPan && t.Green)
                         {
                             try { OnLastHitTrainingStarVanished(t.Ally); } catch { }
                             try { OnLastHitLearningStarVanished(t.Ally, t.GreenSince, now); } catch { }
@@ -711,6 +794,10 @@ namespace DotaAssistant
                     }
                 }
             }
+            // Резкая смена сцены (камера/телепорт): ни один старый трек не совпал — старые звёзды
+            // не удерживаем даже на один кадр, иначе на экране остаётся «хвост» из призраков.
+            if (!cameraPan && matchedExisting == 0 && _lastHitTracks.Count > 0 && raw.Count > 0)
+                keep.Clear();
             for (int i = 0; i < raw.Count; i++)
             {
                 if (used[i]) continue;

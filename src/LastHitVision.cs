@@ -67,6 +67,17 @@ namespace DotaAssistant
             return r < 62 && g < 62 && b < 62;
         }
 
+        /// <summary>Яркая розово-красная рамка выбранной цели (подсветка атаки/наведения в Dota 2).</summary>
+        private static bool IsHighlightBorder(int r, int g, int b)
+        {
+            return r >= 125 && r - g >= 45 && b > g + 5 && r - b >= 10;
+        }
+
+        private static bool IsBarBorder(int r, int g, int b)
+        {
+            return IsBorderDark(r, g, b) || IsHighlightBorder(r, g, b);
+        }
+
         /// <summary>
         /// Найти полоски здоровья лайновых крипов на изображении. region — снимок части экрана,
         /// offsetX/offsetY — его положение на экране, fullScreenHeight — высота всего экрана (для масштаба HUD).
@@ -126,51 +137,66 @@ namespace DotaAssistant
                 while (x < W - 1)
                 {
                     int p = row + x * 3;
-                    if (!IsBorderDark(data[p + 2], data[p + 1], data[p])) { x++; continue; }
+                    if (!IsBarBorder(data[p + 2], data[p + 1], data[p])) { x++; continue; }
                     int x0 = x;
+                    int hiTop = 0;
                     while (x < W - 1)
                     {
                         int pp = row + x * 3;
-                        if (!IsBorderDark(data[pp + 2], data[pp + 1], data[pp])) break;
+                        int bp = data[pp], gp = data[pp + 1], rp = data[pp + 2];
+                        if (!IsBarBorder(rp, gp, bp)) break;
+                        if (IsHighlightBorder(rp, gp, bp)) hiTop++;
                         x++;
                     }
                     int runW = x - x0;
                     if (runW < minW || runW > maxW) continue;
+                    bool highlightTop = hiTop >= runW / 2;
 
-                    // Ищем нижнюю тёмную рамку полоски.
+                    // Ищем нижнюю рамку полоски: тёмную для обычной полоски или подсвеченную
+                    // (розово-красную) для выбранной цели. Внутри подсвеченной полоски пустое
+                    // место тёмное, поэтому для highlightTop нижнюю рамку ищем только по цвету подсветки.
                     int bottomDy = -1;
                     int maxDy = Math.Min(maxH, H - 1 - y);
                     for (int dy = minH; dy <= maxDy; dy++)
                     {
                         int brow = (invertRows ? (H - 1 - (y + dy)) : (y + dy)) * absStride;
-                        int bottomDark = 0;
+                        int bottomMatch = 0;
                         for (int xx = x0; xx < x0 + runW; xx++)
                         {
                             int q = brow + xx * 3;
-                            if (IsBorderDark(data[q + 2], data[q + 1], data[q])) bottomDark++;
+                            int qb = data[q], qg = data[q + 1], qr = data[q + 2];
+                            if (highlightTop ? IsHighlightBorder(qr, qg, qb) : IsBorderDark(qr, qg, qb)) bottomMatch++;
                         }
-                        if (bottomDark >= runW * 0.70) { bottomDy = dy; break; }
+                        if (bottomMatch >= runW * 0.70) { bottomDy = dy; break; }
                     }
                     if (bottomDy < 0) continue;
 
                     int innerW = runW - 2;
                     if (innerW < 10) continue;
-                    int midY = y + Math.Max(1, bottomDy / 2);
-                    int mrow = (invertRows ? (H - 1 - midY) : midY) * absStride;
-                    int red = 0, green = 0, dark = 0, other = 0;
-                    for (int xx = x0 + 1; xx < x0 + runW - 1; xx++)
+                    // Заполнение читаем по всем внутренним строкам и берём лучшую: на 1–2 px
+                    // полоска может быть подсвечена/сжата по высоте, и одна средняя строка врёт.
+                    int bestRed = 0, bestGreen = 0, fillCount = 0;
+                    for (int yy = y + 1; yy < y + bottomDy; yy++)
                     {
-                        int q = mrow + xx * 3;
-                        int b = data[q], g = data[q + 1], r = data[q + 2];
-                        if (IsDark(r, g, b)) dark++;
-                        else if (IsRedFill(r, g, b)) red++;
-                        else if (IsGreenFill(r, g, b)) green++;
-                        else other++;
+                        int mrow = (invertRows ? (H - 1 - yy) : yy) * absStride;
+                        int red = 0, green = 0, other = 0, hiEdge = 0;
+                        for (int xx = x0 + 1; xx < x0 + runW - 1; xx++)
+                        {
+                            int q = mrow + xx * 3;
+                            int b = data[q], g = data[q + 1], r = data[q + 2];
+                            if (IsHighlightBorder(r, g, b)) { hiEdge++; continue; } // рамка подсветки — не HP
+                            if (IsDark(r, g, b)) { }
+                            else if (IsRedFill(r, g, b)) red++;
+                            else if (IsGreenFill(r, g, b)) green++;
+                            else other++;
+                        }
+                        if (hiEdge > innerW * 0.35) continue; // верхняя/нижняя строка рамки
+                        if (other > innerW * 0.15) continue;
+                        int fc = Math.Max(red, green);
+                        if (fc > fillCount) { fillCount = fc; bestRed = red; bestGreen = green; }
                     }
-                    if (other > innerW * 0.15) continue;
-                    int fillCount = Math.Max(red, green);
                     if (fillCount < 1) continue;
-                    bool isAlly = green > red;
+                    bool isAlly = bestGreen > bestRed;
                     double fill = Math.Min(1.0, fillCount / (double)innerW);
 
                     // Отбрасываем случайные тёмные полосы: в строке над полоской не должно быть
@@ -187,13 +213,19 @@ namespace DotaAssistant
                         if (darkAbove > innerW * 0.7) continue;
                     }
 
-                    // Уже нашли такую же полоску?
+                    // Уже нашли такую же/вложенную полоску (например, подсвеченную рамку и её тёмное нутро)?
+                    int bx = offsetX + x0, by = offsetY + y;
+                    int bh = bottomDy + 2;
                     bool dup = false;
                     for (int i = 0; i < result.Count; i++)
                     {
                         CreepBarInfo e = result[i];
-                        if (Math.Abs(e.X - (offsetX + x0)) <= 3 && Math.Abs(e.Y - (offsetY + y)) <= 3)
-                        { dup = true; break; }
+                        int ix1 = Math.Max(bx, e.X), iy1 = Math.Max(by, e.Y);
+                        int ix2 = Math.Min(bx + runW, e.X + e.Width), iy2 = Math.Min(by + bh, e.Y + e.Height);
+                        if (ix2 <= ix1 || iy2 <= iy1) continue;
+                        long inter = (long)(ix2 - ix1) * (iy2 - iy1);
+                        long minArea = Math.Min((long)runW * bh, (long)e.Width * e.Height);
+                        if (inter * 2 >= minArea) { dup = true; break; }
                     }
                     if (dup) continue;
 

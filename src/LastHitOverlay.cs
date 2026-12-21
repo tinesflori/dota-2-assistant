@@ -45,15 +45,80 @@ namespace DotaAssistant
                 StarWindow w = new StarWindow(_size);
                 _pool.Add(w);
             }
-            for (int i = 0; i < n; i++)
+            List<LastHitStarInfo> list = new List<LastHitStarInfo>();
+            if (stars != null) for (int i = 0; i < n; i++) list.Add(stars[i]);
+            int screenW = 1920;
+            try { screenW = Screen.PrimaryScreen.Bounds.Width; } catch { }
+            List<Point> pos = LayoutStarPositions(list, _size, screenW);
+            // Сначала рисуем красные, потом зелёные — при касании/перекрытии зелёная остаётся сверху.
+            int slot = 0;
+            for (int pass = 0; pass < 2; pass++)
             {
-                LastHitStarInfo st = stars[i];
-                int cy = st.Y - 2 - _size / 2;
-                if (cy < _size / 2 + 2) cy = _size / 2 + 2;
-                _pool[i].ShowStar(st.X, cy, st.Green);
+                bool wantGreen = pass == 1;
+                for (int i = 0; i < n; i++)
+                {
+                    if (list[i].Green != wantGreen) continue;
+                    _pool[slot].ShowStar(pos[i].X, pos[i].Y, list[i].Green);
+                    slot++;
+                }
             }
-            for (int i = n; i < _pool.Count; i++) _pool[i].HideStar();
+            for (int i = slot; i < _pool.Count; i++) _pool[i].HideStar();
             _visible = n;
+        }
+
+        /// <summary>
+        /// Разводит перекрывающиеся звёзды по X (приоритет у зелёных — они остаются на месте),
+        /// чтобы при двух полосках рядом были видны обе. Возвращает центры в исходном порядке.
+        /// </summary>
+        public static List<Point> LayoutStarPositions(List<LastHitStarInfo> stars, int size, int screenWidth)
+        {
+            int n = stars != null ? Math.Min(16, stars.Count) : 0;
+            List<Point> res = new List<Point>(n);
+            if (n == 0) return res;
+            if (screenWidth < size * 2 + 8) screenWidth = size * 2 + 8;
+            int margin = size / 2 + 2;
+            for (int i = 0; i < n; i++) res.Add(Point.Empty);
+            bool[] placed = new bool[n];
+            int minDist = Math.Max(8, size - 3);
+            int minDist2 = minDist * minDist;
+            int gap = Math.Max(8, size - 2);
+            // Зелёные размещаем первыми (они важнее для ластхита и остаются у своей полоски).
+            List<int> order = new List<int>(n);
+            for (int i = 0; i < n; i++) if (stars[i].Green) order.Add(i);
+            for (int i = 0; i < n; i++) if (!stars[i].Green) order.Add(i);
+            for (int oi = 0; oi < order.Count; oi++)
+            {
+                int i = order[oi];
+                LastHitStarInfo st = stars[i];
+                int cy = st.Y - 2 - size / 2;
+                if (cy < size / 2 + 2) cy = size / 2 + 2;
+                int baseX = st.X;
+                int chosen = baseX;
+                bool found = false;
+                for (int attempt = 0; attempt <= 24 && !found; attempt++)
+                {
+                    int k = (attempt + 1) / 2;
+                    int dir = (attempt % 2 == 1) ? 1 : -1;
+                    int cx = attempt == 0 ? baseX : baseX + dir * k * gap;
+                    if (cx < margin || cx > screenWidth - margin) continue;
+                    bool free = true;
+                    for (int j = 0; j < n; j++)
+                    {
+                        if (!placed[j]) continue;
+                        int dx = cx - res[j].X, dy = cy - res[j].Y;
+                        if (dx * dx + dy * dy < minDist2) { free = false; break; }
+                    }
+                    if (free) { chosen = cx; found = true; }
+                }
+                if (!found)
+                {
+                    int dir = (i % 2 == 0) ? 1 : -1;
+                    chosen = Math.Max(margin, Math.Min(screenWidth - margin, baseX + dir * gap));
+                }
+                res[i] = new Point(chosen, cy);
+                placed[i] = true;
+            }
+            return res;
         }
 
         public void HideAll()
